@@ -28,9 +28,9 @@ const blob=b=>createHash('sha1').update('blob '+Buffer.byteLength(b)+'\0').updat
 const clone=o=>structuredClone(o);
 const R2_KEY='finite-packages-v2/'+M+'.zip';
 const R2=finiteR2TestUrl(M,AT);
-function fixtureZip(manifest,mutation){
+function fixtureZip(manifest,mutation,sources){
  const built=spawnSync(interpreter,[fileURLToPath(new URL('./finite_archive_test.py',import.meta.url)),'--fixture'],
-  {input:JSON.stringify({manifest,mutation}),maxBuffer:64*1024*1024,timeout:5000});
+  {input:JSON.stringify({manifest,mutation,sources}),maxBuffer:64*1024*1024,timeout:5000});
  assert.equal(built.status,0,built.stderr?.toString());
  return built.stdout;
 }
@@ -90,6 +90,19 @@ function setReviewedArchiveProfiles(manifest){
  }
 }
 
+function verifiedLiveSources(manifest){
+ const sources={};
+ for(const role of ['qaLive','canaryLive']){
+  const member=manifest.modules[role].module;
+  const statements=member.exports.map(name=>name==='default'?'export default {};':'export const '+name+'=0;');
+  const source=MODULE.toString('utf8')+statements.join('\n')+'\n';
+  member.sha256=sha(source);
+  member.bytes=Buffer.byteLength(source);
+  sources[role]=source;
+ }
+ return sources;
+}
+
 test('offline ZIP verification rejects matching hashes when live exports are absent',async()=>{
  const f=fixture();
  setReviewedArchiveProfiles(f.manifest);
@@ -105,7 +118,7 @@ test('offline ZIP verification rejects matching hashes when live exports are abs
 test('verifies the final ZIP bytes with independently pinned provenance and no provider transport',async()=>{
  const f=fixture();
  setReviewedArchiveProfiles(f.manifest);
- const archive=fixtureZip(f.manifest),options={archive,sourceRevision:M,sourceTree:TREE,
+ const archive=fixtureZip(f.manifest,undefined,verifiedLiveSources(f.manifest)),options={archive,sourceRevision:M,sourceTree:TREE,
   workflowHash:sha(f.workflowText),expectedArchiveSha256:sha(archive)};
  const result=await verifyFiniteReleaseArchive(options);
  assert.deepEqual(result,{purpose:'afw.finite-release-archive-review.v1',status:'verified_archive',sourceRevision:M,
@@ -123,9 +136,10 @@ test('verifies the final ZIP bytes with independently pinned provenance and no p
 test('offline candidate ZIP review verifies private staging bytes while the release gate stays closed',async()=>{
  const f=fixture();
  setReviewedArchiveProfiles(f.manifest);
- const qualifiedArchive=fixtureZip(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ const qualifiedArchive=fixtureZip(f.manifest,undefined,sources);
  f.manifest.compatibility.legacyContainmentQualified=false;
- const archive=fixtureZip(f.manifest);
+ const archive=fixtureZip(f.manifest,undefined,sources);
  const options={archive,sourceRevision:M,sourceTree:TREE,workflowHash:sha(f.workflowText),expectedArchiveSha256:sha(archive)};
  const receipt=await verifyFiniteCandidateArchive(options);
  assert.deepEqual(receipt,{
@@ -138,10 +152,10 @@ test('offline candidate ZIP review verifies private staging bytes while the rele
  await assert.rejects(()=>verifyFiniteReleaseArchive(options),{message:'Finite package unavailable'});
  const reviewedExports=f.manifest.modules.qaLive.module.exports;
  f.manifest.modules.qaLive.module.exports=[];
- const wrongExports=fixtureZip(f.manifest);
+ const wrongExports=fixtureZip(f.manifest,undefined,sources);
  f.manifest.modules.qaLive.module.exports=reviewedExports;
  f.manifest.modules.qaLive.publicStatic=finitePublicStaticExpectation('canaryLive');
- const wrongProfile=fixtureZip(f.manifest);
+ const wrongProfile=fixtureZip(f.manifest,undefined,sources);
  for(const change of [
   {archive:qualifiedArchive,expectedArchiveSha256:sha(qualifiedArchive)},
   {archive:wrongExports,expectedArchiveSha256:sha(wrongExports)},
@@ -154,13 +168,14 @@ test('offline candidate ZIP review verifies private staging bytes while the rele
 test('offline final ZIP verification rejects a different digest, source, unqualified layout, exports or cancellation',async()=>{
  const f=fixture(),wrongProfile=fixtureZip(f.manifest);
  setReviewedArchiveProfiles(f.manifest);
- const archive=fixtureZip(f.manifest),valid={archive,sourceRevision:M,sourceTree:TREE,
+ const sources=verifiedLiveSources(f.manifest);
+ const archive=fixtureZip(f.manifest,undefined,sources),valid={archive,sourceRevision:M,sourceTree:TREE,
   workflowHash:sha(f.workflowText),expectedArchiveSha256:sha(archive)};
  f.manifest.compatibility.legacyContainmentQualified=false;
- const draft=fixtureZip(f.manifest);
+ const draft=fixtureZip(f.manifest,undefined,sources);
  f.manifest.compatibility.legacyContainmentQualified=true;
  f.manifest.modules.canaryLive.module.exports=[];
- const wrongExports=fixtureZip(f.manifest);
+ const wrongExports=fixtureZip(f.manifest,undefined,sources);
  for(const change of [
   {expectedArchiveSha256:'0'.repeat(64)},{sourceTree:'0'.repeat(40)},{workflowHash:'0'.repeat(64)},
   {archive:draft,expectedArchiveSha256:sha(draft)},{archive:wrongProfile,expectedArchiveSha256:sha(wrongProfile)},

@@ -67,7 +67,7 @@ def actual_deflate_size(compressed, expected):
     require(decoder.eof and size == expected and not decoder.unused_data)
 
 
-def inspect_members(raw, names, text_name):
+def inspect_members(raw, names, text_name, retained=None):
     require(0 < len(raw) <= ARCHIVE_LIMIT)
     # Reject multi-disk, ZIP64, comments, prefixes and trailing undeclared bytes.
     require(len(raw) >= 22 and raw[-22:-18] == b"PK\x05\x06")
@@ -134,13 +134,15 @@ def inspect_members(raw, names, text_name):
                     actual += len(chunk)
                     require(actual <= limit and actual <= entry.file_size)
                     digest.update(chunk)
-                    if name == text_name:
+                    if name == text_name or (retained is not None and name in retained):
                         parts.append(chunk)
             require(actual == entry.file_size)
             if name == text_name:
                 text = b"".join(parts).decode("utf-8", errors="strict")
             else:
                 files[name] = {"sha256": digest.hexdigest(), "bytes": actual}
+                if retained is not None and name in retained:
+                    retained[name] = b"".join(parts)
         require(end == central_start)
     return text, files
 
@@ -152,10 +154,19 @@ def canonical_record(text, purpose):
     return record
 
 
-def inspect_archive(raw):
-    manifest_text, files = inspect_members(raw, NAMES, "manifest.json")
+def inspect_archive(raw, retained=None):
+    manifest_text, files = inspect_members(raw, NAMES, "manifest.json", retained)
     manifest = canonical_record(manifest_text, "afw.finite-native-package.v2")
     return {"manifest": manifest, "manifestText": manifest_text, "files": files}
+
+
+def inspect_review_modules(raw):
+    """Return validated live module bytes through a private compiler pipe."""
+    retained = {name: None for name in ("qaLive/index.mjs", "canaryLive/index.mjs")}
+    record = inspect_archive(raw, retained)
+    metadata = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    require(0 < len(metadata) <= 65536)
+    return struct.pack("<I", len(metadata)) + metadata + b"".join(retained.values())
 
 
 def write_verified_zip(manifest_text, modules, expected_files):
@@ -407,6 +418,7 @@ def main():
     require(len(raw) <= limit)
     inspectors = {
         (): inspect_archive,
+        ("--inspect-review-modules",): inspect_review_modules,
         ("--private-locator",): inspect_private_locator,
         ("--assemble-release-package",): assemble_release_package,
         ("--private-draft-readback",): inspect_private_draft,
@@ -420,8 +432,9 @@ def main():
     }
     require(mode in inspectors)
     result = inspectors[mode](raw)
-    if mode in {("--emit-private-compiler-bundle",), ("--emit-pinned-rollback-modules",), ("--assemble-release-package",)}:
-        # Only the Node compiler consumes these bounded binary pipes.
+    if mode in {("--emit-private-compiler-bundle",), ("--emit-pinned-rollback-modules",),
+                ("--assemble-release-package",), ("--inspect-review-modules",)}:
+        # Only the Node compiler and verifier consume these bounded binary pipes.
         require(isinstance(result, bytes) and 0 < len(result) <= ARCHIVE_LIMIT)
         sys.stdout.buffer.write(result)
         return
