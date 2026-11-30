@@ -12,6 +12,14 @@ test('native fixed old guard observation qualifies only the historical blocked i
   for(const mode of ['active','changed-output','changed-dispatch','changed-withdrawal','changed-readiness','retry','bad-step','bad-time','duplicate','short','http-401']){
    f.oldGuardMode=mode;assert.equal((await f.stub.probeOldGuard()).status,'unavailable',mode);
   }
+  f.oldGuardMode='expired-instance';
+  f.nowOffset=Date.parse('2026-11-30T14:00:00Z')-Date.now();
+  const start=f.requests.length;
+  const retained=await f.stub.probeOldGuard('archived');
+  assert.deepEqual(retained,valid);
+  assert.equal(f.requests.length-start,2);
+  assert.ok(f.requests.at(-1).endsWith('/workflows/afw-own-qa-private-bootstrap'));
+  f.nowOffset=0;
   const before=f.requests.length;
   assert.equal((await f.stub.probeOldGuard('aborted')).status,'unavailable');
   assert.equal((await f.stub.probeOldGuard('expired')).status,'unavailable');
