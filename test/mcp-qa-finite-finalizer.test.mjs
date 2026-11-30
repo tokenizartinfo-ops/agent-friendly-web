@@ -76,6 +76,7 @@ test('cloud finalizer checks provider status before issuing material without gat
  const admit=workflow.slice(workflow.indexOf('\n  admit:\n'),workflow.indexOf('\n  restore:\n'));
  const restore=workflow.slice(workflow.indexOf('\n  restore:\n'));
  const provider='node scripts/check-own-cron-provider.mjs';
+ assert.match(admit,/\n        run: node scripts\/check-own-cron-provider\.mjs --finite-direct-qa\n/);
  const check=admit.indexOf(provider),seed=admit.indexOf('id: finite_seed_once');
  assert(check>0 && check<seed);
  assert(!admit.slice(check,seed).includes('continue-on-error'));
