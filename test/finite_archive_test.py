@@ -16,7 +16,7 @@ ROLES = ("qaLive", "qaClosed", "canaryLive", "canaryClosed", "operatorClosed")
 MODULE = b"throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"
 
 
-def make_archive(manifest, mutation=None):
+def make_archive(manifest, mutation=None, sources=None):
     text = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     if mutation == "duplicate-json":
         text = text[:-1] + ',"purpose":"afw.finite-native-package.v2"}'
@@ -45,7 +45,7 @@ def make_archive(manifest, mutation=None):
                     info.external_attr = (stat.S_IFLNK | 0o777) << 16
                 if role == "qaLive" and mutation == "fifo":
                     info.external_attr = (stat.S_IFIFO | 0o600) << 16
-                data = MODULE
+                data = sources[role].encode("utf-8") if sources and role in sources else MODULE
                 if role == "qaLive" and mutation == "module-altered":
                     data += b"x"
                 if role == "qaLive" and mutation == "bomb":
@@ -208,6 +208,6 @@ for case in ("traversal", "absolute", "backslash", "symlink", "fifo", "extra", "
 if __name__ == "__main__":
     if sys.argv[1:] == ["--fixture"]:
         request = json.load(sys.stdin)
-        sys.stdout.buffer.write(make_archive(request["manifest"], request.get("mutation")))
+        sys.stdout.buffer.write(make_archive(request["manifest"], request.get("mutation"), request.get("sources")))
     else:
         unittest.main()
