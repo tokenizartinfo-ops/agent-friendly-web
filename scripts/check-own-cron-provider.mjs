@@ -1,3 +1,4 @@
+import {isDirectQaQueueIncident} from '../lib/mcp-qa-event-subscriptions-incident.mjs';
 import {pathToFileURL} from 'node:url';
 // The rolling incident history can omit incidents that remain open.
 const SOURCE='https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json';
@@ -41,7 +42,8 @@ function assessCronProviderSnapshotAll(snapshot,{now=Date.now(),trackedSnapshot}
  }catch{return receipt('unknown',now);}
 }
 
-const PREBUILT_PROFILE='prebuilt-closed-publication',BUILDS_COMPONENT='vcpsk0w6g86k';
+const PREBUILT_PROFILE='prebuilt-closed-publication',DIRECT_QA_PROFILE='finite-direct-qa',BUILDS_COMPONENT='vcpsk0w6g86k';
+const profiles=['all-workers',PREBUILT_PROFILE,DIRECT_QA_PROFILE];
 const buildsTitles=new Set(['Cloudflare Workers build delays','Workers Builds delays','Workers Builds failures','Workers Builds errors','Workers Builds degraded performance']);
 function exclusivelyBuilds(x){
  if(!buildsTitles.has(x.name)||!Array.isArray(x.components)||x.components.length!==1||!Array.isArray(x.incident_updates))return false;
@@ -79,14 +81,15 @@ function exclusivelyAiSafety(x){
 }
 /** Narrow fixed-publication dependencies; never an authorization to publish. */
 export function assessCronProviderSnapshot(snapshot,{now=Date.now(),dependencyProfile='all-workers',trackedSnapshot}={}){
- if(!['all-workers',PREBUILT_PROFILE].includes(dependencyProfile))return receipt('unknown',now,'invalid_input');
+ if(!profiles.includes(dependencyProfile))return receipt('unknown',now,'invalid_input');
  const conservative=assessCronProviderSnapshotAll(snapshot,{now,trackedSnapshot});
  if(dependencyProfile==='all-workers')return conservative;
- const finish=(value,nonBlockingIncidents=[])=>Object.freeze({...value,dependencyProfile:PREBUILT_PROFILE,nonBlockingIncidents:Object.freeze(nonBlockingIncidents)});
+ const finish=(value,nonBlockingIncidents=[])=>Object.freeze({...value,dependencyProfile,nonBlockingIncidents:Object.freeze(nonBlockingIncidents)});
  // The conservative pass validates all relevant IDs, statuses and timestamps FIRST.
  if(conservative.providerGate!=='unknown'||conservative.reason!=='active_related_incident')return finish(conservative);
  try{
-  const excluded=snapshot.incidents.filter(x=>ACTIVE.has(x.status)&&(exclusivelyBuilds(x)||exclusivelyAiSafety(x)));
+  const exception=dependencyProfile===DIRECT_QA_PROFILE?isDirectQaQueueIncident:x=>exclusivelyBuilds(x)||exclusivelyAiSafety(x);
+  const excluded=snapshot.incidents.filter(x=>ACTIVE.has(x.status)&&exception(x));
   if(!excluded.length)return finish(conservative);
   const ids=new Set(excluded.map(x=>x.id));
   const scoped=assessCronProviderSnapshotAll({...snapshot,incidents:snapshot.incidents.filter(x=>!ids.has(x.id))},{now,trackedSnapshot});
@@ -96,9 +99,9 @@ export function assessCronProviderSnapshot(snapshot,{now=Date.now(),dependencyPr
 const needsTrackedSnapshot=s=>s?.page?.url==='https://www.cloudflarestatus.com'&&Array.isArray(s.incidents)&&s.incidents.length<=50&&s.incidents.every(x=>x&&typeof x.id==='string'&&typeof x.name==='string')&&new Set(s.incidents.map(x=>x.id)).size===s.incidents.length&&!s.incidents.some(x=>x.id===INCIDENT);
 export async function checkOwnCronProvider({fetchImpl=globalThis.fetch,now=Date.now,timeoutMs=5000,dependencyProfile='all-workers'}={}){
  let at,started;try{started=performance.now();at=now();}catch{return receipt('unknown',null,'invalid_input');}
- if(!Number.isFinite(started)||!['all-workers',PREBUILT_PROFILE].includes(dependencyProfile)||!receipt('unknown',at).checkedAt||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>5000)return receipt('unknown',at,'invalid_input');
+ if(!Number.isFinite(started)||!profiles.includes(dependencyProfile)||!receipt('unknown',at).checkedAt||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>5000)return receipt('unknown',at,'invalid_input');
  const controller=new AbortController();let reader,timer,httpStatus=null,receivedBytes=0,reason='request_failed',requestCount=0,trackedIncidentLookup=false;
- const diagnostic=result=>Object.freeze({...result,...(dependencyProfile===PREBUILT_PROFILE?{dependencyProfile:PREBUILT_PROFILE}:{}),httpStatus,receivedBytes,requestCount,trackedIncidentLookup});
+ const diagnostic=result=>Object.freeze({...result,...(dependencyProfile==='all-workers'?{}:{dependencyProfile}),httpStatus,receivedBytes,requestCount,trackedIncidentLookup});
  const cutoff=started+timeoutMs;let lastTick=started;
  const budget=()=>{const tick=performance.now();if(!Number.isFinite(tick)||tick<lastTick||tick>=cutoff||controller.signal.aborted){reason='deadline_exceeded';controller.abort();throw Error('unavailable');}lastTick=tick;};
  try{
@@ -137,5 +140,7 @@ export async function checkOwnCronProvider({fetchImpl=globalThis.fetch,now=Date.
  finally{clearTimeout(timer);controller.abort();if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{/* A pending read is cancelled above. */}}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const result=await checkOwnCronProvider();process.stdout.write(JSON.stringify(result)+'\n');process.exitCode=result.providerGate==='resolved'?0:result.providerGate==='blocked'?2:1;
+ const args=process.argv.slice(2);
+ const dependencyProfile=args.length===0?'all-workers':args.length===1&&args[0]==='--finite-direct-qa'?DIRECT_QA_PROFILE:null;
+ const result=await checkOwnCronProvider({dependencyProfile});process.stdout.write(JSON.stringify(result)+'\n');process.exitCode=result.providerGate==='resolved'?0:result.providerGate==='blocked'?2:1;
 }

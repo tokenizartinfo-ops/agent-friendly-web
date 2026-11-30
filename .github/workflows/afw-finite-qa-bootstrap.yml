@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 22
       - name: Check Cloudflare before recording QA bootstrap provenance
-        run: node scripts/check-own-cron-provider.mjs
+        run: node scripts/check-own-cron-provider.mjs --finite-direct-qa
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify the exact private QA bootstrap credentials
         env:
