@@ -16,7 +16,10 @@ test('native fixed old guard observation qualifies only the historical blocked i
   f.nowOffset=Date.parse('2026-11-30T14:00:00Z')-Date.now();
   const start=f.requests.length;
   const retained=await f.stub.probeOldGuard('archived');
-  assert.deepEqual(retained,valid);
+  assert.equal(retained.guardVerified,true);
+  assert.equal(retained.historicalDispatch,'uncertain');
+  assert.equal(retained.authorizesEffects,false);
+  assert.equal(retained.operationalReadiness,false);
   assert.equal(f.requests.length-start,2);
   assert.ok(f.requests.at(-1).endsWith('/workflows/afw-own-qa-private-bootstrap'));
   f.nowOffset=0;
