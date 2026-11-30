@@ -6,6 +6,7 @@ import {build} from 'esbuild';
 import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {qaClosedConfigurationHash} from '../lib/mcp-restoration-configuration.mjs';
 import * as profile from '../lib/mcp-qa-finite-profile.mjs';
+import {normalizeFiniteQaProviderConfiguration} from '../lib/mcp-qa-finite-publication.mjs';
 
 const historicalBindings={
  qaClosed:'69ee386c99509440ec3ca6bbf5e4296d04015e3f3fcd985b0c1afc09c4d04b0f',
@@ -81,4 +82,28 @@ test('historical proof projects an exact verified binding inventory and rejects 
  assert(!JSON.stringify(got).includes('synthetic private binding value'));
  assert.throws(()=>api.qualifyHistoricalClosedVersionProfile('canaryClosed',full),/unavailable/);
  assert.throws(()=>api.qualifyHistoricalClosedVersionProfile('operatorClosed',secondary),/Finite source authority unavailable/);
+});
+
+test('provider QA metadata accepts only a matching D1 database identifier alias',()=>{
+ const role='qaLive',expected=profile.finitePublicProfileTemplate(role),provider=structuredClone(expected);
+ provider.exports={
+  IndependentClosure:{type:'durable-object',storage:'sqlite'},
+  PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}
+ };
+ const d1=provider.bindings.filter(binding=>binding.type==='d1');
+ assert.equal(d1.length,3);
+ for(const binding of d1)binding.database_id=binding.id;
+ const read=metadata=>profile.projectFinitePublicConfiguration({role,
+  metadata:normalizeFiniteQaProviderConfiguration(metadata,expected.exports)});
+ assert.deepEqual(read(provider),profile.projectFinitePublicConfiguration({role,metadata:expected}));
+ assert(d1.every(binding=>binding.database_id===binding.id));
+ const substituted=structuredClone(provider);
+ substituted.bindings.find(binding=>binding.type==='d1').database_id='00000000-0000-0000-0000-000000000000';
+ assert.throws(()=>read(substituted),/unavailable/);
+ const aliasOnly=structuredClone(provider);
+ delete aliasOnly.bindings.find(binding=>binding.type==='d1').id;
+ assert.throws(()=>read(aliasOnly),/unavailable/);
+ const wrongType=structuredClone(provider);
+ wrongType.bindings.find(binding=>binding.type==='kv_namespace').database_id=d1[0].id;
+ assert.throws(()=>read(wrongType),/unavailable/);
 });

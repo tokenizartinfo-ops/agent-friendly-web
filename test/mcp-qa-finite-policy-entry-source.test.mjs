@@ -26,6 +26,9 @@ async function scenario(t,mode){
  const bytes=Buffer.from('export default {};');
  const qaModule={name:'index.mjs',sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,exports:finitePublicProfileTemplate('qaLive').exports};
  const configuration={...structuredClone(finitePublicProfileTemplate('qaLive')),exports:qaProviderExports()};
+ delete configuration.containers;
+ for(const binding of configuration.bindings)if(binding.type==='d1')binding.database_id=binding.id;
+ configuration.env=Object.fromEntries(configuration.bindings.map(({name,...binding})=>[name,structuredClone(binding)]));
  if(mode==='invalid-native-exports')configuration.exports.IndependentClosure.storage='kv';
  const seed=await seedPrimaryFixture({sourceRevision,qaLive:{versionId:qaVersionId,deploymentId,module:qaModule,configurationHash:qaClosedConfigurationHash(configuration)}});
  const publicStatic={...finitePublicStaticExpectation('qaLive')};
