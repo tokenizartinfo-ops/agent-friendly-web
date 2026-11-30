@@ -26,7 +26,13 @@ jobs:
         with:
           node-version: 22
       - name: Check Cloudflare before recording QA bootstrap provenance
-        run: node scripts/check-own-cron-provider.mjs
+        run: |
+          node --input-type=module <<'AFW_PROVIDER'
+          import {checkOwnCronProvider} from './scripts/check-own-cron-provider.mjs';
+          const result=await checkOwnCronProvider({dependencyProfile:'finite-direct-qa'});
+          process.stdout.write(JSON.stringify(result)+'\n');
+          process.exitCode=result.mayRunClosedVerification===true?0:1;
+          AFW_PROVIDER
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify the exact private QA bootstrap credentials
         env:
