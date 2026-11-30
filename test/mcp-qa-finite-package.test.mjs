@@ -90,6 +90,18 @@ function setReviewedArchiveProfiles(manifest){
  }
 }
 
+test('offline ZIP verification rejects matching hashes when live exports are absent',async()=>{
+ const f=fixture();
+ setReviewedArchiveProfiles(f.manifest);
+ for(const candidate of [true,false]){
+  f.manifest.compatibility.legacyContainmentQualified=!candidate;
+  const archive=fixtureZip(f.manifest);
+  const verify=candidate?verifyFiniteCandidateArchive:verifyFiniteReleaseArchive;
+  await assert.rejects(verify({archive,sourceRevision:M,sourceTree:TREE,
+   workflowHash:sha(f.workflowText),expectedArchiveSha256:sha(archive)}),{message:'Finite package unavailable'});
+ }
+});
+
 test('verifies the final ZIP bytes with independently pinned provenance and no provider transport',async()=>{
  const f=fixture();
  setReviewedArchiveProfiles(f.manifest);
