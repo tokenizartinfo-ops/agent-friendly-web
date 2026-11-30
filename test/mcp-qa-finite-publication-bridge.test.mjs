@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {PRIVATE_QA_CLOSED_FLAGS} from '../lib/mcp-qa-closed-context.mjs';
 import {seedWorld} from './fixtures/finite-seed-world.mjs';
 import {readFiniteQaPublicationBridge} from '../lib/mcp-qa-finite-publication-bridge.mjs';
 import {readFiniteNativeCustody} from '../lib/mcp-qa-finite-source-authority.mjs';
@@ -87,4 +89,29 @@ test('native account custody predicts only the reader from an approved current Q
 for(const at of ['2026-11-02T00:00:00Z','2026-11-27T02:59:59Z'])test('native account custody rejects legacy or expired credentials at '+at,t=>{
  t.mock.method(Date,'now',()=>Date.parse(at));
  assert.throws(()=>readFiniteNativeCustody());
+});
+
+test('the compiled native source binds the named QA actor and signed receiver before primary reads',async()=>{
+ const sourceRevision='4'.repeat(40),sourceTree='5'.repeat(40),intentId='a'.repeat(64),actorId='e'.repeat(64);
+ const bundle=await build({entryPoints:['lib/mcp-qa-finite-source-authority.mjs'],bundle:true,write:false,
+  format:'esm',platform:'node',banner:{js:"import {createRequire} from 'node:module';const require=createRequire(process.cwd()+'/package.json');"},
+  define:{'globalThis.__AFW_QA_SOURCE_REVISION__':JSON.stringify(sourceRevision),
+   'globalThis.__AFW_FINITE_SOURCE_TREE__':JSON.stringify(sourceTree)}});
+ const {qualifyFiniteNativeSourceContext:qualify}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+ const actor={toString:()=>actorId},ctx={id:actor,storage:{}};
+ const env={...Object.fromEntries(PRIVATE_QA_CLOSED_FLAGS.map(key=>[key,'false'])),
+  AFW_RELEASE_OPERATOR_ENABLED:'true',AFW_RELEASE_WORKFLOW_ENABLED:'true',
+  AFW_RELEASE_CONFIRMATION_WORKFLOW_ENABLED:'true',AFW_RELEASE_RESERVATION_WORKFLOW_ENABLED:'true',
+  AFW_QA_VERSION:{id:'cccccdef-cccc-4ccc-8ccc-cccccccccccc'},
+  AFW_INDEPENDENT_CLOSURE:{idFromName(name){assert.equal(name,'afw-own-successor-closure-v1');return actor;}},
+  AFW_RELEASE_EVENTS_NODE:{},RELEASE_DB:{},
+  AFW_FINITE_DOSSIER_REVIEW_RECEIVER:{verifyChannel(){},readReview(){}}};
+ const context={ctx,env,intentId,sourceRevision};
+ assert.doesNotThrow(()=>qualify(context));
+ assert.throws(()=>qualify({...context,sourceRevision:'6'.repeat(40)}));
+ assert.throws(()=>qualify({...context,intentId:'bad'}));
+ assert.throws(()=>qualify({...context,ctx:{...ctx,id:{toString:()=> 'f'.repeat(64)}}}));
+ assert.throws(()=>qualify({...context,env:{...env,AFW_FINITE_DOSSIER_REVIEW_RECEIVER:{verifyChannel(){}}}}));
+ assert.throws(()=>qualify({...context,env:{...env,AFW_QA_HTTP_ENABLED:'true'}}));
+ assert.throws(()=>qualify({...context,seed:{intentId:'f'.repeat(64),sourceRevision}}));
 });
