@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFiniteInitialOldGuard} from '../lib/mcp-qa-finite-initial-old-guard.mjs';
 import {AFW_FIXED_WORKFLOWS} from '../lib/mcp-fixed-terminal-workflows.mjs';
+import archive from '../lib/mcp-qa-finite-initial-old-guard-evidence.json' with {type:'json'};
 
 const workflow=AFW_FIXED_WORKFLOWS[2];
 const base='https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workflows/'+workflow.name;
@@ -28,6 +29,12 @@ test('uses retained historical proof only for the exact expired instance and a c
  assert.deepEqual(proof,{purpose:'afw.finite-initial-old-guard.v1',guardVerified:true,
   historicalDispatch:'uncertain',authorizesEffects:false,operationalReadiness:false});
  assert.deepEqual(calls.splice(0),[historical,base]);
+ const historicalRunId=archive.githubRunId;
+ archive.githubRunId='45810893521';
+ try{
+  await assert.rejects(probe);
+  assert.deepEqual(calls.splice(0),[historical]);
+ }finally{archive.githubRunId=historicalRunId;}
  next={...current,result:{...current.result,class_name:'Incorrect'}};
  await assert.rejects(probe);
  assert.deepEqual(calls.splice(0),[historical,base]);
