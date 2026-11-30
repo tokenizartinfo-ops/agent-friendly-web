@@ -40,6 +40,15 @@ async function fixture(mode='normal'){
    else if(url.includes('/deployments?')){value=structuredClone(w.pointer);state.pointers++;if(mode==='pointer-drift'&&state.pointers===2)value.deployments[0].id='33333333-3333-4333-8333-333333333333';}
    else{
     assert(url.endsWith('/versions/'+w.record.qaLive.versionId+'?include=modules'));value=structuredClone(w.version);
+    if(mode==='provider-wire'||mode.startsWith('provider-wire-')){
+     delete value.containers;
+     for(const b of value.bindings)if(b.type==='d1')b.database_id=b.id;
+     value.env=Object.fromEntries(value.bindings.map(({name,...binding})=>[name,structuredClone(binding)]));
+     if(mode==='provider-wire-drift')value.env.AFW_QA_HTTP_ENABLED.text='true';
+     if(mode==='provider-wire-extra')value.env.AF_W_UNEXPECTED={type:'plain_text',text:'true'};
+     if(mode==='provider-wire-secret')value.env.AFW_MCP_CLOSURE_READ_TOKEN.text='SYN_PRIVATE_NOT_FOR_HASH';
+     if(mode==='provider-wire-containers')value.containers=null;
+    }
     if(mode==='wrong-bytes')value.modules[0].content_base64=Buffer.from('wrong').toString('base64');
     if(mode==='wrong-profile')value.bindings.find(b=>b.type==='d1').id='wrong';
     if(mode==='secret-value')value.bindings.find(b=>b.type==='secret_text').text='PRIVATE_MUST_NOT_HASH';
@@ -72,7 +81,14 @@ test('actual issuer compiles same checkout, checks actual QA bytes and creates e
   await assert.rejects(f.api.issueFiniteQaBootstrap(f.options));assert.equal(f.state.tagPosts,1);
  }finally{await f.close();}
 });
-for(const mode of ['marker','wrong-action','wrong-attempt','completed','existing','wrong-token','wrong-bytes','wrong-profile','secret-value','extra-module','wrong-export','pointer-drift'])test('actual issuer denies before POST: '+mode,async()=>{
+test('issuer accepts the observed QA provider representation without creating runtime authority',async()=>{
+ const f=await fixture('provider-wire');try{
+  const r=await f.api.issueFiniteQaBootstrap(f.options);
+  assert.equal(r.status,'qa_bootstrap_created');assert.equal(r.qaPublicationBridgeVerified,false);
+  assert.equal(f.state.tagPosts,1);assert.equal(f.state.refPosts,1);
+ }finally{await f.close();}
+});
+for(const mode of ['marker','wrong-action','wrong-attempt','completed','existing','wrong-token','wrong-bytes','wrong-profile','secret-value','extra-module','wrong-export','pointer-drift','provider-wire-drift','provider-wire-extra','provider-wire-secret','provider-wire-containers'])test('actual issuer denies before POST: '+mode,async()=>{
  const f=await fixture(mode);try{await assert.rejects(f.api.issueFiniteQaBootstrap(f.options));assert.equal(f.state.tagPosts,0);assert.equal(f.state.refPosts,0);}finally{await f.close();}
 });
 for(const mode of ['tag-lost','ref-lost'])test('unknown ACK stays spent: '+mode,async()=>{
