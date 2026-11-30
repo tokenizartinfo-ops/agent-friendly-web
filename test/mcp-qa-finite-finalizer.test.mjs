@@ -90,5 +90,5 @@ test('QA bootstrap checks the provider before credentialed reads and issuance',(
  const issuance=workflow.indexOf('        id: finite_bootstrap_once');
  assert(start>0 && start<dependencies && dependencies<custody && custody<issuance);
  assert.equal(workflow.slice(start,dependencies),
-  '      - name: Check Cloudflare before recording QA bootstrap provenance\n        run: node scripts/check-own-cron-provider.mjs\n');
+  '      - name: Check Cloudflare before recording QA bootstrap provenance\n        run: node scripts/check-own-cron-provider.mjs --finite-direct-qa\n');
 });

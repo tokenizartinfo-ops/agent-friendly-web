@@ -140,5 +140,7 @@ export async function checkOwnCronProvider({fetchImpl=globalThis.fetch,now=Date.
  finally{clearTimeout(timer);controller.abort();if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{/* A pending read is cancelled above. */}}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const result=await checkOwnCronProvider();process.stdout.write(JSON.stringify(result)+'\n');process.exitCode=result.providerGate==='resolved'?0:result.providerGate==='blocked'?2:1;
+ const args=process.argv.slice(2);
+ const dependencyProfile=args.length===0?'all-workers':args.length===1&&args[0]==='--finite-direct-qa'?DIRECT_QA_PROFILE:null;
+ const result=await checkOwnCronProvider({dependencyProfile});process.stdout.write(JSON.stringify(result)+'\n');process.exitCode=result.providerGate==='resolved'?0:result.providerGate==='blocked'?2:1;
 }
