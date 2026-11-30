@@ -50,7 +50,7 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check Cloudflare before issuing material
-        run: node scripts/check-own-cron-provider.mjs
+        run: node scripts/check-own-cron-provider.mjs --finite-direct-qa
       - name: seed-material
         id: finite_seed_once
         env:
