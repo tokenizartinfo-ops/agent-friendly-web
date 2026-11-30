@@ -1,7 +1,7 @@
 import {build} from 'esbuild';
 import ts from 'typescript';
 
-const fail=()=>{throw Error('Finite module exports unavailable');};
+const fail=()=>{throw Error('Finite private rollback mounts unavailable');};
 
 export async function readArchivedExports(source,sourcefile,providerExports){
  const contents=new TextDecoder('utf-8',{fatal:true}).decode(source);
