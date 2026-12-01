@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {finiteFields as fields,finiteHash as hash,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
@@ -120,6 +121,22 @@ export function verifyFinitePreEntryEvidence(input){
    qaRestorationDeploymentId:restorationDeploymentId,observedAt:new Date(receipt.observedAt).toISOString(),
    restoredAt:new Date(restoredAt).toISOString(),completePackage:false,authorizesDeployment:false,operationalReadiness:false});
  }catch{fail();}
+}
+
+/** Bind the reviewed archive bytes to the independent closed QA records.
+ * This result is pre-entry evidence only. Live containment and publication
+ * authority still have to be verified independently. */
+export async function verifyFiniteCandidatePreEntry(options){
+ try{
+  const {evidence,archive,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal}=options;
+  const custody=verifyFinitePreEntryEvidence(evidence);
+  if(custody.sourceRevision!==sourceRevision||custody.sourceTree!==sourceTree||
+     custody.releaseZipSha256!==expectedArchiveSha256||!Buffer.isBuffer(archive)||archive.length<1||archive.length>64*1024*1024||
+     createHash('sha256').update(archive).digest('hex')!==custody.releaseZipSha256)fail();
+  const {verifyFiniteCandidateArchive}=await import('../lib/mcp-qa-finite-package.mjs');
+  const candidate=await verifyFiniteCandidateArchive({archive,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal});
+  return Object.freeze({...custody,archiveBytes:candidate.archiveBytes,buildWorkflowHash:candidate.buildWorkflowHash});
+ }catch{throw Error('Candidate and pre-entry evidence unavailable');}
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
