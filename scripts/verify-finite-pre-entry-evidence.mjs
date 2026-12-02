@@ -128,13 +128,19 @@ export function verifyFinitePreEntryEvidence(input){
  * authority still have to be verified independently. */
 export async function verifyFiniteCandidatePreEntry(options){
  try{
-  const {evidence,archive,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal}=options;
+  const {evidence,archive,r2Credential,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal,fetchImpl,now}=options;
   const custody=verifyFinitePreEntryEvidence(evidence);
   if(custody.sourceRevision!==sourceRevision||custody.sourceTree!==sourceTree||
-     custody.releaseZipSha256!==expectedArchiveSha256||!Buffer.isBuffer(archive)||archive.length<1||archive.length>64*1024*1024||
+     custody.releaseZipSha256!==expectedArchiveSha256)fail();
+  const remote=r2Credential!==undefined;
+  if(remote?archive!==undefined||typeof r2Credential!=='string'||!r2Credential:
+     !Buffer.isBuffer(archive)||archive.length<1||archive.length>64*1024*1024||
      createHash('sha256').update(archive).digest('hex')!==custody.releaseZipSha256)fail();
-  const {verifyFiniteCandidateArchive}=await import('../lib/mcp-qa-finite-package.mjs');
-  const candidate=await verifyFiniteCandidateArchive({archive,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal});
+  const {verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive}=await import('../lib/mcp-qa-finite-package.mjs');
+  const inputs={sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal};
+  const candidate=remote?
+   await verifyFiniteR2CandidateArchive({...inputs,credential:r2Credential,fetchImpl,now}):
+   await verifyFiniteCandidateArchive({...inputs,archive});
   return Object.freeze({...custody,archiveBytes:candidate.archiveBytes,buildWorkflowHash:candidate.buildWorkflowHash});
  }catch{throw Error('Candidate and pre-entry evidence unavailable');}
 }

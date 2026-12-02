@@ -7,7 +7,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
 import {resolvePrivateQaFiniteExternalSource,resolveFiniteNativePackage as syntheticResolver,finitePrivateLocatorZip,
- finiteR2TestUrl,verifyFinitePrivateR2Draft,createFinitePrivateR2Locator,verifyFiniteReleaseArchive,verifyFiniteCandidateArchive,finitePublicStaticExpectation,
+ finiteR2TestUrl,verifyFinitePrivateR2Draft,createFinitePrivateR2Locator,verifyFiniteReleaseArchive,verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive,finitePublicStaticExpectation,
  finitePublicProfileTemplate} from './fixtures/finite-package-resolver.mjs';
 
 let resolver;
@@ -149,6 +149,21 @@ test('offline candidate ZIP review verifies private staging bytes while the rele
   nativeQualificationRequired:true,authorizesDeployment:false,operationalReadiness:false,
  });
  assert(Object.isFrozen(receipt));assert.deepEqual(f.calls,[]);
+ const now=()=>Date.parse('2026-11-19T15:30:00Z'),url=new URL(finiteR2TestUrl(M,now()));
+ url.pathname='/finite-candidates-v1/'+M+'.zip';
+ let reads=0;
+ const remote={sourceRevision:M,sourceTree:TREE,workflowHash:options.workflowHash,
+  expectedArchiveSha256:options.expectedArchiveSha256,credential:url.href,now,
+  fetchImpl:async(address,request)=>{
+   reads++;
+   assert.equal(address,url.href);assert.equal(request.method,'GET');
+   return new Response(archive,{headers:{'content-type':'application/zip','content-length':String(archive.length)}});
+  }};
+ assert.deepEqual(await verifyFiniteR2CandidateArchive(remote),receipt);
+ assert.equal(reads,1);
+ await assert.rejects(()=>verifyFiniteR2CandidateArchive({...remote,expectedArchiveSha256:'0'.repeat(64)}),
+  {message:'Finite package unavailable'});
+ assert.equal(reads,2);
  await assert.rejects(()=>verifyFiniteReleaseArchive(options),{message:'Finite package unavailable'});
  const reviewedExports=f.manifest.modules.qaLive.module.exports;
  f.manifest.modules.qaLive.module.exports=[];

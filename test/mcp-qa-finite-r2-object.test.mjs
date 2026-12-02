@@ -227,3 +227,31 @@ test('protected diagnostics do not trust thrown properties, reread status or wai
   controller.abort();throw new Error(credential);
  }}),{cause:{stage:'archive_read_deadline',httpStatus:null}});
 });
+
+test('the QA candidate uses exactly one signed GET for its own revision',async()=>{
+ const target=signed(),calls=[];
+ target.pathname='/finite-candidates-v1/'+revision+'.zip';
+ const response=await api.readFiniteR2Candidate({sourceRevision:revision,credential:target.href,now,signal,fetchImpl:async(url,opts)=>{
+  calls.push({url,opts});
+  return new Response('candidate',{headers:{'content-type':'application/zip','content-length':'9'}});
+ }});
+ assert.equal(await response.text(),'candidate');
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].url,target.href);
+ assert.equal(calls[0].opts.method,'GET');
+ assert.equal(calls[0].opts.redirect,'error');
+ assert.equal(Object.keys(calls[0].opts.headers).some(k=>k.toLowerCase()==='authorization'),false);
+});
+
+test('candidate reads reject a different revision, final ZIP, draft or write URL before accessing R2',async()=>{
+ const paths=['/finite-candidates-v1/'+'b'.repeat(40)+'.zip',
+  '/finite-packages-v2/'+revision+'.zip','/finite-bundles-v1/'+revision+'.zip'];
+ const options={sourceRevision:revision,now,signal,fetchImpl:async()=>assert.fail('unexpected R2 read')};
+ for(const path of paths){
+  const url=signed();url.pathname=path;
+  await assert.rejects(()=>api.readFiniteR2Candidate({...options,credential:url.href}),{message:'Finite R2 archive unavailable'});
+ }
+ const url=signed();url.pathname='/finite-candidates-v1/'+revision+'.zip';
+ url.searchParams.set('X-Amz-SignedHeaders','host;if-none-match');url.searchParams.set('x-id','PutObject');
+ await assert.rejects(()=>api.readFiniteR2Candidate({...options,credential:url.href}),{message:'Finite R2 archive unavailable'});
+});
