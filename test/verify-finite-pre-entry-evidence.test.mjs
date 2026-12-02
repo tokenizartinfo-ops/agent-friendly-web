@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import historical from '../scripts/mcp-finite-r2-historical-inputs.json' with {type:'json'};
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {createQaPreEntryCustodyContext} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
-import {verifyFinitePreEntryEvidence} from '../scripts/verify-finite-pre-entry-evidence.mjs';
+import {verifyFiniteCandidatePreEntry,verifyFinitePreEntryEvidence} from '../scripts/verify-finite-pre-entry-evidence.mjs';
 
 const repo={id:1347578006,full_name:'tokenizartinfo-ops/agent-friendly-web'};
 const owner={id:290715446,login:'tokenizartinfo-ops',type:'User'};
@@ -95,4 +95,19 @@ for(const [label,change] of [
  const input=fixture();
  change(input);
  assert.throws(()=>verifyFinitePreEntryEvidence(input),/Pre-entry evidence unavailable/);
+});
+
+test('a closed QA receipt cannot qualify different candidate ZIP bytes',async()=>{
+ const evidence=fixture();
+ await assert.rejects(()=>verifyFiniteCandidatePreEntry({
+  evidence,archive:Buffer.from('different ZIP bytes'),sourceRevision,sourceTree,
+  workflowHash:'e'.repeat(64),expectedArchiveSha256:zip,
+ }),{message:'Candidate and pre-entry evidence unavailable'});
+});
+
+test('a candidate readback cannot use QA evidence for another revision',async()=>{
+ await assert.rejects(()=>verifyFiniteCandidatePreEntry({
+  evidence:fixture(),archive:Buffer.from('candidate ZIP'),sourceRevision:'1'.repeat(40),sourceTree,
+  workflowHash:'e'.repeat(64),expectedArchiveSha256:zip,
+ }),{message:'Candidate and pre-entry evidence unavailable'});
 });
