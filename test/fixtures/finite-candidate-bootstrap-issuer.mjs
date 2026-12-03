@@ -16,10 +16,11 @@ function zip(name,value){
 }
 /** Explicit synthetic compiler/pins; production primary retrieval and issuer
  * remain intact, as do ZIP parsing, evidence, signed URL and command guards. */
-export async function candidateBootstrapIssuerFixture(staging,archive,evidence){
+export async function candidateBootstrapIssuerFixture(staging,archive,evidence,pinsOverride){
  const w=await bootstrapWorld(staging);w.issuer();staging.bootstrapSource=w.expected;
  const pins=structuredClone(QA_CLOUD_CLOSED_PINS),old=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n");
  for(const [key,p]of Object.entries(pins))p.module={name:key==='qaClosed'?'closed-rollback.mjs':'index.mjs',sha256:hash(old),bytes:old.length};
+ if(pinsOverride)Object.assign(pins,structuredClone(pinsOverride));
  w.comment.body='/afw-qa-finite-bootstrap v2 '+staging.sourceRevision+' '+hash(archive)+' '+evidence.draftRun.id+' '+evidence.custodyRun.id;
  const r2=new URL(finiteR2TestUrl(staging.sourceRevision,Date.now()));r2.pathname='/finite-candidates-v1/'+staging.sourceRevision+'.zip';
  const receipts=new Map(),artifacts=new Map();
@@ -97,5 +98,5 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence){
   GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',
   AFW_FINITE_BOOTSTRAP_ORIGINAL_PID:String(process.pid),AFW_R2_CANDIDATE_READ_URL:r2.href,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token'});
  const api=()=>import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64')+'#'+randomUUID());
- return {w,state,calls,claims,evidence,receipts,async run(){env();return (await api()).runFiniteQaBootstrapCli();},async close(){globalThis.fetch=originalFetch;for(const k of Object.keys(process.env))if(!Object.hasOwn(saved,k))delete process.env[k];Object.assign(process.env,saved);await rm(dir,{recursive:true,force:true});}};
+ return {w,state,calls,claims,evidence,receipts,staging,archive,pins,eventPath,r2:r2.href,credentialReceipt,async run(){env();return (await api()).runFiniteQaBootstrapCli();},async close(){globalThis.fetch=originalFetch;for(const k of Object.keys(process.env))if(!Object.hasOwn(saved,k))delete process.env[k];Object.assign(process.env,saved);await rm(dir,{recursive:true,force:true});}};
 }

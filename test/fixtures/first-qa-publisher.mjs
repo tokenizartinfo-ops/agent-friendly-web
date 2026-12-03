@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {readFile,writeFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {randomUUID,createHash} from 'node:crypto';
+import {candidateBootstrapIssuerFixture} from './finite-candidate-bootstrap-issuer.mjs';
+import {qaClosedHttpFixture} from './qa-closed-http.mjs';
+import {finitePublicProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
+import {qaClosedConfigurationHash} from '../../lib/mcp-restoration-configuration.mjs';
+const candidate='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',activation='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+export function firstQaPublisherBaselines(){
+ const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
+ f.version=q.id;const baseline=f.versions[q.id];
+ Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
+ baseline.main_module='closed-rollback.mjs';baseline.exports={IndependentClosure:{type:'durable-object',storage:'sqlite'},PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}};
+ for(const b of baseline.bindings)if(b.name.endsWith('_ENABLED'))b.text='false';
+ for(const [role,pin]of Object.entries(f.pins)){
+  const v=f.versions[pin.id];v.main_module=role==='qaClosed'?'closed-rollback.mjs':'index.mjs';
+  v.modules=[{name:v.main_module,content_type:'application/javascript+module',content_base64:moduleBytes.toString('base64')}];
+  pin.module={name:v.main_module,sha256:createHash('sha256').update(moduleBytes).digest('hex'),bytes:moduleBytes.length};
+  pin.bindingCount=v.bindings.length;pin.flagCount=v.bindings.filter(b=>b.name.endsWith('_ENABLED')).length;pin.configurationHash=qaClosedConfigurationHash(v);
+ }
+ return f;
+}
+export async function firstQaPublisherStaticExpectations(pins){
+ const b=await build({stdin:{contents:"export {finitePublicStaticExpectation} from './lib/mcp-qa-finite-profile.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'SYN-historical-expectations',setup(api){api.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));}}]});
+ const api=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+ return Object.fromEntries(['qaClosed','canaryClosed','operatorClosed'].map(r=>[r,api.finitePublicStaticExpectation(r)]));
+}
+export async function firstQaPublisherFixture(staging,archive,evidence){
+ const f=firstQaPublisherBaselines(),q=f.pins.qaClosed,baseline=f.versions[q.id];
+ for(const [role,pin]of Object.entries({qa:f.pins.qaClosed,canary:f.pins.canary,operator:f.pins.operator}))Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
+ for(const role of ['canary','operator'])evidence.custody.finalReadback.deployments[role].deploymentId=f.pins[role].deploymentId;
+ evidence.draft.rollbackProfiles.qaClosed.configurationHash=q.configurationHash;
+ const base=await candidateBootstrapIssuerFixture(staging,archive,evidence,f.pins),primary=globalThis.fetch;
+ const bundle=await build({stdin:{contents:"export * from './scripts/qa-first-candidate-publisher.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',external:['node:*'],
+  define:{'import.meta.url':JSON.stringify(pathToFileURL(resolve('lib/mcp-qa-first-publisher-preparation.mjs')).href)},banner:{js:"import {createRequire as cr} from 'node:module';const require=cr(process.cwd()+'/package.json');"},plugins:[{name:'explicit-SYN-first-publisher',setup(b){
+   b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
+   b.onLoad({filter:/build-finite-native-package\.mjs$/},()=>({contents:'export async function compileFiniteNativeStaging(){if(process.env.GITHUB_TOKEN||process.env.AFW_QA_CLOSED_TOKEN||process.env.AFW_R2_CANDIDATE_READ_URL)throw Error("SYN credential escaped compiler boundary");const s='+JSON.stringify(staging)+';s.files["qaLive/index.mjs"]=Buffer.from('+JSON.stringify([...staging.files['qaLive/index.mjs']])+');return s;}',loader:'js'}));
+   b.onLoad({filter:/mcp-qa-first-publisher-preparation\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("import(new URL('../scripts/build-finite-native-package.mjs',import.meta.url).href)","import('../scripts/build-finite-native-package.mjs')"),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(f.pins),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(base.credentialReceipt),loader:'json'}));
+   for(const [file,needle,replacement]of [
+    ['mcp-qa-finite-package.mjs',"fileURLToPath(new URL('../scripts/verify-qa-finite-archive.py',import.meta.url))",JSON.stringify(resolve('scripts/verify-qa-finite-archive.py'))],
+    ['mcp-qa-finite-pre-entry-primary.mjs',"fileURLToPath(new URL('../scripts/read-finite-evidence-artifact.py',import.meta.url))",JSON.stringify(resolve('scripts/read-finite-evidence-artifact.py'))]])b.onLoad({filter:new RegExp(file.replaceAll('.','\\.')+'$')},async a=>({contents:(await readFile(a.path,'utf8')).replace(needle,replacement),loader:'js'}));
+  }}]});
+ const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
+ const event=structuredClone(base.w.event);event.comment.body='/afw-qa-candidate-publish v1 '+staging.sourceRevision+' '+evidence.draft.releaseLayout.archiveSha256+' '+evidence.draftRun.id+' '+evidence.custodyRun.id;await writeFile(base.eventPath,JSON.stringify(event));base.w.map.set('/issues/comments/'+event.comment.id,event.comment);base.w.run.path='.github/workflows/afw-qa-first-candidate-publisher.yml';
+ const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0};let message=null;
+ const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});
+ globalThis.fetch=async(url,init)=>{
+  const u=new URL(url),p=u.pathname;
+  if(u.origin==='https://www.cloudflarestatus.com')return new Response('{"incidents":[]}',{headers:{'content-type':'application/json'}});
+  if(u.origin==='https://api.github.com'){
+   assert.equal(init.headers.Authorization,'Bearer SYN-github-token');
+   if(p.endsWith('/git/refs')&&init.method==='POST')return f.fetch(url,init);
+   if(p.endsWith('/git/ref/heads/main')&&++state.mainReads>1&&state.mode==='source-drift')return new Response(JSON.stringify({ref:'refs/heads/main',object:{type:'commit',sha:'0'.repeat(40)}}),{headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
+   return primary(url,init);
+  }
+  if(u.origin!=='https://api.cloudflare.com')return primary(url,init);
+  if(p.endsWith('/tokens/verify')){
+   if(state.mode==='signer')return response({id:'wrong',status:'active',expires_on:base.credentialReceipt.expiresAt});
+   return primary(url,init);
+  }
+  if(p.includes('/workflows/')&&p.endsWith('/'+evidence.custody.workflowInstanceId)||p.endsWith('/deployments/'+evidence.restoration.id))return primary(url,init);
+  if(init.method==='POST'){
+   f.requests.push({url:u,init});const body=JSON.parse(init.body);
+   if(p.endsWith('/versions')){
+    posts.upload++;assert.equal(u.searchParams.get('deploy'),'false');assert.equal(body.modules.length,1);assert.ok(body.bindings.filter(b=>b.type==='inherit').every(b=>b.version_id===q.id));
+    f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone(baseline.bindings.find(x=>x.name===b.name)):b)};
+    if(state.mode==='module')f.versions[candidate].modules[0].content_base64=Buffer.from('drift').toString('base64');
+    if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
+   }
+   assert.ok(p.endsWith('/workers/scripts/'+q.name+'/deployments'));
+   message=body.annotations['workers/message'];
+   if(body.versions[0].version_id===candidate){posts.activate++;f.version=candidate;f.deployment=activation;
+    if(state.mode==='activation-unknown')throw Error('SYN ACK uncertain');
+    if(state.mode==='foreign'){f.version='dddddddd-dddd-4ddd-8ddd-dddddddddddd';message='foreign';}
+    if(state.mode==='expired')f.wall=event.comment.created_at?Date.parse(event.comment.created_at)+300000:f.wall;
+    return response({id:activation});
+   }
+   assert.equal(body.versions[0].version_id,q.id);posts.restore++;f.version=q.id;f.deployment='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+   if(state.mode==='restore-unknown')throw Error('SYN restoration ACK uncertain');return response({id:f.deployment});
+  }
+  if(p.endsWith('/'+q.name+'/deployments'))return response({deployments:[{id:f.deployment,strategy:'percentage',versions:[{version_id:f.version,percentage:100}],annotations:message?{'workers/message':message}:{}}]});
+  if((state.mode==='readback'||state.mode==='restore-unknown')&&f.version===candidate&&p.endsWith('/tails'))return response([{id:'synthetic-nonempty'}]);
+  return f.fetch(url,init);
+ };
+ const transport=globalThis.fetch,realNow=Date.now;
+ return {f,base,posts,state,event,async run(prepareOnly=false){Date.now=()=>state.mode==='expired'?f.wall:realNow();Object.assign(process.env,{GITHUB_EVENT_PATH:base.eventPath,GITHUB_JOB:'publish',GITHUB_ACTION:'first_qa_candidate_once',GITHUB_RUN_ID:'456',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',AFW_R2_CANDIDATE_READ_URL:base.r2,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token-for-first-publisher'});globalThis.fetch=transport;return api.runQaFirstCandidatePublisherCli({prepareOnly});},close:()=>{Date.now=realNow;return base.close();}};
+}

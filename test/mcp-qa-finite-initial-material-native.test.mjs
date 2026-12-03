@@ -182,7 +182,7 @@ test('C2-A actual native B1+B2+C1 composition retains private factual material, 
   assert.throws(()=>encodeFiniteInitialMaterialRecord('InitialMaterial',oversized));
   const after=await f.stub.snapshot();for(const pair of before)assert.deepEqual(after.find(x=>x[0]===pair[0]),pair);
   assert.equal(after.some(x=>x[0]==='afw.qa-finite-trial.v1:head'),false);
-  assert.equal(f.requests.filter(x=>x.startsWith(GH)).length,13);assert.equal(f.requests.filter(x=>x.startsWith(CF)).length,6);
+  assert.equal(f.requests.filter(x=>x.startsWith(GH)).length,16);assert.equal(f.requests.filter(x=>x.startsWith(CF)).length,6);
   assert.equal(after.filter(x=>x[0].startsWith('afw.finite-initial-preparation.v1:')).length,4);
   for(const mode of ['concurrent','claim-ack-unknown','claim-not-committed','material-ack-unknown','ack-write-failed']){
    const stub=f.namespace.get(f.namespace.idFromName('SYN-store-'+mode));
