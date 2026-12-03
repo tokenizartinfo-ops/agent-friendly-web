@@ -1,3 +1,5 @@
+03 diciembre 2026 UTC — PR772 SOURCE: [respaldo primario del receiver cerrado y Named Confirmation vacío](AFW-QA-PUBLISHER-EXISTING-RESOURCES-2026-12-03.es.md) para los dos bindings ausentes del baseline. Solo par exacto/pins/GET verificados; lectura independiente fresca y rollback propio ante deriva. Sin recursos o bindings remotos nuevos, accesos, deploy ni ventana live.
+
 03 diciembre 2026 UTC — SOURCE del primer publicador exclusivo QA en PR772: entrada autenticada fija, candidata/evidencias del mismo SHA, claim durable, upload/activate únicos, lectura independiente de QA publicado y rollback solo propio. Preparación bloquea recursos sin respaldo antes del claim; sin recursos nuevos, secretos leídos ni operación live. Ver [recibo](AFW-FIRST-QA-CANDIDATE-PUBLISHER-2026-12-03.es.md). No concede ARM, readiness ni fases superiores. Correcciones remotas 3078697/f615139 incorporadas; metadatos PR preservados. Validación final y CI en recibo de entrega.
 
 ## 3 de diciembre de 2026 · Candidata conectada al bootstrap y al cierre nativo (fuente)

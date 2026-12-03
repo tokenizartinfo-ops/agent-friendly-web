@@ -1,5 +1,7 @@
 # Primer publicador exclusivo de la candidata QA — 3 diciembre 2026 UTC
 
+Actualización posterior a 331da564: [respaldo primario del par de recursos ya existentes](AFW-QA-PUBLISHER-EXISTING-RESOURCES-2026-12-03.es.md). Solo receiver y Named Confirmation pueden suplir su ausencia en los bindings del baseline mediante pins y lecturas primarias frescas; los demás requisitos de esta nota se conservan.
+
 Implementación SOURCE en el worktree y la rama del PR borrador 772. No constituye autorización de ejecución. El chat principal conserva la autorización operativa. No hubo despliegue, ventana live, lectura de valores de secretos, cambio de recursos ni repetición del HEAD de red.
 
 ## Entrada y resultado

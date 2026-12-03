@@ -1,3 +1,4 @@
+import {qaPublisherResourceWorld} from './qa-publisher-resource-world.mjs';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -9,11 +10,12 @@ import {qaClosedHttpFixture} from './qa-closed-http.mjs';
 import {finitePublicProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
 import {qaClosedConfigurationHash} from '../../lib/mcp-restoration-configuration.mjs';
 const candidate='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',activation='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-export function firstQaPublisherBaselines(){
+export function firstQaPublisherBaselines({external=false}={}){
  const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
  f.version=q.id;const baseline=f.versions[q.id];
  Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
  baseline.main_module='closed-rollback.mjs';baseline.exports={IndependentClosure:{type:'durable-object',storage:'sqlite'},PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}};
+ if(external)baseline.bindings=baseline.bindings.filter(b=>!['AFW_FINITE_DOSSIER_REVIEW_RECEIVER','AFW_QA_NAMED_CONFIRMATION'].includes(b.name));
  for(const b of baseline.bindings)if(b.name.endsWith('_ENABLED'))b.text='false';
  for(const [role,pin]of Object.entries(f.pins)){
   const v=f.versions[pin.id];v.main_module=role==='qaClosed'?'closed-rollback.mjs':'index.mjs';
@@ -29,16 +31,18 @@ export async function firstQaPublisherStaticExpectations(pins){
  return Object.fromEntries(['qaClosed','canaryClosed','operatorClosed'].map(r=>[r,api.finitePublicStaticExpectation(r)]));
 }
 export async function firstQaPublisherFixture(staging,archive,evidence){
- const f=firstQaPublisherBaselines(),q=f.pins.qaClosed,baseline=f.versions[q.id];
+ const resources=qaPublisherResourceWorld(),f=firstQaPublisherBaselines({external:true}),q=f.pins.qaClosed,baseline=f.versions[q.id];
  for(const [role,pin]of Object.entries({qa:f.pins.qaClosed,canary:f.pins.canary,operator:f.pins.operator}))Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
  for(const role of ['canary','operator'])evidence.custody.finalReadback.deployments[role].deploymentId=f.pins[role].deploymentId;
  evidence.draft.rollbackProfiles.qaClosed.configurationHash=q.configurationHash;
  const base=await candidateBootstrapIssuerFixture(staging,archive,evidence,f.pins),primary=globalThis.fetch;
  const bundle=await build({stdin:{contents:"export * from './scripts/qa-first-candidate-publisher.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',external:['node:*'],
   define:{'import.meta.url':JSON.stringify(pathToFileURL(resolve('lib/mcp-qa-first-publisher-preparation.mjs')).href)},banner:{js:"import {createRequire as cr} from 'node:module';const require=cr(process.cwd()+'/package.json');"},plugins:[{name:'explicit-SYN-first-publisher',setup(b){
-   b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
+   b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:a.path.startsWith('file:')?a.path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
    b.onLoad({filter:/build-finite-native-package\.mjs$/},()=>({contents:'export async function compileFiniteNativeStaging(){if(process.env.GITHUB_TOKEN||process.env.AFW_QA_CLOSED_TOKEN||process.env.AFW_R2_CANDIDATE_READ_URL)throw Error("SYN credential escaped compiler boundary");const s='+JSON.stringify(staging)+';s.files["qaLive/index.mjs"]=Buffer.from('+JSON.stringify([...staging.files['qaLive/index.mjs']])+');return s;}',loader:'js'}));
    b.onLoad({filter:/mcp-qa-first-publisher-preparation\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("import(new URL('../scripts/build-finite-native-package.mjs',import.meta.url).href)","import('../scripts/build-finite-native-package.mjs')"),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-first-publisher-resource-pins\.mjs$/},()=>({contents:'export const QA_PUBLISHER_RECEIVER_PIN='+JSON.stringify(resources.pin),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-first-publisher-resources\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("new URL('../scripts/read-finite-module-exports.mjs',import.meta.url).href",JSON.stringify(pathToFileURL(resolve('scripts/read-finite-module-exports.mjs')).href)),loader:'js'}));
    b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(f.pins),loader:'js'}));
    b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(base.credentialReceipt),loader:'json'}));
    for(const [file,needle,replacement]of [
@@ -64,6 +68,7 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    return primary(url,init);
   }
   if(p.includes('/workflows/')&&p.endsWith('/'+evidence.custody.workflowInstanceId)||p.endsWith('/deployments/'+evidence.restoration.id))return primary(url,init);
+  if(init.method==='GET'&&(p.includes('/'+resources.pin.name+'/')||p.endsWith('/afw-own-qa-private-confirmation')||p.endsWith('/afw-own-qa-private-confirmation/instances'))){resources.state.mode=state.mode.startsWith('resource-')?state.mode.slice(9):state.mode.startsWith('post-resource-')&&f.version===candidate?state.mode.slice(14):'normal';const r=await resources.read(p.slice('/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec'.length),Object.fromEntries(u.searchParams));return new Response(JSON.stringify({success:true,errors:[],messages:[],result:r.value,...r.info?{result_info:r.info}:{}}),{headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});}
   if(init.method==='POST'){
    f.requests.push({url:u,init});const body=JSON.parse(init.body);
    if(p.endsWith('/versions')){

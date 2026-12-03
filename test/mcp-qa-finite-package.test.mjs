@@ -479,7 +479,7 @@ test('exact R2 candidate and independent pre-entry evidence bind only the publis
 async function admittedCandidateFixture(firstPublisher=false){
  const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
  const f=fixture();setReviewedArchiveProfiles(f.manifest);
- if(firstPublisher){const {firstQaPublisherBaselines,firstQaPublisherStaticExpectations}=await import('./fixtures/first-qa-publisher.mjs');const profiles=await firstQaPublisherStaticExpectations(firstQaPublisherBaselines().pins);for(const [role,profile]of Object.entries(profiles))f.manifest.modules[role].publicStatic=profile;}
+ if(firstPublisher){const {firstQaPublisherBaselines,firstQaPublisherStaticExpectations}=await import('./fixtures/first-qa-publisher.mjs');const profiles=await firstQaPublisherStaticExpectations(firstQaPublisherBaselines({external:true}).pins);for(const [role,profile]of Object.entries(profiles))f.manifest.modules[role].publicStatic=profile;}
  const sources=verifiedLiveSources(f.manifest);
  f.manifest.compatibility.legacyContainmentQualified=false;
  const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
@@ -526,7 +526,7 @@ for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expi
 
 // Full fixed CLI with synthetic compiler, primary APIs and resource baselines.
 test('first QA publisher CLI leaves only independently verified own candidate published',async()=>{
- const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
+ const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.equal(r.publicationReadback.resourceBacking.receiver.closed,true);assert.equal(r.publicationReadback.resourceBacking.namedConfirmation.empty,true);assert.ok(r.reads.nominal<=128);assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
 });
 for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
@@ -555,4 +555,11 @@ for(const mode of ['artifact-digest','artifact-revision','receipt-drift'])test('
 });
 test('first QA publisher CLI changed primary command denies before claim',async()=>{
  const x=await admittedCandidateFixture(true);try{x.base.w.map.get('/issues/comments/'+x.event.comment.id).updated_at=new Date().toISOString();const r=await x.run();assert.equal(r.status,'blocked');assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+
+for(const mode of ['receiver-pointer','receiver-module','receiver-active','workflow-script','workflow-class','workflow-active'])test('first QA publisher CLI fixed primary resource '+mode+' blocks before claim',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode='resource-'+mode;const r=await x.run();assert.equal(r.status,'blocked',JSON.stringify(r));assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+for(const mode of ['receiver-active','workflow-active'])test('first QA publisher CLI independent resource drift '+mode+' restores owned QA',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode='post-resource-'+mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.publicationVerified,false);assert.equal(r.finalClosedVerified,true);}finally{await x.close();}
 });
