@@ -111,3 +111,13 @@ test('a candidate readback cannot use QA evidence for another revision',async()=
   workflowHash:'e'.repeat(64),expectedArchiveSha256:zip,
  }),{message:'Candidate and pre-entry evidence unavailable'});
 });
+
+test('the R2 candidate is unavailable before any read if custody evidence is for another ZIP',async()=>{
+ let requests=0;
+ await assert.rejects(()=>verifyFiniteCandidatePreEntry({
+  evidence:fixture(),r2Credential:'https://unused.invalid',sourceRevision,sourceTree,
+  workflowHash:'e'.repeat(64),expectedArchiveSha256:'1'.repeat(64),
+  fetchImpl:async()=>{requests++;throw Error('unexpected R2 read');},
+ }),{message:'Candidate and pre-entry evidence unavailable'});
+ assert.equal(requests,0);
+});
