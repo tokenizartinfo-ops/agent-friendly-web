@@ -31,6 +31,10 @@ El ZIP de `b499` (`ed128fc1397ed61d365ecfd57a43109e9e414938f1cc4f2b555ad5cc8d7a8
 - Tres regresiones nativas de cierre ausente/alarma discordante/source discordante: aprobadas; cero activaciones y sin segunda recolección.
 - Tres casos nativos de reversión y ACK incierto: aprobados tras adaptar la fixture negativa a la lectura transaccional. La primera corrida mostró una inyección de `storage.list` que ya no alcanzaba el nuevo `tx.list`; se corrigió la fixture sin relajar el gate.
 - Revisión independiente: sin hallazgos accionables; no verifica compatibilidad de respuestas reales de proveedor ni autoriza operación.
-- Codec adicional, gates/cápsula relacionados, compilador/emisor originales, lint/build y CI del nuevo head: resultados finales por incorporar.
+- Ocho pruebas adicionales de admisión/codec: aprobadas, incluyendo rechazo nativo de v1 histórico, claim ausente y run divergente antes de upload.
+- Compilador, emisor/lector originales y finalizer: 71 aprobadas, cero fallos sobre `f671dd1527dd786e303d1ef9ef8f33f75d35b121`.
+- Gates/cápsula relacionados: la corrida de 51 casos dio 50 aprobados y un fallo de fixture por adelantar el conflicto tardío al primer snapshot. Se preservó la aserción que exige llegar al último gate y se movió la inyección al segundo `tx.list`. La regresión dirigida de conflicto tardío, SEND preexistente y reversión volvió a dar tres aprobadas, cero fallos. No se atribuye una corrida completa de 51 verde a esa comprobación dirigida.
+- Lint: cero errores, 28 advertencias en archivos ajenos. Build: completo. La fixture final también pasó lint dirigido.
+- La [CI 47199988968](https://github.com/tokenizartinfo-ops/agent-friendly-web/actions/runs/47199988968) arrancó en paralelo para `f671dd1`; al registrar este corte, shards 1/6 y 3/6 y todos los builds/cualificaciones específicos habían aprobado, con el resto pendiente. El ajuste final de fixture requiere la nueva CI del head definitivo; no se acredita CI completa hasta observar su conclusión primaria.
 
 No se consultaron receptores ni recursos de otros proyectos, no se leyeron valores secretos, no se emitieron comandos reales de issue ni se desplegó o abrió QA. Las únicas publicaciones de esta tarea son código y recibos en el PR borrador.
