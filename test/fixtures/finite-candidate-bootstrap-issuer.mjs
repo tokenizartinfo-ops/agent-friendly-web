@@ -67,7 +67,10 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence){
     throw Error('SYN unexpected POST');
    }
    const match=/^\/actions\/artifacts\/([0-9]+)\/zip$/.exec(p);
-   if(match)return new Response(null,{status:302,headers:{location:artifacts.get(Number(match[1])).target}});
+   if(match){
+    if(init.headers?.Accept!=='application/vnd.github+json')return response({message:'Unsupported Accept header'},415);
+    return new Response(null,{status:302,headers:{location:artifacts.get(Number(match[1])).target}});
+   }
    if(receipts.has(p)){
     const v=structuredClone(receipts.get(p));
     if(state.mode==='artifact-digest')v.artifacts[0].digest='sha256:'+'0'.repeat(64);
