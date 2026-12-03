@@ -475,3 +475,49 @@ test('exact R2 candidate and independent pre-entry evidence bind only the publis
  }});
  assert.deepEqual(stable.publication.qaLive,w.record.qaLive);
 });
+
+async function admittedCandidateFixture(){
+ const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
+ const f=fixture();setReviewedArchiveProfiles(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ f.manifest.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
+ const staging={purpose:'afw.finite-native-compiler-staging.v1',sourceRevision:M,sourceTree:TREE,
+  sourceCheck:f.manifest.sourceCheck,completePackage:false,operationalReadiness:false,
+  modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
+ const start=Date.parse('2026-11-25T15:30:40Z');
+ const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
+  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+ const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
+ // The same explicit synthetic historical pins are used by both bundled verifiers.
+ for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
+ evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
+ evidence.draft.rollbackProfiles.qaClosed.moduleHash=sha(MODULE);
+ evidence.custody.artifactModuleHash=sha(MODULE);
+ const {qualificationHash,status,authorizesDeployment,...pre}=evidence.draft.preEntry;
+ void qualificationHash;void status;void authorizesDeployment;
+ evidence.draft.preEntry.qualificationHash=sha(JSON.stringify(pre));
+
+ staging.buildWorkflowHash=sha(f.workflowText);
+ const {candidateBootstrapIssuerFixture}=await import('./fixtures/finite-candidate-bootstrap-issuer.mjs');
+ return candidateBootstrapIssuerFixture(staging,archive,evidence);
+}
+test('normal authenticated v2 CLI binds primary candidate evidence and durable claim before provenance',async()=>{
+ const f=await admittedCandidateFixture();
+ try{
+  const r=await f.run();assert.equal(r.status,'qa_bootstrap_created');
+  assert.equal(f.state.claimPosts,1);assert.equal(f.claims.size,1);assert.equal(f.state.tagPosts,1);assert.equal(f.state.refPosts,1);assert.equal(f.state.r2Reads,1);
+  const record=JSON.parse(f.w.map.get('/git/tags/'+r.tagSha).message).record;
+  assert.equal(record.purpose,'afw.finite-qa-bootstrap.v2');assert.equal(record.candidateEvidence.status,'matched');
+  assert.equal(record.candidateEvidence.releaseZipSha256,record.releaseZipSha256);
+  const tags=f.state.tagPosts;await assert.rejects(()=>f.run());assert.equal(f.claims.size,1);assert.equal(f.state.tagPosts,tags);
+  assert(f.calls.filter(x=>x.url.startsWith('https://api.cloudflare.com')).every(x=>x.method==='GET'));
+ }finally{await f.close();}
+});
+for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expired','artifact-revision'])test('normal v2 CLI refuses '+mode+' without provenance effects or a second durable claim',async()=>{
+ const f=await admittedCandidateFixture();f.state.mode=mode;
+ try{await assert.rejects(()=>f.run());assert.equal(f.state.tagPosts,0);assert.equal(f.state.refPosts,0);
+  assert.equal(f.claims.size,mode==='claim-lost'?1:0);
+  await assert.rejects(()=>f.run());assert.equal(f.claims.size,mode==='claim-lost'?1:0);assert.equal(f.state.tagPosts,0);
+ }finally{await f.close();}
+});

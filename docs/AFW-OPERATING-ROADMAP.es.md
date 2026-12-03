@@ -1,3 +1,7 @@
+## 3 de diciembre de 2026 · Candidata conectada al bootstrap y al cierre nativo (fuente)
+
+Continuación del PR 772 desde `f06c19c`: [recibo y próximos gates](AFW-QA-CANDIDATE-NATIVE-ADMISSION-2026-12-03.es.md). La entrada normal v2 fija source/ZIP/runs, recupera evidencia primaria, verifica la candidata y reserva un claim durable antes del registro de procedencia. La entrada nativa exige ese registro v2 y lee transaccionalmente Plan/State/ArmAck/alarma antes de activar. El bootstrap aún requiere QA ya publicado: el primer publicador y la operación real siguen bajo autorización exclusiva del chat principal. Paquete final y semilla nominal continúan cerrados. No reutilizar ZIP/custodia de `b499` para el nuevo source.
+
 ## 3 de diciembre de 2026 · Requisito previo de publicación QA, solo fuente
 
 Sobre PR 771 / `b4991634f551ea20c06dac6fedc7b86c02eb9e95`, se prepara una composición de solo lectura que cruza la candidata exacta de R2, la evidencia previa independiente, el staging del compilador y el QA ya publicado. El [recibo de continuidad](AFW-CANDIDATE-QA-PUBLICATION-PREREQUISITE-2026-12-03.es.md) delimita pruebas y bloqueo: falta el ingreso confiable de publicación inicial QA; el bootstrap existente acredita una publicación anterior. Ningún recibo autoriza efectos. Paquete final, semilla nominal y cierre nativo permanecen cerrados y sin cambios. No hubo lectura del receptor, nueva observación de custodia ni despliegue.

@@ -9,7 +9,7 @@ permissions:
 jobs:
   publish:
     if: >-
-      ${{ github.event_name == 'issue_comment' && github.event.action == 'created' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.id == 1347578006 && github.repository == 'tokenizartinfo-ops/agent-friendly-web' && github.event.issue.number == 497 && !github.event.issue.pull_request && github.event.comment.user.id == 290715446 && github.event.comment.user.login == 'tokenizartinfo-ops' && github.event.comment.user.type == 'User' && github.event.sender.id == 290715446 && github.event.sender.login == 'tokenizartinfo-ops' && github.event.sender.type == 'User' && github.event.comment.author_association == 'OWNER' && github.event.comment.body == format('/afw-qa-finite-bootstrap v1 {0}', github.sha) }}
+      ${{ github.event_name == 'issue_comment' && github.event.action == 'created' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.id == 1347578006 && github.repository == 'tokenizartinfo-ops/agent-friendly-web' && github.event.issue.number == 497 && !github.event.issue.pull_request && github.event.comment.user.id == 290715446 && github.event.comment.user.login == 'tokenizartinfo-ops' && github.event.comment.user.type == 'User' && github.event.sender.id == 290715446 && github.event.sender.login == 'tokenizartinfo-ops' && github.event.sender.type == 'User' && github.event.comment.author_association == 'OWNER' && (github.event.comment.body == format('/afw-qa-finite-bootstrap v1 {0}', github.sha) || startsWith(github.event.comment.body, format('/afw-qa-finite-bootstrap v2 {0} ', github.sha))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: afw-qa-cloud-closed-rollback
@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.23.4'
       - name: Check Cloudflare before recording QA bootstrap provenance
         run: node scripts/check-own-cron-provider.mjs --finite-direct-qa
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -67,6 +67,7 @@ jobs:
         id: finite_bootstrap_once
         env:
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
+          AFW_R2_CANDIDATE_READ_URL: ${{ secrets.AFW_R2_CANDIDATE_READ_URL }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
