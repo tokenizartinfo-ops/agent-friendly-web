@@ -1,3 +1,5 @@
+import {decodeFiniteQaCandidateSeedOrigin,encodeFiniteQaCandidateSeedOrigin} from '../lib/mcp-qa-finite-candidate-seed-origin.mjs';
+import {encodeFiniteQaBootstrap} from '../lib/mcp-qa-finite-bootstrap-record.mjs';
 import {readFileSync} from 'node:fs';
 import {v2Manifest} from './fixtures/finite-v2.mjs';
 import test from 'node:test';
@@ -543,6 +545,19 @@ test('normal authenticated v2 CLI binds primary candidate evidence and durable c
   const record=JSON.parse(f.w.map.get('/git/tags/'+r.tagSha).message).record;
   assert.equal(record.purpose,'afw.finite-qa-bootstrap.v2');assert.equal(record.candidateEvidence.status,'matched');
   assert.equal(record.candidateEvidence.releaseZipSha256,record.releaseZipSha256);
+  const {origin}=decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin);
+  assert.equal(origin.recordHash,r.recordHash);
+  assert.equal(origin.tagSha,r.tagSha);
+  assert.deepEqual(origin.record,record);
+  assert.equal(origin.authorizesEffects,false);
+  assert.equal(origin.completePackage,false);
+  assert.throws(()=>decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin.replace(record.releaseZipSha256,'0'.repeat(64))));
+  assert.throws(()=>decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin.replace('"authorizesEffects":false','"authorizesEffects":true')));
+  const historical=structuredClone(record);
+  historical.purpose='afw.finite-qa-bootstrap.v1';
+  for(const key of ['commandVersion','releaseZipSha256','draftRunId','custodyRunId','candidateEvidence'])delete historical[key];
+  assert.throws(()=>encodeFiniteQaCandidateSeedOrigin({bootstrap:encodeFiniteQaBootstrap(historical),tagSha:r.tagSha}));
+
   const tags=f.state.tagPosts;await assert.rejects(()=>f.run());assert.equal(f.claims.size,1);assert.equal(f.state.tagPosts,tags);
   assert(f.calls.filter(x=>x.url.startsWith('https://api.cloudflare.com')).every(x=>x.method==='GET'));
  }finally{await f.close();}

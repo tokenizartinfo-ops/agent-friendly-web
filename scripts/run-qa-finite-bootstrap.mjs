@@ -14,6 +14,6 @@ export async function runFiniteQaBootstrapCli(){
  return issueFiniteQaBootstrap({admission,githubToken:e.GITHUB_TOKEN,credential:e.AFW_QA_CLOSED_TOKEN,...admission.commandVersion===2?{r2Credential}:{},signal:AbortSignal.timeout(Math.max(1,admission.Pend-Date.now()))});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{if(process.argv.length!==2)throw Error();await runFiniteQaBootstrapCli();}
+ try{if(process.argv.length!==2)throw Error();const result=await runFiniteQaBootstrapCli();if(result.candidateSeedOrigin)console.log(result.candidateSeedOrigin);}
  catch{console.error('Finite QA bootstrap unavailable; no automatic retry');process.exitCode=1;}
 }
