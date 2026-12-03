@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
+import {decodeFiniteMaterialSeed,encodeFiniteMaterialSeed,encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
 import {resolvePrivateQaFiniteExternalSource,resolveFiniteNativePackage as syntheticResolver,finitePrivateLocatorZip,
  finiteR2TestUrl,verifyFinitePrivateR2Draft,createFinitePrivateR2Locator,verifyFiniteReleaseArchive,verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive,finitePublicStaticExpectation,
  finitePublicProfileTemplate,readFiniteQaCandidatePublication,verifyFinitePreEntryEvidence,verifyFiniteCandidatePreEntry} from './fixtures/finite-package-resolver.mjs';
@@ -474,6 +474,37 @@ test('exact R2 candidate and independent pre-entry evidence bind only the publis
   return options.fetchImpl(...args);
  }});
  assert.deepEqual(stable.publication.qaLive,w.record.qaLive);
+});
+
+test('reviewed QA candidate ZIP cannot enter the current v2 seed contract',async()=>{
+ const {seedPrimaryFixture}=await import('./fixtures/finite-seed-primary.mjs');
+ const f=fixture();
+ setReviewedArchiveProfiles(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ const nominal=await seedPrimaryFixture({sourceRevision:M,manifest:f.manifest});
+ const normal=encodeFiniteMaterialSeed(nominal.seed);
+ assert.equal(decodeFiniteMaterialSeed(normal).seed.intentId,nominal.seed.intentId);
+
+ const candidate=structuredClone(f.manifest);
+ candidate.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(candidate,undefined,sources);
+ const evidence=await verifyFiniteCandidateArchive({
+  archive,sourceRevision:M,sourceTree:TREE,workflowHash:sha(f.workflowText),
+  expectedArchiveSha256:sha(archive),expectedQaLive:candidate.modules.qaLive,
+ });
+ assert.equal(evidence.status,'verified_candidate_archive');
+ assert.equal(evidence.authorizesDeployment,false);
+
+ // Keep the v2 seed's other structural fields valid, including the manifest
+ // hash for these exact candidate bytes. The honest containment value still
+ // fails both the writer and reader.
+ const canonical=JSON.parse(normal);
+ canonical.seed.manifest.compatibility.legacyContainmentQualified=false;
+ const manifestText=JSON.stringify(canonical.seed.manifest);
+ canonical.seed.build.manifestHash=sha('afw.finite-native-manifest.v2\n'+manifestText);
+ canonical.seedHash=sha('afw.finite-material-seed.v2\n'+JSON.stringify(canonical.seed));
+ assert.throws(()=>encodeFiniteMaterialSeed(canonical.seed),/Finite material unavailable/);
+ assert.throws(()=>decodeFiniteMaterialSeed(JSON.stringify(canonical)),/Finite material unavailable/);
 });
 
 async function admittedCandidateFixture(firstPublisher=false){
