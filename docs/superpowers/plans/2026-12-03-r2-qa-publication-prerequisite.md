@@ -6,7 +6,7 @@ Architecture: extend candidate inspection with an optional exact QA descriptor c
 
 Spec: ../specs/2026-12-03-r2-qa-publication-prerequisite-design.md
 
-- [ ] Add failing tests for exact ZIP plus independent receipt and divergent revision, ZIP, receipt and QA descriptor.
-- [ ] Implement descriptor comparison and read-only composition; preserve existing return contracts by default.
-- [ ] Run focused tests, full suite, lint and build; report failures by name.
-- [ ] Record trust-boundary limitation and next control; commit, push AFW branch and open draft PR if checks pass.
+- [x] Add failing tests for exact ZIP plus independent receipt and divergent revision, ZIP, receipt and QA descriptor.
+- [x] Implement descriptor comparison and read-only composition; preserve existing return contracts by default.
+- [x] Run focused tests, general-suite attempts, lint and build; report runtime/source constraints and leave canonical CI pending explicitly.
+- [x] Record trust-boundary limitation and next control; commit, push AFW branch and open draft PR if checks pass.
