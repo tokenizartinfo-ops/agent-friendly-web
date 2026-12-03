@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
 import {resolvePrivateQaFiniteExternalSource,resolveFiniteNativePackage as syntheticResolver,finitePrivateLocatorZip,
  finiteR2TestUrl,verifyFinitePrivateR2Draft,createFinitePrivateR2Locator,verifyFiniteReleaseArchive,verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive,finitePublicStaticExpectation,
- finitePublicProfileTemplate} from './fixtures/finite-package-resolver.mjs';
+ finitePublicProfileTemplate,readFiniteQaCandidatePublication,verifyFinitePreEntryEvidence,verifyFiniteCandidatePreEntry} from './fixtures/finite-package-resolver.mjs';
 
 let resolver;
 resolver=syntheticResolver;
@@ -399,4 +399,79 @@ test('provider signature query may contain escaped slash without weakening raw p
   return null;
  };
  assert.equal((await resolve(f)).manifest.modules.qaClosed.module.name,'closed-rollback.mjs');
+});
+
+
+test('exact R2 candidate and independent pre-entry evidence bind only the published QA role',async()=>{
+ const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
+ const {bootstrapWorld}=await import('./fixtures/finite-bootstrap-world.mjs');
+ assert.equal(typeof readFiniteQaCandidatePublication,'function');
+ const f=fixture();setReviewedArchiveProfiles(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ f.manifest.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
+ const staging={purpose:'afw.finite-native-compiler-staging.v1',sourceRevision:M,sourceTree:TREE,
+  sourceCheck:f.manifest.sourceCheck,completePackage:false,operationalReadiness:false,
+  modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
+ const start=Date.parse('2026-11-25T15:30:40Z');
+ const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
+  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+ const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
+ // The same explicit synthetic historical pins are used by both bundled verifiers.
+ for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
+ evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
+ evidence.draft.rollbackProfiles.qaClosed.moduleHash=sha(MODULE);
+ evidence.custody.artifactModuleHash=sha(MODULE);
+ const {qualificationHash,status,authorizesDeployment,...pre}=evidence.draft.preEntry;
+ void qualificationHash;void status;void authorizesDeployment;
+ evidence.draft.preEntry.qualificationHash=sha(JSON.stringify(pre));
+ const w=await bootstrapWorld(staging),now=()=>Date.parse('2026-11-25T15:33:00Z');
+ const url=new URL(finiteR2TestUrl(M,now()));url.pathname='/finite-candidates-v1/'+M+'.zip';
+ let reads=0,providerReads=0;
+ const options={evidence,staging,sourceRevision:M,sourceTree:TREE,workflowHash:sha(f.workflowText),
+  expectedArchiveSha256:zip,r2Credential:url.href,now,check(){},
+  fetchImpl:async(address,request)=>{reads++;assert.equal(address,url.href);assert.equal(request.method,'GET');
+   return new Response(archive,{headers:{'content-type':'application/zip','content-length':String(archive.length)}});},
+  request:async path=>{providerReads++;return {date:w.record.observedAt,value:{success:true,errors:[],messages:[],
+   result:clone(path.endsWith('?include=modules')?w.version:w.pointer)}};}};
+ assert.equal(verifyFinitePreEntryEvidence(evidence).status,'matched');
+ await verifyFiniteCandidatePreEntry({...options,expectedQaLive:staging.modules.qaLive});
+ reads=0;
+ const result=await readFiniteQaCandidatePublication(options);
+ assert.equal(reads,1);assert.equal(providerReads,3);
+ assert.equal(result.preEntry.releaseZipSha256,zip);
+ assert.deepEqual(result.publication.qaLive,w.record.qaLive);
+ assert.equal(result.authorizesEffects,false);assert.equal(result.completePackage,false);
+ assert.equal(result.operationalReadiness,false);
+ for(const change of [
+  {sourceRevision:'1'.repeat(40)},
+  {sourceTree:'1'.repeat(40)},
+  {r2Credential:url.href.replace('/'+M+'.zip','/'+'1'.repeat(40)+'.zip')},
+  {expectedArchiveSha256:'1'.repeat(64)},
+  {evidence:{...evidence,primary:{...evidence.primary,output:{...evidence.primary.output,releaseZipSha256:'1'.repeat(64)}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,module:{...staging.modules.qaLive.module,sha256:'1'.repeat(64)}}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,module:{...staging.modules.qaLive.module,bytes:1}}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,publicStatic:finitePublicStaticExpectation('canaryLive')}}}},
+  {fetchImpl:async()=>new Response('altered ZIP',{headers:{'content-type':'application/zip','content-length':'11'}})},
+ ]){
+  providerReads=0;
+  await assert.rejects(()=>readFiniteQaCandidatePublication({...options,...change}));
+  assert.equal(providerReads,0);
+ }
+ const changed=clone(evidence);
+ changed.draft.preEntry.qaCandidateModuleSha256='1'.repeat(64);
+ const {qualificationHash:oldHash,status:oldStatus,authorizesDeployment:oldAuthority,...changedPre}=changed.draft.preEntry;
+ void oldHash;void oldStatus;void oldAuthority;
+ changed.draft.preEntry.qualificationHash=sha(JSON.stringify(changedPre));
+ providerReads=0;
+ await assert.rejects(()=>readFiniteQaCandidatePublication({...options,evidence:changed}));
+ assert.equal(providerReads,0);
+ // A caller cannot swap the compiler module while the signed GET is pending.
+ const changing=structuredClone(staging);
+ const stable=await readFiniteQaCandidatePublication({...options,staging:changing,fetchImpl:async(...args)=>{
+  changing.modules.qaLive.module.sha256='1'.repeat(64);
+  changing.files['qaLive/index.mjs'].fill(0);
+  return options.fetchImpl(...args);
+ }});
+ assert.deepEqual(stable.publication.qaLive,w.record.qaLive);
 });

@@ -1,3 +1,7 @@
+## 3 de diciembre de 2026 · Requisito previo de publicación QA, solo fuente
+
+Sobre PR 771 / `b4991634f551ea20c06dac6fedc7b86c02eb9e95`, se prepara una composición de solo lectura que cruza la candidata exacta de R2, la evidencia previa independiente, el staging del compilador y el QA ya publicado. El [recibo de continuidad](AFW-CANDIDATE-QA-PUBLICATION-PREREQUISITE-2026-12-03.es.md) delimita pruebas y bloqueo: falta el ingreso confiable de publicación inicial QA; el bootstrap existente acredita una publicación anterior. Ningún recibo autoriza efectos. Paquete final, semilla nominal y cierre nativo permanecen cerrados y sin cambios. No hubo lectura del receptor, nueva observación de custodia ni despliegue.
+
 ## 25 de noviembre de 2026 · QA cerrado comprobado
 
 El [borrador compilado con los respaldos privados de R2](https://github.com/tokenizartinfo-ops/agent-friendly-web/actions/runs/45645755388) corresponde a la revisión `85a458a816329ed43d2f89110657d106ad440fb5` y al ZIP `e18f264a7ed099505679404b91a8cff288663e28ac3bc8cc834281a4399035cf`.

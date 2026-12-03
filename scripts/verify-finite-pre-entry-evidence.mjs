@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {finiteFields as fields,finiteHash as hash,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
+import {finiteFields as fields,finiteHash as hash,finiteData,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {inspectQaPreEntryCustodyCommand} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
 import {createQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
@@ -128,8 +128,10 @@ export function verifyFinitePreEntryEvidence(input){
  * authority still have to be verified independently. */
 export async function verifyFiniteCandidatePreEntry(options){
  try{
-  const {evidence,archive,r2Credential,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal,fetchImpl,now}=options;
+  const {evidence,archive,r2Credential,sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal,fetchImpl,now,expectedQaLive}=options;
   const custody=verifyFinitePreEntryEvidence(evidence);
+  const qa=expectedQaLive===undefined?undefined:finiteData(expectedQaLive);
+  if(qa!==undefined&&qa.module?.sha256!==evidence.draft.preEntry.qaCandidateModuleSha256)fail();
   if(custody.sourceRevision!==sourceRevision||custody.sourceTree!==sourceTree||
      custody.releaseZipSha256!==expectedArchiveSha256)fail();
   const remote=r2Credential!==undefined;
@@ -137,7 +139,7 @@ export async function verifyFiniteCandidatePreEntry(options){
      !Buffer.isBuffer(archive)||archive.length<1||archive.length>64*1024*1024||
      createHash('sha256').update(archive).digest('hex')!==custody.releaseZipSha256)fail();
   const {verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive}=await import('../lib/mcp-qa-finite-package.mjs');
-  const inputs={sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal};
+  const inputs={sourceRevision,sourceTree,workflowHash,expectedArchiveSha256,signal,expectedQaLive:qa};
   const candidate=remote?
    await verifyFiniteR2CandidateArchive({...inputs,credential:r2Credential,fetchImpl,now}):
    await verifyFiniteCandidateArchive({...inputs,archive});
