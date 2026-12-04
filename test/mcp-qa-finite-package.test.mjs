@@ -616,6 +616,27 @@ for(const kind of ['changed update','separate Workflows incident']){
   }finally{await x.close();}
  });
 }
+test('first QA publisher CLI accepts the acknowledged deployment after one stale baseline read',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.mode='activation-stale';
+  const r=await x.run();
+  assert.equal(r.status,'verified',JSON.stringify(r));
+  assert.equal(r.publicationVerified,true);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+ }finally{await x.close();}
+});
+test('first QA publisher CLI restores its owned credential-changing deployment after a stale read',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.mode='credential-rollback';
+  const r=await x.run();
+  assert.equal(r.publicationVerified,false);
+  assert.equal(r.finalClosedVerified,true,JSON.stringify(r));
+  assert.equal(r.restorationAcknowledged,true);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});
+ }finally{await x.close();}
+});
 for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
 });
