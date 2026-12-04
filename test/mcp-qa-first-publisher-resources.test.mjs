@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {qaPublisherResourceWorld} from './fixtures/qa-publisher-resource-world.mjs';
+import {firstQaPublisherBaselines} from './fixtures/first-qa-publisher.mjs';
+import {createHash} from 'node:crypto';
+async function fixture(){
+ const w=qaPublisherResourceWorld();
+ const b=await build({stdin:{contents:"export * from './lib/mcp-qa-first-publisher-resources.mjs';export * from './lib/mcp-qa-first-publisher-profile.mjs';export * from './lib/mcp-qa-own-closed-api.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'explicit-SYN-resource-pin',setup(api){
+  api.onResolve({filter:/^file:/},a=>({path:a.path,external:true}));
+  api.onLoad({filter:/mcp-qa-first-publisher-resource-pins\.mjs$/},()=>({contents:'export const QA_PUBLISHER_RECEIVER_PIN='+JSON.stringify(w.pin),loader:'js'}));
+  api.onLoad({filter:/mcp-qa-first-publisher-resources\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("new URL('../scripts/read-finite-module-exports.mjs',import.meta.url).href",JSON.stringify(pathToFileURL(resolve('scripts/read-finite-module-exports.mjs')).href)),loader:'js'}));
+ }}]});
+ const api=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+ let current=true;const assertCurrent=()=>{assert.equal(current,true);};
+ return{w,api,run:()=>api.readQaPublisherResourceBacking({read:w.read,assertCurrent,now:Date.now}),expire(){current=false;}};
+}
+test('two exact primary resources back only the two absent bindings; a DTO cannot substitute',async()=>{
+ const x=await fixture(),handle=await x.run();assert.equal(handle.receiver.closed,true);assert.equal(handle.namedConfirmation.empty,true);
+ const f=firstQaPublisherBaselines(),baselines=Object.fromEntries(['qa','canary','operator'].map(role=>{const pin=f.pins[role==='qa'?'qaClosed':role];return[role,{name:pin.name,metadata:structuredClone(f.versions[pin.id])}];}));
+ const pairNames=['AFW_FINITE_DOSSIER_REVIEW_RECEIVER','AFW_QA_NAMED_CONFIRMATION'];for(const b of Object.values(baselines))b.metadata.bindings=b.metadata.bindings.filter(v=>!pairNames.includes(v.name));
+ const bytes=Buffer.from('export default{};'),options={baselines,bytes,descriptor:{module:{name:'index.mjs',sha256:createHash('sha256').update(bytes).digest('hex')}},intentId:'e'.repeat(64),message:'synthetic'};
+ assert.throws(()=>x.api.qaCandidateUploadProjection(options));assert.throws(()=>x.api.qaCandidateUploadProjection({...options,resourceBacking:structuredClone(handle)}));
+ const body=x.api.qaCandidateUploadProjection({...options,resourceBacking:handle});const service=body.bindings.find(b=>b.name===pairNames[0]);
+ assert.equal(x.api.hasQaPublisherResourceBacking(handle,service),true);
+ for(const changed of [{...service,service:'another-service'},{...service,environment:'staging'},{...service,entrypoint:'AnotherEntrypoint'},{...service,name:'ANOTHER_BINDING'},{name:'OTHER_WORKFLOW',type:'workflow',workflow_name:handle.namedConfirmation.name,class_name:handle.namedConfirmation.className}])assert.equal(x.api.hasQaPublisherResourceBacking(handle,changed),false);
+ x.expire();assert.throws(()=>x.api.hasQaPublisherResourceBacking(handle,service));
+});
+for(const mode of ['receiver-pointer','receiver-module','receiver-active','receiver-env','receiver-export','receiver-window','receiver-tail','workflow-id','workflow-script','workflow-class','workflow-active','workflow-terminal','workflow-hidden'])test('fixed resource primary reader rejects '+mode,async()=>{
+ const x=await fixture();x.w.state.mode=mode;await assert.rejects(x.run());
+});
+test('legacy closed API still refuses receiver reads, resource API permits only pinned GET paths',async()=>{
+ const x=await fixture(),root='/accounts/85d0d5dadac3341a564f22ce885e9eec',path=root+'/workers/workers/'+x.w.pin.name+'/versions/'+x.w.pin.versionId;
+ let calls=0;const opts={credential:'SYN-cf-token-for-resource-check',now:Date.now,fetchImpl:async(url,init)=>{calls++;assert.equal(init.method,'GET');const u=new URL(url),r=await x.w.read(u.pathname.slice('/client/v4'.length+root.length),Object.fromEntries(u.searchParams));return Response.json({success:true,errors:[],messages:[],result:r.value},{headers:{date:new Date().toUTCString()}});}};
+ const legacy=x.api.createOwnClosedReadbackApi(opts);try{await assert.rejects(()=>legacy.request({method:'GET',path,query:{include:'modules'}}));assert.equal(calls,0);}finally{legacy.close();}
+ for(const request of [{method:'POST',path,query:{include:'modules'}},{method:'GET',path:path.replace(x.w.pin.name,'another-worker'),query:{include:'modules'}},{method:'GET',path:path.replace(x.w.pin.versionId,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),query:{include:'modules'}}]){const api=x.api.createOwnQaPublisherResourcesApi(opts);try{await assert.rejects(()=>api.request(request));assert.equal(calls,0);}finally{api.close();}}
+ const api=x.api.createOwnQaPublisherResourcesApi(opts);try{await api.request({method:'GET',path,query:{include:'modules'}});assert.equal(calls,1);}finally{api.close();}
+});

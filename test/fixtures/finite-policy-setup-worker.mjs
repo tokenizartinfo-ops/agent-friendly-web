@@ -1,3 +1,7 @@
+import {FINITE_ALARM_HANDOFF} from '../../lib/mcp-qa-finite-alarm-handoff.mjs';
+import {readPrivateQaFinitePreHandoffPolicy,qualifyPrivateQaFiniteOriginalPolicyUpload} from '../../lib/mcp-qa-finite-original-restoration.mjs';
+import {qualifyFiniteCoupledCleanupPointer,partitionFiniteCoupledPolicyEffects} from '../../lib/mcp-qa-finite-coupled-cleanup-facts.mjs';
+import {restorationConfigurationHash} from '../../lib/mcp-restoration-configuration.mjs';
 import {executeFiniteCoupledOriginalRestore} from '../../lib/mcp-qa-finite-coupled-restore.mjs';
 import {reducePrivateQaFiniteCoupledOwnerCleanup} from '../../lib/mcp-qa-finite-owner-cleanup.mjs';
 import {sealFiniteOwnerCleanupScope,finiteOwnerCleanupScopeTextHash} from '../../lib/mcp-qa-finite-owner-cleanup-scope.mjs';
@@ -74,6 +78,7 @@ export class SetupFixture extends IndependentClosure{
   const T0=Date.now()-(mode==='original_queue_budget'?22000:1000),x=make(this.env,T0,mode);await this.ctx.storage.put('fixture:scenario',x);
   const lease={signal:new AbortController().signal,assertCurrent(){}},store=createFiniteOwnerPreparationStore({storage:this.ctx.storage,now:()=>T0-50});
   await store.publishSelection({preparation:x.preparation,selection:x.selection,expectedHeadHash:null},lease);
+  if(mode==='pre-ready-cut')await this.ctx.storage.setAlarm(T0+520000);
   if(mode==='head_touched')await this.ctx.storage.put('afw.qa-finite-trial.v1:head',{SYNTHETIC:true});
   return {T0,baseline:x.baseline,rollback:x.rollback,script:x.originalContext.artifact.script,notice:x.notice,authorization:x.authorization};
  }
@@ -88,6 +93,32 @@ export class SetupFixture extends IndependentClosure{
   catch{return {status:'unavailable'};}
  }
  async observeInstalledSource(mode){
+  if(mode==='pre-ready-cut'||mode==='pre-ready-cut-outside-window'){
+   const storage=this.ctx.storage,x=await storage.get('fixture:scenario'),C0=x.T0+520000,C1=C0+180000;
+   const parent={signal:new AbortController().signal,check:()=>mode==='pre-ready-cut'?C0+1:C1,deadline:C1};
+   const lookup={signal:parent.signal,assertCurrent(){}};
+   const selected=await createFiniteOwnerPreparationStore({storage,now:parent.check}).readSelected({sourceRevision:M},lookup);
+   const alarm=await storage.getAlarm(),head=await storage.get('afw.qa-finite-trial.v1:head'),handoff=await storage.get(FINITE_ALARM_HANDOFF);
+   const plan={recordHash:'6'.repeat(64),I0:x.T0-120000,C0,C1,sourceRevision:M,qaVersionId:U,moduleHash:x.module.sha256,
+    moduleBytes:x.module.bytes,baselineVersionId:x.rollback.versionId,baselineDeploymentId:x.rollback.deploymentId};
+   const backup={baselineVersionId:plan.baselineVersionId,baselineDeploymentId:plan.baselineDeploymentId,
+    rawConfigurationHash:restorationConfigurationHash(x.rollback.configuration),moduleHash:x.rollback.module.sha256,moduleBytes:x.rollback.module.bytes};
+   let policy;
+   try{
+    policy=await readPrivateQaFinitePreHandoffPolicy({ctx:this.ctx,env:this.env,parent,anchors:{capsule:{preconnectionId:H},plan},
+     selected,cleanupScope:{prepId:H,sourceRevision:M,scopeHash:'7'.repeat(64)},backup});
+   }catch{return {status:'unavailable',alarm};}
+   const options={headers:{Authorization:'Bearer '+this.env.AFW_MCP_CLOSURE_READ_TOKEN}};
+   const root='https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workers/';
+   const {result:{deployments:[deployment]}}=await (await fetch(root+'scripts/agent-friendly-web-delegated-canary/deployments?per_page=1',options)).json();
+   const {result:metadata}=await (await fetch(root+'workers/agent-friendly-web-delegated-canary/versions/'+policy.pin.versionId+'?include=modules',options)).json();
+   qualifyPrivateQaFiniteOriginalPolicyUpload({ctx:this.ctx,env:this.env,policy,metadata,check:parent.check});
+   const pointer={versionId:deployment.versions[0].version_id,deploymentId:deployment.id};
+   const recovery=qualifyFiniteCoupledCleanupPointer({policy,pointer,deployment,restore:{kind:'no_restore',handoffHash:null}});
+   const effects=partitionFiniteCoupledPolicyEffects(await storage.list({prefix:'afw.finite-policy-effect.v1:'}),policy);
+   return {status:'observed',alarm,after:await storage.getAlarm(),head:head??null,handoff:handoff??null,
+    recovery,pointer,receiptHash:policy.setupReceiptHash,connectionEffects:effects.size};
+  }
   if(mode==='lineage-owned-restore'){
    const storage=this.ctx.storage,now=Date.now(),deadline=now+5000,
     parent={signal:new AbortController().signal,check:Date.now,deadline};

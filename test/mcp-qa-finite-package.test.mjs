@@ -1,3 +1,5 @@
+import {decodeFiniteQaCandidateSeedOrigin,encodeFiniteQaCandidateSeedOrigin} from '../lib/mcp-qa-finite-candidate-seed-origin.mjs';
+import {encodeFiniteQaBootstrap} from '../lib/mcp-qa-finite-bootstrap-record.mjs';
 import {readFileSync} from 'node:fs';
 import {v2Manifest} from './fixtures/finite-v2.mjs';
 import test from 'node:test';
@@ -5,10 +7,10 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
+import {decodeFiniteMaterialSeed,encodeFiniteMaterialSeed,encodeFinitePackageManifest,hashFinitePackageManifest} from '../lib/mcp-qa-finite-seed.mjs';
 import {resolvePrivateQaFiniteExternalSource,resolveFiniteNativePackage as syntheticResolver,finitePrivateLocatorZip,
  finiteR2TestUrl,verifyFinitePrivateR2Draft,createFinitePrivateR2Locator,verifyFiniteReleaseArchive,verifyFiniteCandidateArchive,verifyFiniteR2CandidateArchive,finitePublicStaticExpectation,
- finitePublicProfileTemplate} from './fixtures/finite-package-resolver.mjs';
+ finitePublicProfileTemplate,readFiniteQaCandidatePublication,verifyFinitePreEntryEvidence,verifyFiniteCandidatePreEntry} from './fixtures/finite-package-resolver.mjs';
 
 let resolver;
 resolver=syntheticResolver;
@@ -399,4 +401,325 @@ test('provider signature query may contain escaped slash without weakening raw p
   return null;
  };
  assert.equal((await resolve(f)).manifest.modules.qaClosed.module.name,'closed-rollback.mjs');
+});
+
+
+test('exact R2 candidate and independent pre-entry evidence bind only the published QA role',async()=>{
+ const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
+ const {bootstrapWorld}=await import('./fixtures/finite-bootstrap-world.mjs');
+ assert.equal(typeof readFiniteQaCandidatePublication,'function');
+ const f=fixture();setReviewedArchiveProfiles(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ f.manifest.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
+ const staging={purpose:'afw.finite-native-compiler-staging.v1',sourceRevision:M,sourceTree:TREE,
+  sourceCheck:f.manifest.sourceCheck,completePackage:false,operationalReadiness:false,
+  modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
+ const start=Date.parse('2026-11-25T15:30:40Z');
+ const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
+  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+ const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
+ // The same explicit synthetic historical pins are used by both bundled verifiers.
+ for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
+ evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
+ evidence.draft.rollbackProfiles.qaClosed.moduleHash=sha(MODULE);
+ evidence.custody.artifactModuleHash=sha(MODULE);
+ const {qualificationHash,status,authorizesDeployment,...pre}=evidence.draft.preEntry;
+ void qualificationHash;void status;void authorizesDeployment;
+ evidence.draft.preEntry.qualificationHash=sha(JSON.stringify(pre));
+ const w=await bootstrapWorld(staging),now=()=>Date.parse('2026-11-25T15:33:00Z');
+ const url=new URL(finiteR2TestUrl(M,now()));url.pathname='/finite-candidates-v1/'+M+'.zip';
+ let reads=0,providerReads=0;
+ const options={evidence,staging,sourceRevision:M,sourceTree:TREE,workflowHash:sha(f.workflowText),
+  expectedArchiveSha256:zip,r2Credential:url.href,now,check(){},
+  fetchImpl:async(address,request)=>{reads++;assert.equal(address,url.href);assert.equal(request.method,'GET');
+   return new Response(archive,{headers:{'content-type':'application/zip','content-length':String(archive.length)}});},
+  request:async path=>{providerReads++;return {date:w.record.observedAt,value:{success:true,errors:[],messages:[],
+   result:clone(path.endsWith('?include=modules')?w.version:w.pointer)}};}};
+ assert.equal(verifyFinitePreEntryEvidence(evidence).status,'matched');
+ await verifyFiniteCandidatePreEntry({...options,expectedQaLive:staging.modules.qaLive});
+ reads=0;
+ const result=await readFiniteQaCandidatePublication(options);
+ assert.equal(reads,1);assert.equal(providerReads,3);
+ assert.equal(result.preEntry.releaseZipSha256,zip);
+ assert.deepEqual(result.publication.qaLive,w.record.qaLive);
+ assert.equal(result.authorizesEffects,false);assert.equal(result.completePackage,false);
+ assert.equal(result.operationalReadiness,false);
+ for(const change of [
+  {sourceRevision:'1'.repeat(40)},
+  {sourceTree:'1'.repeat(40)},
+  {r2Credential:url.href.replace('/'+M+'.zip','/'+'1'.repeat(40)+'.zip')},
+  {expectedArchiveSha256:'1'.repeat(64)},
+  {evidence:{...evidence,primary:{...evidence.primary,output:{...evidence.primary.output,releaseZipSha256:'1'.repeat(64)}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,module:{...staging.modules.qaLive.module,sha256:'1'.repeat(64)}}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,module:{...staging.modules.qaLive.module,bytes:1}}}}},
+  {staging:{...staging,modules:{qaLive:{...staging.modules.qaLive,publicStatic:finitePublicStaticExpectation('canaryLive')}}}},
+  {fetchImpl:async()=>new Response('altered ZIP',{headers:{'content-type':'application/zip','content-length':'11'}})},
+ ]){
+  providerReads=0;
+  await assert.rejects(()=>readFiniteQaCandidatePublication({...options,...change}));
+  assert.equal(providerReads,0);
+ }
+ const changed=clone(evidence);
+ changed.draft.preEntry.qaCandidateModuleSha256='1'.repeat(64);
+ const {qualificationHash:oldHash,status:oldStatus,authorizesDeployment:oldAuthority,...changedPre}=changed.draft.preEntry;
+ void oldHash;void oldStatus;void oldAuthority;
+ changed.draft.preEntry.qualificationHash=sha(JSON.stringify(changedPre));
+ providerReads=0;
+ await assert.rejects(()=>readFiniteQaCandidatePublication({...options,evidence:changed}));
+ assert.equal(providerReads,0);
+ // A caller cannot swap the compiler module while the signed GET is pending.
+ const changing=structuredClone(staging);
+ const stable=await readFiniteQaCandidatePublication({...options,staging:changing,fetchImpl:async(...args)=>{
+  changing.modules.qaLive.module.sha256='1'.repeat(64);
+  changing.files['qaLive/index.mjs'].fill(0);
+  return options.fetchImpl(...args);
+ }});
+ assert.deepEqual(stable.publication.qaLive,w.record.qaLive);
+});
+
+test('reviewed QA candidate ZIP cannot enter the current v2 seed contract',async()=>{
+ const {seedPrimaryFixture}=await import('./fixtures/finite-seed-primary.mjs');
+ const f=fixture();
+ setReviewedArchiveProfiles(f.manifest);
+ const sources=verifiedLiveSources(f.manifest);
+ const nominal=await seedPrimaryFixture({sourceRevision:M,manifest:f.manifest});
+ const normal=encodeFiniteMaterialSeed(nominal.seed);
+ assert.equal(decodeFiniteMaterialSeed(normal).seed.intentId,nominal.seed.intentId);
+
+ const candidate=structuredClone(f.manifest);
+ candidate.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(candidate,undefined,sources);
+ const evidence=await verifyFiniteCandidateArchive({
+  archive,sourceRevision:M,sourceTree:TREE,workflowHash:sha(f.workflowText),
+  expectedArchiveSha256:sha(archive),expectedQaLive:candidate.modules.qaLive,
+ });
+ assert.equal(evidence.status,'verified_candidate_archive');
+ assert.equal(evidence.authorizesDeployment,false);
+
+ // Keep the v2 seed's other structural fields valid, including the manifest
+ // hash for these exact candidate bytes. The honest containment value still
+ // fails both the writer and reader.
+ const canonical=JSON.parse(normal);
+ canonical.seed.manifest.compatibility.legacyContainmentQualified=false;
+ const manifestText=JSON.stringify(canonical.seed.manifest);
+ canonical.seed.build.manifestHash=sha('afw.finite-native-manifest.v2\n'+manifestText);
+ canonical.seedHash=sha('afw.finite-material-seed.v2\n'+JSON.stringify(canonical.seed));
+ assert.throws(()=>encodeFiniteMaterialSeed(canonical.seed),/Finite material unavailable/);
+ assert.throws(()=>decodeFiniteMaterialSeed(JSON.stringify(canonical)),/Finite material unavailable/);
+});
+
+async function admittedCandidateFixture(firstPublisher=false,seed=false){
+ const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
+ const f=fixture();setReviewedArchiveProfiles(f.manifest);
+ let synthetic;
+ if(firstPublisher||seed){const {firstQaPublisherBaselines,firstQaPublisherStaticExpectations}=await import('./fixtures/first-qa-publisher.mjs');synthetic=firstQaPublisherBaselines({external:true});const {candidateSeedFixtureBindings}=await import('./fixtures/finite-candidate-bootstrap-issuer.mjs');const profiles=await firstQaPublisherStaticExpectations(synthetic.pins,seed?candidateSeedFixtureBindings(synthetic.versions[synthetic.pins.qaClosed.id]):undefined);for(const [role,profile]of Object.entries(profiles))f.manifest.modules[role].publicStatic=profile;}
+ if(seed)f.manifest.modules.qaClosed.module.exports=['IndependentClosure','PrivateQaPreregistration'];
+ const sources=verifiedLiveSources(f.manifest);
+ f.manifest.compatibility.legacyContainmentQualified=false;
+ const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
+ const staging={purpose:'afw.finite-native-compiler-staging.v1',sourceRevision:M,sourceTree:TREE,
+  sourceCheck:f.manifest.sourceCheck,completePackage:false,operationalReadiness:false,
+  modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
+ const start=Date.parse('2026-11-25T15:30:40Z');
+ const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
+  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+ const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
+ // The same explicit synthetic historical pins are used by both bundled verifiers.
+ for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
+ evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
+ evidence.draft.rollbackProfiles.qaClosed.moduleHash=sha(MODULE);
+ evidence.custody.artifactModuleHash=sha(MODULE);
+ if(seed){
+  for(const [role,pin]of Object.entries({qa:synthetic.pins.qaClosed,canary:synthetic.pins.canary,operator:synthetic.pins.operator})){
+   Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
+   if(role!=='qa')evidence.custody.finalReadback.deployments[role].deploymentId=pin.deploymentId;
+  }
+  evidence.draft.rollbackProfiles.qaClosed.configurationHash=synthetic.pins.qaClosed.configurationHash;
+ }
+ const {qualificationHash,status,authorizesDeployment,...pre}=evidence.draft.preEntry;
+ void qualificationHash;void status;void authorizesDeployment;
+ evidence.draft.preEntry.qualificationHash=sha(JSON.stringify(pre));
+
+ staging.buildWorkflowHash=sha(f.workflowText);
+ if(firstPublisher){const {firstQaPublisherFixture}=await import('./fixtures/first-qa-publisher.mjs');return firstQaPublisherFixture(staging,archive,evidence);}
+ const {candidateBootstrapIssuerFixture}=await import('./fixtures/finite-candidate-bootstrap-issuer.mjs');
+ return candidateBootstrapIssuerFixture(staging,archive,evidence,seed?synthetic.pins:undefined,seed?synthetic.versions[synthetic.pins.qaClosed.id]:undefined);
+}
+test('normal authenticated v2 CLI binds primary candidate evidence and durable claim before provenance',async()=>{
+ const f=await admittedCandidateFixture();
+ try{
+  const r=await f.run();assert.equal(r.status,'qa_bootstrap_created');
+  assert.equal(f.state.claimPosts,1);assert.equal(f.claims.size,1);assert.equal(f.state.tagPosts,1);assert.equal(f.state.refPosts,1);assert.equal(f.state.r2Reads,1);
+  const record=JSON.parse(f.w.map.get('/git/tags/'+r.tagSha).message).record;
+  assert.equal(record.purpose,'afw.finite-qa-bootstrap.v2');assert.equal(record.candidateEvidence.status,'matched');
+  assert.equal(record.candidateEvidence.releaseZipSha256,record.releaseZipSha256);
+  const {origin}=decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin);
+  assert.equal(origin.recordHash,r.recordHash);
+  assert.equal(origin.tagSha,r.tagSha);
+  assert.deepEqual(origin.record,record);
+  assert.equal(origin.authorizesEffects,false);
+  assert.equal(origin.completePackage,false);
+  assert.throws(()=>decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin.replace(record.releaseZipSha256,'0'.repeat(64))));
+  assert.throws(()=>decodeFiniteQaCandidateSeedOrigin(r.candidateSeedOrigin.replace('"authorizesEffects":false','"authorizesEffects":true')));
+  const historical=structuredClone(record);
+  historical.purpose='afw.finite-qa-bootstrap.v1';
+  for(const key of ['commandVersion','releaseZipSha256','draftRunId','custodyRunId','candidateEvidence'])delete historical[key];
+  assert.throws(()=>encodeFiniteQaCandidateSeedOrigin({bootstrap:encodeFiniteQaBootstrap(historical),tagSha:r.tagSha}));
+
+  const tags=f.state.tagPosts;await assert.rejects(()=>f.run());assert.equal(f.claims.size,1);assert.equal(f.state.tagPosts,tags);
+  assert(f.calls.filter(x=>x.url.startsWith('https://api.cloudflare.com')).every(x=>x.method==='GET'));
+ }finally{await f.close();}
+});
+for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expired','artifact-revision'])test('normal v2 CLI refuses '+mode+' without provenance effects or a second durable claim',async()=>{
+ const f=await admittedCandidateFixture();f.state.mode=mode;
+ try{await assert.rejects(()=>f.run());assert.equal(f.state.tagPosts,0);assert.equal(f.state.refPosts,0);
+  assert.equal(f.claims.size,mode==='claim-lost'?1:0);
+  await assert.rejects(()=>f.run());assert.equal(f.claims.size,mode==='claim-lost'?1:0);assert.equal(f.state.tagPosts,0);
+ }finally{await f.close();}
+});
+
+// Full fixed CLI with synthetic compiler, primary APIs and resource baselines.
+test('first QA publisher CLI leaves only independently verified own candidate published',async()=>{
+ const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.equal(r.publicationReadback.resourceBacking.receiver.closed,true);assert.equal(r.publicationReadback.resourceBacking.namedConfirmation.empty,true);assert.ok(r.reads.nominal<=128);assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
+});
+for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
+});
+for(const mode of ['foreign','module','upload-unknown','source-drift'])test('first QA publisher CLI '+mode+' never overwrites foreign state or resends',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(x.posts.restore,0);if(mode!=='foreign')assert.equal(x.posts.activate,0);assert.ok(Object.values(x.posts).every(n=>n<=1));}finally{await x.close();}
+});
+test('first QA publisher CLI preparation has zero claims or provider writes',async()=>{
+ const x=await admittedCandidateFixture(true);try{const r=await x.run(true);assert.equal(r.status,'prepared',JSON.stringify(r));assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}finally{await x.close();}
+});
+test('first QA publisher CLI signer mismatch blocks before any claim or effect',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode='signer';await assert.rejects(x.run());assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}finally{await x.close();}
+});
+
+test('first QA publisher CLI duplicate consumed command and uncertain claim cannot receive another effect budget',async()=>{
+ for(const lost of [false,true]){
+  const x=await admittedCandidateFixture(true);try{
+   if(lost)x.f.claimAckLost=true;else x.state.mode='readback';
+   const first=await x.run();assert.notEqual(first.status,'verified');const before={...x.posts};
+   const second=await x.run();assert.notEqual(second.status,'verified');assert.deepEqual(x.posts,before);assert.equal(x.f.claims.size,1);assert.equal(second.mayRetry,false);
+  }finally{await x.close();}
+ }
+});
+for(const mode of ['artifact-digest','artifact-revision','receipt-drift'])test('first QA publisher CLI primary '+mode+' denies before claim',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.base.state.mode=mode;await assert.rejects(x.run());assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+test('first QA publisher CLI changed primary command denies before claim',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.base.w.map.get('/issues/comments/'+x.event.comment.id).updated_at=new Date().toISOString();const r=await x.run();assert.equal(r.status,'blocked');assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+
+for(const mode of ['receiver-pointer','receiver-module','receiver-active','workflow-script','workflow-class','workflow-active'])test('first QA publisher CLI fixed primary resource '+mode+' blocks before claim',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode='resource-'+mode;const r=await x.run();assert.equal(r.status,'blocked',JSON.stringify(r));assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+for(const mode of ['receiver-active','workflow-active'])test('first QA publisher CLI independent resource drift '+mode+' restores owned QA',async()=>{
+ const x=await admittedCandidateFixture(true);try{x.state.mode='post-resource-'+mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.publicationVerified,false);assert.equal(r.finalClosedVerified,true);}finally{await x.close();}
+});
+
+test('normal finalizer candidate seed is reserved once and read back through setup and coupled restore',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  const issued=await seed.run();
+  assert.equal(issued.status,'seed_material_created');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,1);
+  assert.equal(f.state.seedRefs,1);
+  const ref=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-observer-create/'));
+  const intentId=ref.split('/').at(-1);
+  await assert.rejects(seed.read(intentId));
+  seed.complete();
+  const forward=await seed.read(intentId),late=await seed.read(intentId,true);
+  assert.equal(forward.seedHash,issued.seedHash);
+  assert.equal(late.seedHash,forward.seedHash);
+  assert.equal(forward.seed.manifest.compatibility.legacyContainmentQualified,false);
+  assert.equal(forward.primaryEvidence.releaseZipSha256,sha(f.archive));
+  const claim=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-qa-candidate-seed-claim/'));
+  const held=f.w.map.get(claim);f.w.map.delete(claim);
+  await assert.rejects(seed.read(intentId));
+  await assert.rejects(seed.read(intentId,true));
+  f.w.map.set(claim,held);
+  assert.equal(f.calls.some(x=>x.url.startsWith('https://api.cloudflare.com')&&x.method!=='GET'),false);
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+ }finally{await f.close();}
+});
+test('the normal finalizer selects candidate material only for the original explicit command',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed(),reads=f.state.r2Reads;
+  assert.equal((await seed.run({body:'/afw-qa-finite-confirmation v1 '+f.staging.sourceRevision})).status,'admin_pending');
+  assert.equal((await seed.run({updatedAt:new Date(0).toISOString()})).status,'admin_pending');
+  assert.equal((await seed.run({environment:{AFW_R2_CANDIDATE_READ_URL:undefined}})).status,'admin_pending');
+  assert.equal(f.state.r2Reads,reads);
+  assert.equal(f.state.seedClaims,0);
+  assert.equal((await seed.run()).status,'seed_material_created');
+  assert.equal(f.state.seedClaims,1);
+ }finally{await f.close();}
+});
+
+for(const [mode,expected] of [
+ ['normal',['reserve','finite_private_policy_setup','finite_cleanup_observer']],
+ ['setup-invalid',['reserve','finite_private_policy_setup']],
+ ['late-observer',['reserve','finite_private_policy_setup']],
+ ['setup-ack-lost',['reserve','finite_private_policy_setup']],
+ ['dispatch-claim-lost',['reserve']],
+ ['late-claim',['reserve']],
+]){
+ test('normal candidate admission qualifies the original setup before observer dispatch ('+mode+')',async()=>{
+  const f=await admittedCandidateFixture(false,true);
+  try{
+   await f.run();
+   const seed=await f.startSeed();
+   assert.equal((await seed.run()).status,'seed_material_created');
+   seed.complete();
+   const ref=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-observer-create/'));
+   const material=await seed.read(ref.split('/').at(-1));
+   const {dispatches,result,writes,paths}=await seed.admit(material,mode);
+   assert.deepEqual(dispatches.filter(x=>!x.startsWith('read:')),expected,paths.map(p=>p.replace(/^.*\/(repos|accounts)\/[^/]+(?:\/agent-friendly-web)?/,'')).slice(-16).join(' '));
+   assert.equal(result.status,'admin_pending');
+   assert.deepEqual(writes,['afw-finite-result.json']);
+   if(mode==='normal'){
+    assert.ok(dispatches.indexOf('finite_cleanup_observer')>dispatches.indexOf('read:finite_private_policy_setup'));
+    assert.ok(dispatches.includes('read:finite_cleanup_observer'));
+   }
+   const replay=await seed.admit(material);
+   assert.deepEqual(replay.dispatches,[]);
+   assert.deepEqual(replay.writes,['afw-finite-result.json']);
+  }finally{await f.close();}
+ });
+}
+
+test('normal finalizer never resends an uncertain candidate seed reservation',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  f.state.mode='seed-claim-lost';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,0);
+  f.state.mode='normal';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,0);
+  assert.equal(f.state.seedRefs,0);
+ }finally{await f.close();}
+});
+
+test('normal finalizer rejects changed primary candidate evidence before reservation',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  f.state.mode='receipt-drift';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,0);
+  assert.equal(f.state.seedTags,0);
+ }finally{await f.close();}
 });

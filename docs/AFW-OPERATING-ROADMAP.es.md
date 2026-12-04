@@ -1,3 +1,15 @@
+03 diciembre 2026 UTC — PR772 SOURCE: [respaldo primario del receiver cerrado y Named Confirmation vacío](AFW-QA-PUBLISHER-EXISTING-RESOURCES-2026-12-03.es.md) para los dos bindings ausentes del baseline. Solo par exacto/pins/GET verificados; lectura independiente fresca y rollback propio ante deriva. Sin recursos o bindings remotos nuevos, accesos, deploy ni ventana live.
+
+03 diciembre 2026 UTC — SOURCE del primer publicador exclusivo QA en PR772: entrada autenticada fija, candidata/evidencias del mismo SHA, claim durable, upload/activate únicos, lectura independiente de QA publicado y rollback solo propio. Preparación bloquea recursos sin respaldo antes del claim; sin recursos nuevos, secretos leídos ni operación live. Ver [recibo](AFW-FIRST-QA-CANDIDATE-PUBLISHER-2026-12-03.es.md). No concede ARM, readiness ni fases superiores. Correcciones remotas 3078697/f615139 incorporadas; metadatos PR preservados. Validación final y CI en recibo de entrega.
+
+## 3 de diciembre de 2026 · Candidata conectada al bootstrap y al cierre nativo (fuente)
+
+Continuación del PR 772 desde `f06c19c`: [recibo y próximos gates](AFW-QA-CANDIDATE-NATIVE-ADMISSION-2026-12-03.es.md). La entrada normal v2 fija source/ZIP/runs, recupera evidencia primaria, verifica la candidata y reserva un claim durable antes del registro de procedencia. La entrada nativa exige ese registro v2 y lee transaccionalmente Plan/State/ArmAck/alarma antes de activar. El bootstrap aún requiere QA ya publicado: el primer publicador y la operación real siguen bajo autorización exclusiva del chat principal. Paquete final y semilla nominal continúan cerrados. No reutilizar ZIP/custodia de `b499` para el nuevo source.
+
+## 3 de diciembre de 2026 · Requisito previo de publicación QA, solo fuente
+
+Sobre PR 771 / `b4991634f551ea20c06dac6fedc7b86c02eb9e95`, se prepara una composición de solo lectura que cruza la candidata exacta de R2, la evidencia previa independiente, el staging del compilador y el QA ya publicado. El [recibo de continuidad](AFW-CANDIDATE-QA-PUBLICATION-PREREQUISITE-2026-12-03.es.md) delimita pruebas y bloqueo: falta el ingreso confiable de publicación inicial QA; el bootstrap existente acredita una publicación anterior. Ningún recibo autoriza efectos. Paquete final, semilla nominal y cierre nativo permanecen cerrados y sin cambios. No hubo lectura del receptor, nueva observación de custodia ni despliegue.
+
 ## 25 de noviembre de 2026 · QA cerrado comprobado
 
 El [borrador compilado con los respaldos privados de R2](https://github.com/tokenizartinfo-ops/agent-friendly-web/actions/runs/45645755388) corresponde a la revisión `85a458a816329ed43d2f89110657d106ad440fb5` y al ZIP `e18f264a7ed099505679404b91a8cff288663e28ac3bc8cc834281a4399035cf`.

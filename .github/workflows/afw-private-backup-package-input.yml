@@ -45,7 +45,7 @@ jobs:
         if: inputs.operation == 'verify_only'
         env:
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
-        run: node scripts/build-finite-native-package.mjs --verify-r2-draft "$GITHUB_SHA"
+        run: node scripts/build-finite-native-package.mjs --verify-r2-draft "$GITHUB_SHA" > afw-finite-private-draft-result.json
       - name: Preserve only the independently reviewed candidate ZIP
         if: inputs.operation == 'preserve_candidate'
         env:
@@ -53,4 +53,10 @@ jobs:
           AFW_R2_CANDIDATE_WRITE_URL: ${{ secrets.AFW_R2_CANDIDATE_WRITE_URL }}
           AFW_R2_CANDIDATE_READ_URL: ${{ secrets.AFW_R2_CANDIDATE_READ_URL }}
           AFW_EXPECTED_CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
-        run: node scripts/build-finite-native-package.mjs --emit-r2-candidate "$GITHUB_SHA" "$AFW_EXPECTED_CANDIDATE_SHA256"
+        run: node scripts/build-finite-native-package.mjs --emit-r2-candidate "$GITHUB_SHA" "$AFW_EXPECTED_CANDIDATE_SHA256" > afw-finite-private-draft-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: afw-finite-private-draft-${{ github.run_id }}-${{ github.run_attempt }}
+          path: afw-finite-private-draft-result.json
+          if-no-files-found: error
+          retention-days: 7
