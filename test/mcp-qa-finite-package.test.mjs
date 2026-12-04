@@ -509,10 +509,12 @@ test('reviewed QA candidate ZIP cannot enter the current v2 seed contract',async
  assert.throws(()=>decodeFiniteMaterialSeed(JSON.stringify(canonical)),/Finite material unavailable/);
 });
 
-async function admittedCandidateFixture(firstPublisher=false){
+async function admittedCandidateFixture(firstPublisher=false,seed=false){
  const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
  const f=fixture();setReviewedArchiveProfiles(f.manifest);
- if(firstPublisher){const {firstQaPublisherBaselines,firstQaPublisherStaticExpectations}=await import('./fixtures/first-qa-publisher.mjs');const profiles=await firstQaPublisherStaticExpectations(firstQaPublisherBaselines({external:true}).pins);for(const [role,profile]of Object.entries(profiles))f.manifest.modules[role].publicStatic=profile;}
+ let synthetic;
+ if(firstPublisher||seed){const {firstQaPublisherBaselines,firstQaPublisherStaticExpectations}=await import('./fixtures/first-qa-publisher.mjs');synthetic=firstQaPublisherBaselines({external:true});const {candidateSeedFixtureBindings}=await import('./fixtures/finite-candidate-bootstrap-issuer.mjs');const profiles=await firstQaPublisherStaticExpectations(synthetic.pins,seed?candidateSeedFixtureBindings(synthetic.versions[synthetic.pins.qaClosed.id]):undefined);for(const [role,profile]of Object.entries(profiles))f.manifest.modules[role].publicStatic=profile;}
+ if(seed)f.manifest.modules.qaClosed.module.exports=['IndependentClosure','PrivateQaPreregistration'];
  const sources=verifiedLiveSources(f.manifest);
  f.manifest.compatibility.legacyContainmentQualified=false;
  const archive=fixtureZip(f.manifest,undefined,sources),zip=sha(archive);
@@ -528,6 +530,13 @@ async function admittedCandidateFixture(firstPublisher=false){
  evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
  evidence.draft.rollbackProfiles.qaClosed.moduleHash=sha(MODULE);
  evidence.custody.artifactModuleHash=sha(MODULE);
+ if(seed){
+  for(const [role,pin]of Object.entries({qa:synthetic.pins.qaClosed,canary:synthetic.pins.canary,operator:synthetic.pins.operator})){
+   Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
+   if(role!=='qa')evidence.custody.finalReadback.deployments[role].deploymentId=pin.deploymentId;
+  }
+  evidence.draft.rollbackProfiles.qaClosed.configurationHash=synthetic.pins.qaClosed.configurationHash;
+ }
  const {qualificationHash,status,authorizesDeployment,...pre}=evidence.draft.preEntry;
  void qualificationHash;void status;void authorizesDeployment;
  evidence.draft.preEntry.qualificationHash=sha(JSON.stringify(pre));
@@ -535,7 +544,7 @@ async function admittedCandidateFixture(firstPublisher=false){
  staging.buildWorkflowHash=sha(f.workflowText);
  if(firstPublisher){const {firstQaPublisherFixture}=await import('./fixtures/first-qa-publisher.mjs');return firstQaPublisherFixture(staging,archive,evidence);}
  const {candidateBootstrapIssuerFixture}=await import('./fixtures/finite-candidate-bootstrap-issuer.mjs');
- return candidateBootstrapIssuerFixture(staging,archive,evidence);
+ return candidateBootstrapIssuerFixture(staging,archive,evidence,seed?synthetic.pins:undefined,seed?synthetic.versions[synthetic.pins.qaClosed.id]:undefined);
 }
 test('normal authenticated v2 CLI binds primary candidate evidence and durable claim before provenance',async()=>{
  const f=await admittedCandidateFixture();
@@ -608,4 +617,62 @@ for(const mode of ['receiver-pointer','receiver-module','receiver-active','workf
 });
 for(const mode of ['receiver-active','workflow-active'])test('first QA publisher CLI independent resource drift '+mode+' restores owned QA',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode='post-resource-'+mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.publicationVerified,false);assert.equal(r.finalClosedVerified,true);}finally{await x.close();}
+});
+
+test('normal finalizer candidate seed is reserved once and read back through setup and coupled restore',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  const issued=await seed.run();
+  assert.equal(issued.status,'seed_material_created');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,1);
+  assert.equal(f.state.seedRefs,1);
+  const ref=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-observer-create/'));
+  const intentId=ref.split('/').at(-1);
+  await assert.rejects(seed.read(intentId));
+  seed.complete();
+  const forward=await seed.read(intentId),late=await seed.read(intentId,true);
+  assert.equal(forward.seedHash,issued.seedHash);
+  assert.equal(late.seedHash,forward.seedHash);
+  assert.equal(forward.seed.manifest.compatibility.legacyContainmentQualified,false);
+  assert.equal(forward.primaryEvidence.releaseZipSha256,sha(f.archive));
+  const claim=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-qa-candidate-seed-claim/'));
+  const held=f.w.map.get(claim);f.w.map.delete(claim);
+  await assert.rejects(seed.read(intentId));
+  await assert.rejects(seed.read(intentId,true));
+  f.w.map.set(claim,held);
+  assert.equal(f.calls.some(x=>x.url.startsWith('https://api.cloudflare.com')&&x.method!=='GET'),false);
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+ }finally{await f.close();}
+});
+test('normal finalizer never resends an uncertain candidate seed reservation',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  f.state.mode='seed-claim-lost';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,0);
+  f.state.mode='normal';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,1);
+  assert.equal(f.state.seedTags,0);
+  assert.equal(f.state.seedRefs,0);
+ }finally{await f.close();}
+});
+
+test('normal finalizer rejects changed primary candidate evidence before reservation',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed();
+  f.state.mode='receipt-drift';
+  assert.equal((await seed.run()).status,'admin_pending');
+  assert.equal(f.state.seedClaims,0);
+  assert.equal(f.state.seedTags,0);
+ }finally{await f.close();}
 });

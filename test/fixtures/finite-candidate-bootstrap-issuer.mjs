@@ -5,10 +5,19 @@ import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
+import {seedFile} from './finite-seed-primary.mjs';
 import {bootstrapWorld,GH,CF} from './finite-bootstrap-world.mjs';
 import {finiteR2TestUrl} from './finite-package-resolver.mjs';
+import {HISTORICAL_CLOSED_BINDINGS} from '../../lib/mcp-qa-finite-closed-bindings.mjs';
 import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
+export function candidateSeedFixtureBindings(version){
+ const rows=version.bindings.map(b=>({
+  ...b.name.startsWith('AFW_')&&b.name.endsWith('_ENABLED')?{enabled:false}:{},
+  name:b.name,type:b.type,
+ })).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+ return {...HISTORICAL_CLOSED_BINDINGS,qaClosed:hash('afw.finite-public-bindings.v1\n'+JSON.stringify(rows))};
+}
 function zip(name,value){
  const p=spawnSync('python3',['-I','-B','-c','import sys,zipfile,io; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr(sys.argv[1],sys.stdin.buffer.read()); z.close(); sys.stdout.buffer.write(b.getvalue())',name],
   {input:JSON.stringify(value),maxBuffer:1048576,timeout:5000});
@@ -16,7 +25,7 @@ function zip(name,value){
 }
 /** Explicit synthetic compiler/pins; production primary retrieval and issuer
  * remain intact, as do ZIP parsing, evidence, signed URL and command guards. */
-export async function candidateBootstrapIssuerFixture(staging,archive,evidence,pinsOverride){
+export async function candidateBootstrapIssuerFixture(staging,archive,evidence,pinsOverride,closedVersion){
  const w=await bootstrapWorld(staging);w.issuer();staging.bootstrapSource=w.expected;
  const pins=structuredClone(QA_CLOUD_CLOSED_PINS),old=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n");
  for(const [key,p]of Object.entries(pins))p.module={name:key==='qaClosed'?'closed-rollback.mjs':'index.mjs',sha256:hash(old),bytes:old.length};
@@ -36,11 +45,12 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
  w.map.set('/issues/comments/'+evidence.comment.id,evidence.comment);
  const dir=await mkdtemp(join(tmpdir(),'afw-candidate-entry-')),eventPath=join(dir,'event.json');await writeFile(eventPath,JSON.stringify(w.event));
  const credentialReceipt=JSON.parse(await readFile('scripts/mcp-qa-finite-custody-receipt.json','utf8'));credentialReceipt.expiresAt=new Date(Date.now()+86400000).toISOString();
- const bundled=await build({stdin:{contents:"export * from './scripts/run-qa-finite-bootstrap.mjs';export * from './lib/mcp-qa-finite-bootstrap-admission.mjs';export * from './lib/mcp-qa-finite-bootstrap-issuer.mjs';",resolveDir:process.cwd()},
+ const bundled=await build({stdin:{contents:"export * from './scripts/run-qa-finite-bootstrap.mjs';export * from './scripts/run-qa-finite-trial-finalizer.mjs';export * from './lib/mcp-qa-finite-seed-http.mjs';export * from './lib/mcp-qa-finite-bootstrap-admission.mjs';export * from './lib/mcp-qa-finite-bootstrap-issuer.mjs';",resolveDir:process.cwd()},
   bundle:true,write:false,platform:'node',format:'esm',external:['node:*'],define:{'import.meta.url':JSON.stringify(pathToFileURL(resolve('lib/mcp-qa-finite-bootstrap-issuer.mjs')).href)},
   banner:{js:"import {createRequire as cr} from 'node:module';const require=cr(process.cwd()+'/package.json');"},plugins:[{name:'SYN-candidate-primary-world',setup(b){
    b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
    b.onLoad({filter:/build-finite-native-package\.mjs$/},()=>({contents:'export async function compileFiniteNativeStaging(){const s='+JSON.stringify(staging)+';s.files["qaLive/index.mjs"]=Buffer.from('+JSON.stringify([...staging.files['qaLive/index.mjs']])+');return s;}',loader:'js'}));
+   if(closedVersion)b.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(candidateSeedFixtureBindings(closedVersion)),loader:'js'}));
    b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));
    b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(credentialReceipt),loader:'json'}));
    for(const [file,needle,replacement]of [
@@ -58,6 +68,19 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    const p=url.slice(GH.length);
    if(init.method==='POST'){
     const b=JSON.parse(init.body);
+    if(state.seed){
+     if(p==='/git/tags'){state.seedTags++;const value={...b,sha:'e'.repeat(40),object:{sha:b.object,type:b.type}};w.map.set('/git/tags/'+value.sha,value);return response(value,201);}
+     if(p==='/git/refs'&&b.ref.startsWith('refs/tags/afw-finite-qa-candidate-seed-claim/')){
+      state.seedClaims++;if(claims.has(b.ref))return response({},422);
+      claims.add(b.ref);const value={ref:b.ref,object:{type:'commit',sha:b.sha}};w.map.set('/git/ref/'+b.ref.slice(5),value);
+      if(state.mode==='seed-claim-lost')throw Error('SYN seed claim ACK lost');
+      return response(value,201);
+     }
+     if(p==='/git/refs'&&b.ref.startsWith('refs/tags/afw-finite-observer-create/')){
+      state.seedRefs++;const value={ref:b.ref,object:{type:'tag',sha:b.sha}};w.map.set('/git/ref/'+b.ref.slice(5),value);return response(value,201);
+     }
+     throw Error('SYN unexpected seed POST');
+    }
     if(p==='/git/refs'&&b.ref.startsWith('refs/tags/afw-finite-bootstrap-claim/')){
      state.claimPosts++;if(claims.has(b.ref))return response({message:'already exists'},422);
      claims.add(b.ref);const v={ref:b.ref,object:{type:'commit',sha:b.sha}};w.map.set('/git/ref/'+b.ref.slice(5),v);
@@ -79,7 +102,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
     if(state.mode==='artifact-revision')v.artifacts[0].workflow_run.head_sha='0'.repeat(40);
     return response(v);
    }
-   if(p===w.refPath&&!w.map.has(p))return response({message:'Not Found'},404);
+   if((p===w.refPath||state.seed&&p.startsWith('/git/ref/tags/afw-finite-'))&&!w.map.has(p))return response({message:'Not Found'},404);
    return response(await w.get(p));
   }
   if(url.startsWith(CF)){
@@ -89,6 +112,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    else if(p.includes('/workflows/'))result={...evidence.primary,output:state.mode==='receipt-drift'?{...evidence.primary.output,guardVerified:false}:evidence.primary.output};
    else if(p.endsWith('/deployments/'+evidence.restoration.id))result=evidence.restoration;
    else if(p.endsWith('/deployments?per_page=1'))result=w.pointer;
+   else if(closedVersion&&p.endsWith('/'+closedVersion.id+'?include=modules'))result=closedVersion;
    else if(p.endsWith('?include=modules'))result=w.version;
    else throw Error('SYN missing CF path');return response({success:true,errors:[],messages:[],result});
   }
@@ -98,5 +122,45 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
   GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',
   AFW_FINITE_BOOTSTRAP_ORIGINAL_PID:String(process.pid),AFW_R2_CANDIDATE_READ_URL:r2.href,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token'});
  const api=()=>import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64')+'#'+randomUUID());
- return {w,state,calls,claims,evidence,receipts,staging,archive,pins,eventPath,r2:r2.href,credentialReceipt,async run(){env();return (await api()).runFiniteQaBootstrapCli();},async close(){globalThis.fetch=originalFetch;for(const k of Object.keys(process.env))if(!Object.hasOwn(saved,k))delete process.env[k];Object.assign(process.env,saved);await rm(dir,{recursive:true,force:true});}};
+ async function startSeed(){
+  Object.assign(state,{seed:true,seedClaims:0,seedTags:0,seedRefs:0});
+  const stamp=n=>new Date(n).toISOString(),T0=Math.floor(Date.now()/1000)*1000;
+  Object.assign(w.run,{status:'completed',conclusion:'success'});
+  Object.assign(w.job,{status:'completed',conclusion:'success',completed_at:stamp(T0)});
+  Object.assign(w.step,{status:'completed',conclusion:'success',completed_at:stamp(T0)});
+  const comment={...w.comment,id:124,created_at:stamp(T0),updated_at:stamp(T0),
+   body:'/afw-qa-finite-confirmation v1 '+staging.sourceRevision};
+  const path='.github/workflows/afw-finite-finalizer.yml',runId=457;
+  const run={...w.run,id:runId,path,display_title:'AFW finite finalizer comment-124 source-'+staging.sourceRevision,
+   status:'in_progress',conclusion:null};
+  const seedStep={name:'seed-material',number:3,status:'in_progress',conclusion:null,started_at:stamp(T0),completed_at:null};
+  const job={...w.job,id:790,name:'admit',run_id:runId,started_at:stamp(T0),status:'in_progress',conclusion:null,steps:[seedStep]};
+  w.map.set('/contents/'+path+'?ref='+staging.sourceRevision,seedFile(path,await readFile(path,'utf8')));
+  w.map.set('/issues/comments/124',comment);
+  w.map.set('/actions/runs/'+runId,run);
+  w.map.set('/actions/runs/'+runId+'/attempts/1/jobs?per_page=100',{total_count:1,jobs:[job]});
+  const payload={...w.event,comment};
+  const seedEnv={...w.context,GITHUB_EVENT_PATH:eventPath,GITHUB_REPOSITORY:w.context.repository,
+   GITHUB_REPOSITORY_ID:w.context.repositoryId,GITHUB_REF:w.context.ref,GITHUB_EVENT_NAME:'issue_comment',
+   GITHUB_RUN_ID:String(runId),GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_TOKEN:'SYN-github-token',
+   AFW_QA_CLOSED_TOKEN:'SYN-gha-token',AFW_R2_CANDIDATE_READ_URL:r2.href};
+  return {
+   async run(){
+    Object.assign(process.env,{GITHUB_JOB:'admit',GITHUB_ACTION:'finite_seed_once',GITHUB_RUN_ID:String(runId),
+     GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,AFW_FINITE_SEED_ORIGINAL_PID:String(process.pid)});
+    return (await api()).runFiniteFinalizerCli({phase:'seed-material',env:seedEnv,read:async()=>JSON.stringify(payload),write:async()=>{}});
+   },
+   complete(){
+    Object.assign(seedStep,{status:'completed',conclusion:'success',completed_at:stamp(Date.now()-4)});
+    job.steps.push({name:'admit-and-ready',number:4,status:'completed',conclusion:'success',
+     started_at:stamp(Date.now()-3),completed_at:stamp(Date.now()-2)});
+   },
+   async read(intentId,late=false){
+    const reader=await api();
+    const fn=late?reader.readFiniteMaterialSeedForCoupledRestore:reader.readFiniteMaterialSeed;
+    return fn({intentId,sourceRevision:staging.sourceRevision,fetchImpl:globalThis.fetch});
+   },
+  };
+ }
+ return {w,state,calls,claims,evidence,receipts,staging,archive,pins,eventPath,r2:r2.href,credentialReceipt,startSeed,async run(){env();return (await api()).runFiniteQaBootstrapCli();},async close(){globalThis.fetch=originalFetch;for(const k of Object.keys(process.env))if(!Object.hasOwn(saved,k))delete process.env[k];Object.assign(process.env,saved);await rm(dir,{recursive:true,force:true});}};
 }

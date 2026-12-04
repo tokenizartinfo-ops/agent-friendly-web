@@ -51,3 +51,5 @@ export const readFiniteQaCandidatePublication=api.readFiniteQaCandidatePublicati
 
 export const verifyFinitePreEntryEvidence=api.verifyFinitePreEntryEvidence;
 export const verifyFiniteCandidatePreEntry=api.verifyFiniteCandidatePreEntry;
+
+export const readFiniteR2CandidateSeedLayout=api.readFiniteR2CandidateSeedLayout;

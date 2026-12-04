@@ -25,8 +25,8 @@ export function firstQaPublisherBaselines({external=false}={}){
  }
  return f;
 }
-export async function firstQaPublisherStaticExpectations(pins){
- const b=await build({stdin:{contents:"export {finitePublicStaticExpectation} from './lib/mcp-qa-finite-profile.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'SYN-historical-expectations',setup(api){api.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));}}]});
+export async function firstQaPublisherStaticExpectations(pins,bindings){
+ const b=await build({stdin:{contents:"export {finitePublicStaticExpectation} from './lib/mcp-qa-finite-profile.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'SYN-historical-expectations',setup(api){api.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));if(bindings)api.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(bindings),loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
  return Object.fromEntries(['qaClosed','canaryClosed','operatorClosed'].map(r=>[r,api.finitePublicStaticExpectation(r)]));
 }
