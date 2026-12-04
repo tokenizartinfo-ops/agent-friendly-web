@@ -42,8 +42,9 @@ async function fixture(mode='normal',offset=100){
   return f.fetchImpl(url,init);
  };
  const response=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{date:new Date(f.base.f.now()).toUTCString(),'content-type':'application/json'}});
+ const entered=performance.now();
  const result=await api.runFiniteFinalizerCli({phase:'admit',env,now:f.base.f.now,read:async()=>JSON.stringify(event),write:async(path,value)=>writes.push({path,value}),fetchImpl,sleep:async ms=>{sleeps.push(ms);if(mode!=='early-wake')f.base.f.setNow(f.base.f.now()+ms);}});
- return {result,reads,sleeps,writes,all,f,hash};
+ return {result,reads,sleeps,writes,all,f,hash,elapsed:performance.now()-entered,setupAborts:api.setupAbortTimes.map(at=>at-entered)};
 }
 test('actual CLI waits for attended observer until 50s after successful primary seed; GET only',async()=>{
  const r=await fixture();assert.equal(r.result.status,'ready');assert.deepEqual(r.reads.slice(0,25),Array.from({length:25},(_,i)=>(i+1)*2000));assert.ok(r.writes.some(x=>x.path==='afw-finite-plan.json'));assert.equal(r.all.some(x=>x.method!=='GET'&&x.url.includes('api.cloudflare.com')),false);
@@ -58,7 +59,17 @@ test('last eligible slot clips child to remaining original two seconds',async()=
 
 test('early sleep wake cannot spend a future absolute slot',async()=>{const r=await fixture('early-wake',50001);assert.equal(r.result.status,'admin_pending');assert.equal(r.reads.length,0);});
 
-test('held source setup read is bounded by the original five-second child',async()=>{const entered=performance.now(),r=await fixture('setup-held',50000);assert.equal(r.result.status,'admin_pending');assert.ok(performance.now()-entered<7000);assert.equal(r.reads.length,1);assert.equal(r.sleeps.length,0);});
+test('held source setup read is bounded by the original five-second child',async()=>{
+ const r=await fixture('setup-held',50000);
+ assert.equal(r.result.status,'admin_pending');
+ assert.ok(r.elapsed<7000,`CLI took ${r.elapsed} ms`);
+ assert.equal(r.setupAborts.length,1);
+ assert.ok(r.setupAborts[0]>=4900&&r.setupAborts[0]<=r.elapsed,`setup read aborted after ${r.setupAborts[0]} ms`);
+ assert.deepEqual(r.reads,[50000]);
+ assert.deepEqual(r.sleeps,[]);
+ assert.deepEqual(r.writes.map(write=>write.path),['afw-finite-result.json']);
+ assert.ok(r.all.every(request=>request.method==='GET'));
+});
 
 for(const mode of ['preview-receipt-missing','preview-receipt-changed'])test('actual adoption rejects '+mode+' before persisting READY',async()=>{
  const r=await fixture(mode);assert.equal(r.result.status,'admin_pending');

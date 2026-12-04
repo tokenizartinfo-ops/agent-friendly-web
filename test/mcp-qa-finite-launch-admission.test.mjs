@@ -20,7 +20,7 @@ function setup(){
   authorizesEffects:false,operationalReadiness:false};
  const permission={valid:true,grantHash:p.grantHash,monitorHash:p.monitorHash,expiresAt:p.selectors.expiresAt};
  return {control,selectorsHash,inventory,preflight:state,admission:{...state,permission},
-  isolation,channel:{verified:true,challenge:Buffer.alloc(32,4).toString('base64url')},now:f.now};
+  isolation,channel:{verified:true,executionHash:'a'.repeat(64),preparedAt:p.T0,challenge:Buffer.alloc(32,4).toString('base64url')},now:f.now};
 }
 test('QA arm projects only matching fresh native launch facts and proven receiver scope',()=>{
  assert.equal(typeof admissionApi.projectFiniteLaunchAdmission,'function');

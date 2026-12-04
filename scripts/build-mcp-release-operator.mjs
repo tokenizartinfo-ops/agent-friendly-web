@@ -70,7 +70,8 @@ export async function buildMcpPrivatePublicationTemplate(bundle){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const cwd=fileURLToPath(new URL('..',import.meta.url)),sourceRevision=process.argv[2],planPath=process.argv[3];
  if(!planPath)throw Error('Explicit non-secret operator plan required');
- const before=await verifyMcpReleaseSource({cwd,sourceRevision}),own=await buildMcpOwnWorker({sourceRevision});
+ // The operator embeds the canary source. Keep it within the artifact byte cap.
+ const before=await verifyMcpReleaseSource({cwd,sourceRevision}),own=await buildMcpOwnWorker({sourceRevision,minify:true});
  const policy=JSON.parse(await readFile(resolve(planPath),'utf8'));
  const result=await buildMcpReleaseOperator({artifact:{...own,sourceTree:before.tree,sourceCheck:'git-inputs-before-after-v1'},policy});
  const after=await verifyMcpReleaseSource({cwd,sourceRevision});if(before.tree!==after.tree)throw Error('Release source unavailable');

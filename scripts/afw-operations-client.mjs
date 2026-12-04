@@ -5,11 +5,15 @@ import {runNoticeCycle} from '../lib/operations-notice-cycle.mjs';
 export async function runOperationsClient(args, env = process.env, {fetchImpl,onDiagnostic} = {}) {
   const client = createOperationsClient({ env, onDiagnostic, ...(fetchImpl?{fetchImpl}:{}) });
   if(args.length===1&&args[0]==='dossier-list')return {signals:await client.listDossiers()};
+  if(args.length===1&&args[0]==='dossier-review-list')return {signals:await client.listDossierReviews()};
+  if(args.length===3&&args[0]==='dossier-review-claim')return {reservation:await client.claimDossierReview(args[1],args[2])};
   if(args.length===3&&args[0]==='dossier-claim')return {reservation:await client.claimDossier(args[1],args[2])};
-  if(args.length===5&&args[0]==='dossier-review-finish'){
+  if(args.length===5&&['dossier-review-finish','dossier-prepared-review-finish'].includes(args[0])){
     const [command,runId,eventId,executionHash,resultHash]=args;
-    void command;
-    return {receipt:await client.finishDossierReview(runId,{eventId,executionHash,resultHash})};
+    const review={eventId,executionHash,resultHash};
+    const receipt=command==='dossier-prepared-review-finish'
+      ?await client.finishPreparedDossierReview(runId,review):await client.finishDossierReview(runId,review);
+    return {receipt};
   }
   if(args.length===3&&args[0]==='dossier-finish')return {outcome:await client.finishDossier(args[1],args[2])};
   if(args.length===1&&args[0]==='assistance-list')return {signals:await client.listAssistance()};

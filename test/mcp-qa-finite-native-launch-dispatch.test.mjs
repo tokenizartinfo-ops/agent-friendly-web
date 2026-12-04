@@ -18,7 +18,7 @@ const qualified={
 
 const stubs={
  'mcp-qa-finite-admission-primary':'export const readPrivateQaFiniteAdmissionPrimary = input => globalThis.afwDispatchFixture.admission(input);',
- 'mcp-qa-finite-launch-admission':`export async function readFiniteQaLaunchEvidence(input){const f=globalThis.afwDispatchFixture;await f.preflight();return {admission:await f.admission(input)};} export function projectFiniteLaunchAdmission(){throw Error('unexpected projection');}`,
+ 'mcp-qa-finite-launch-admission':`export async function readFiniteQaLaunchEvidence(input){const f=globalThis.afwDispatchFixture;await f.preflight();return {admission:await f.admission(input),channel:{executionHash:'8'.repeat(64),preparedAt:globalThis.afwDispatchFixture.preparedAt}};} export function projectFiniteLaunchAdmission(){throw Error('unexpected projection');}`,
  'mcp-qa-finite-launch-source':'export const assertPrivateQaFiniteLaunchDispatchWired = () => globalThis.afwDispatchFixture.checkOperations();',
  'mcp-qa-finite-trial-guard':'export const assertPrivateQaFiniteNativeGuardMounted = () => globalThis.afwDispatchFixture.checkGuard(); export function createPrivateQaFiniteTrialGuard(){throw Error("unexpected arm");}',
  'mcp-qa-finite-shared-origin':'export const readPrivateQaFiniteSharedOrigin = () => globalThis.afwDispatchFixture.origin();',
@@ -47,6 +47,7 @@ async function use(t,mode){
    script_name:definition.script,class_name:definition.className,schedules:[]}},{headers:{date:new Date(now()).toUTCString()}});
  };
  globalThis.afwDispatchFixture={
+  preparedAt:T0+10000,
   async admission(input){
    if(mode==='admission-refused')throw Error('synthetic owner scope unavailable');
    return {permission:await input.readPermission()};
