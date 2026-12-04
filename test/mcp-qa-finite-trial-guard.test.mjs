@@ -3,6 +3,11 @@ import {finiteAdmissionIdentity} from '../lib/mcp-own-finite-cleanup-proof.mjs';
 import {finiteHash} from '../lib/mcp-finite-evidence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {decodeFiniteInitialCleanupRecord as decode,encodeFiniteInitialCleanupRecord as encode,sealFiniteInitialCleanupRecord as seal} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
+import {preparePrivateQaFiniteReview,readPrivateQaFiniteReviewAuthorization} from '../lib/mcp-qa-finite-review-preparation.mjs';
+import {prepareFiniteDossierReview,readFiniteDossierPreparationReviewer,signFiniteReviewPreparation} from '../lib/mcp-finite-review-preparation.mjs';
+import {operationsDb} from './fixtures/operations-db.mjs';
 import * as controls from '../lib/mcp-qa-finite-trial-control.mjs';
 import {finiteFixture} from './fixtures/qa-finite-trial.mjs';
 import {finiteProofFixture} from './fixtures/finite-cleanup-proof.mjs';
@@ -11,19 +16,22 @@ const stores=await import('../lib/mcp-qa-finite-cleanup-store.mjs').catch(()=>({
 test('finite guard and fixed native alarm adapter are available',()=>{
  for(const k of ['createPrivateQaFiniteTrialGuard','runPrivateQaFiniteTrialAlarm'])assert.equal(typeof api[k],'function');
 });
-async function setup({missing,pending=false,ownNamespace,coupled=false,withNotice=false}={}){
- const f=finiteFixture(),base=f.storage.transaction;f.storage.transaction=fn=>base.call(f.storage,tx=>fn({...tx,deleteAlarm:()=>tx.setAlarm(null)}));
+async function setup({missing,pending=false,ownNamespace,coupled=false,withNotice=false,at}={}){
+ const f=finiteFixture({at}),base=f.storage.transaction;f.storage.transaction=fn=>base.call(f.storage,tx=>fn({...tx,deleteAlarm:()=>tx.setAlarm(null)}));
  if(ownNamespace)f.env.AFW_RELEASE_EVENTS_NODE=ownNamespace(f.plan);
  let store,armed;
  f.primary.effect=async kind=>{const r=await store.read();if(r.status!=='observed')return null;return {purpose:'afw.qa-finite-effect-eligibility.v1',intentId:f.plan.intentId,controlHash:armed.controlHash,kind,proofHash:r.record.proofHash,observedAt:f.now(),eligible:true,evidenceHash:'a'.repeat(64)};};
  if(pending)f.primary.finalizer=async()=>{throw Error('synthetic unavailable first finalizer');};
  if(coupled)attachNativeAlarmIntent(f);
  const opts=f.options(controls),handoff=coupled?await stageAlarmFixture(f,opts):null;
+ // Preparation precedes the handoff of the physical alarm to the business guard.
+ const eventId='3'.repeat(64);
+ const preparation=handoff&&withNotice?await prepareReviewFixture(f,handoff,eventId):null;
  let control=controls.createPrivateQaFiniteTrialControl({...opts,...handoff?{alarmHandoff:handoff.token}:{}});armed=await control.prepare();assert.equal(armed.status,pending?'uncertain':'armed');if(pending)armed=await control.read();
  const proof=finiteProofFixture({fixture:f,controlHash:armed.controlHash});store=stores.createPrivateQaFiniteCleanupStore({storage:f.storage,control:proof.control,now:f.now});
  const calls=[],receipts=new Map();
  const withdrawal={purpose:'afw.own-permissions-only-reduction.v1',monitoringWithdrawn:true,readWithdrawn:true,permissionsWithdrawn:true,runtimeStopRequested:false,physicalStopVerified:false,nativeWithdrawalVerified:false,operationalReadiness:false};
- const notice=withNotice?{purpose:'afw.finite-native-subscription-closure.v1',subscriptionHash:'2'.repeat(64),eventId:'3'.repeat(64),httpReceipt:{status:200,httpReceivedAt:f.plan.T0+10000},withdrawn:true,cloudReviewConfirmed:false}:undefined;
+ const notice=withNotice?{purpose:'afw.finite-native-subscription-closure.v1',subscriptionHash:'2'.repeat(64),eventId,httpReceipt:{status:200,httpReceivedAt:f.plan.T0+10000},withdrawn:true,cloudReviewConfirmed:false}:undefined;
  const values={withdraw:withdrawal,close:{closed:true,runtimeStopRequested:true,...(notice?{notice}:{})},seal:{sealHash:proof.proof.sealHash,sealedAt:f.plan.C0}};
  const capabilities={identity:proof.control,readPrimary:f.primary.admission,proof:{read:()=>store.capture(async challenge=>{const at=f.now(),support={...proof.support,primary:{...proof.support.primary,observedAt:at},providerBefore:{...proof.support.providerBefore,observedAt:at},providerAfter:{...proof.support.providerAfter,observedAt:at}};return {proof:{...proof.proof,proofChallenge:challenge,observedAt:at,primarySnapshotHash:finiteHash(support.primary),providerAbsenceHash:finiteHash([support.providerBefore,support.providerAfter]),evidenceHash:finiteHash({proofChallenge:challenge,sealHash:proof.proof.sealHash,support})},support};})}};
  for(const kind of ['withdraw','close','seal','canary_restore'])capabilities[kind]={
@@ -39,8 +47,42 @@ async function setup({missing,pending=false,ownNamespace,coupled=false,withNotic
  };
  
  const options=()=>({ctx:f.ctx,env:f.env,control,capabilities,now:f.now});
- return {f,store,calls,capabilities,handoff,notice,options,reconstruct:()=>{control=controls.createPrivateQaFiniteTrialControl(f.options(controls));},control};
+ return {f,store,calls,capabilities,handoff,notice,preparation,options,reconstruct:()=>{control=controls.createPrivateQaFiniteTrialControl(f.options(controls));},control};
 }
+async function prepareReviewFixture(f,handoff,eventId){
+ const {control,source}=handoff,p=control.plan,{storage,now}=f;
+ const prefix='afw.finite-initial-cleanup.v1:';
+ const plan=JSON.parse(await storage.get(prefix+'plan')),state=decode('State',await storage.get(prefix+'state'));
+ const arm=seal('ArmAck',{planHash:source.initialPlanHash,stateHash:state.recordHash,alarmAt:source.initialC0,acknowledgedAt:now()});
+ await storage.transaction(tx=>tx.put(prefix+'arm-ack',encode('ArmAck',arm)));
+ storage.sync=async()=>{}; // The in-memory DO fixture awaits the transaction commit.
+ const anchors=await Promise.all(['plan','state','arm-ack'].map(async key=>[prefix+key,await storage.get(prefix+key)]));
+ const initialAnchors={anchors,plan,state,zero:state,records:{'arm-ack':arm}};
+ const projectRef='a'.repeat(64),secret='whsec_'+Buffer.alloc(32,7).toString('base64');
+ const {db,sqlite}=operationsDb();
+ try{
+  sqlite.exec(readFileSync(new URL('../worker/operations/dossier-supervision-finite-preparation.sql',import.meta.url),'utf8'));
+  db.withSession=mode=>{assert.equal(mode,'first-primary');return db;};
+  const env={OPERATIONS_DB:db,AFW_OPERATIONS_CONSUMER_ENABLED:'true',AFW_DOSSIER_SUPERVISION_ENABLED:'true',
+   AFW_DOSSIER_FINITE_REVIEW_ISOLATED:'true',AFW_DOSSIER_FINITE_REVIEW_ENABLED:'true',AFW_DOSSIER_FINITE_CALLBACK_ENABLED:'true',
+   AFW_DOSSIER_PROJECT_REFS:JSON.stringify([projectRef]),AFW_DOSSIER_FINITE_CALLBACK_SECRET:secret,
+   AFW_OPERATIONS_ACCESS_TEAM_DOMAIN:'fixture.cloudflareaccess.com',AFW_OPERATIONS_CONSUMER_AUDIENCE:'synthetic-review',
+   AFW_OPERATIONS_CONSUMER_CLIENT_ID:'synthetic.access',AFW_OPERATIONS_WINDOW_EXPIRES_AT:new Date(p.C0).toISOString(),
+   AFW_DOSSIER_FINITE_REVIEW_POLICY:JSON.stringify({purpose:'afw.finite-dossier-review-admission.v1',
+    sourceRevision:p.source.revision,qaActorId:p.resources.actorId,canaryActorId:p.resources.containerId})};
+  const receiver={
+   readPreparationReviewer:refs=>readFiniteDossierPreparationReviewer({env,refs,now}),
+   prepareReview:value=>prepareFiniteDossierReview({env,value,now}),
+  };
+  const canary={async signFiniteTrialReview(refs){
+   const context=await readPrivateQaFiniteReviewAuthorization({ctx:f.ctx,env:f.env,refs,now});
+   return signFiniteReviewPreparation(context,secret,now());
+  }};
+  return await preparePrivateQaFiniteReview({storage,receiver,canary,control,initialAnchors,readyHash:'b'.repeat(64),
+   scope:{eventId,projectRef},check:now,deadline:now()+4800});
+ }finally{sqlite.close();}
+}
+
 test('nominal death and reconstruction leave durable cleanup independent of live nominal grant',async()=>{
  const x=await setup(),guard=api.createPrivateQaFiniteTrialGuard(x.options());assert.equal((await guard.arm()).status,'armed');
  await x.control.claimEffect('nominal');x.reconstruct();x.f.setNow(x.f.plan.C0+3);
@@ -48,36 +90,35 @@ test('nominal death and reconstruction leave durable cleanup independent of live
  assert.equal((await x.store.completion()).status,'complete');
  x.f.setNow(x.f.plan.C1+1);assert.equal((await x.store.read()).status,'observed');
 });
-test('coupled cleanup retains the matching cloud review before the receipt service closes',async()=>{
- const x=await setup({coupled:true,withNotice:true});
- const c=x.capabilities.identity,notice=x.notice;
- const review={purpose:'afw.finite-dossier-review.v1',eventId:notice.eventId,controlHash:c.controlHash,actorHash:'4'.repeat(64),executionHash:'5'.repeat(64),resultHash:'6'.repeat(64),runId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',revision:c.plan.selectors.expectedProjectRevision+1,receivedAt:c.plan.T0+9999,reviewedAt:c.plan.C0-1};
+const reviewCases=[
+ ['coupled cleanup retains the matching cloud review before the receipt service closes','matching'],
+ ['a receiver result for another notice cannot attest a review or obstruct independent cleanup','foreign'],
+ ['coupled cleanup ignores a matching receiver review when the preparation ACK is absent','absent'],
+];
+for(const [name,mode] of reviewCases)test(name,async()=>{
+ const x=await setup({coupled:true,withNotice:true,at:Date.now()-1000});
+ const c=x.capabilities.identity,notice=x.notice,ack=x.preparation;
+ assert.equal(ack.eventId,notice.eventId);assert.equal(ack.controlHash,c.controlHash);
+ const review={purpose:'afw.finite-dossier-review.v1',eventId:mode==='foreign'?'7'.repeat(64):ack.eventId,
+  controlHash:ack.controlHash,actorHash:ack.actorHash,executionHash:ack.executionHash,resultHash:'6'.repeat(64),
+  runId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',revision:ack.revision,receivedAt:c.plan.T0+9999,reviewedAt:c.plan.C0-1};
+ if(mode==='absent')assert.ok(x.f.rows.delete('afw.qa-finite-review-preparation.v1:'+c.plan.intentId+':ack'));
  let reads=0;
  x.f.env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER={async readReview(refs){
   reads++;assert.deepEqual(refs,{eventId:notice.eventId,controlHash:c.controlHash});
   assert.ok(x.f.now()<c.plan.R1);return review;
  }};
- const guard=api.createPrivateQaFiniteTrialGuard(x.options());await guard.arm();
+ const guard=api.createPrivateQaFiniteTrialGuard(x.options());assert.equal((await guard.arm()).status,'armed');
  x.f.setNow(c.plan.C0+3);
- const outcome=await guard.alarm();
- assert.equal(outcome.status,'complete');assert.equal(reads,1);
+ assert.equal((await guard.alarm()).status,'complete');
+ assert.deepEqual(x.calls,['withdraw','close','seal','canary_restore']);
+ assert.equal(reads,mode==='absent'?0:1);
  x.f.setNow(x.handoff.initialC0);
  delete x.f.env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER;
- const readback=await x.store.completion();
- assert.deepEqual(readback.receipt.review,review);
- assert.equal(readback.receipt.notice.withdrawn,true);
- assert.equal(readback.receipt.notice.eventId,readback.receipt.review.eventId);
+ const {receipt}=await x.store.completion();
+ assert.deepEqual(receipt.review,mode==='matching'?review:undefined);
+ assert.deepEqual(receipt.notice,notice);
  assert.equal(x.f.alarm,x.handoff.initialC0);
-});
-test('a receiver result for another notice cannot attest a review or obstruct independent cleanup',async()=>{
- const x=await setup({coupled:true,withNotice:true}),c=x.capabilities.identity;
- x.f.env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER={async readReview(){
-  return {purpose:'afw.finite-dossier-review.v1',eventId:'7'.repeat(64),controlHash:c.controlHash,actorHash:'4'.repeat(64),executionHash:'5'.repeat(64),resultHash:'6'.repeat(64),runId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',revision:c.plan.selectors.expectedProjectRevision+1,receivedAt:c.plan.T0+9999,reviewedAt:c.plan.C0-1};
- }};
- const guard=api.createPrivateQaFiniteTrialGuard(x.options());await guard.arm();x.f.setNow(c.plan.C0+3);
- assert.equal((await guard.alarm()).status,'complete');
- const closed=await x.store.completion();assert.equal(closed.receipt.review,undefined);
- assert.equal(closed.receipt.notice.withdrawn,true);assert.equal(x.f.alarm,x.handoff.initialC0);
 });
 test('unknown issued effects reconcile read only across at most three deliveries',async()=>{
  const x=await setup({missing:'withdraw'});await api.createPrivateQaFiniteTrialGuard(x.options()).arm();
