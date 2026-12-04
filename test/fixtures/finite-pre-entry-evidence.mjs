@@ -7,19 +7,21 @@ const owner={id:290715446,login:'tokenizartinfo-ops',type:'User'};
 const wrapper='d'.repeat(64);
 const candidate='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',restored='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const staged='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-const start=Date.parse('2026-11-25T15:30:40Z'),stamp=offset=>new Date(start+offset).toISOString();
+const defaultStart=Date.parse('2026-11-25T15:30:40Z');
 const digest=text=>createHash('sha256').update(text).digest('hex');
-const role={status:'active',expiresAt:stamp(3600000),notBefore:null};
 export function preEntryEvidenceFixture(options={}){
+ const start=options.startAt??defaultStart,stamp=offset=>new Date(start+offset).toISOString();
+ const role={status:'active',expiresAt:stamp(options.credentialLifetime??3600000),notBefore:null};
+ const wrapperSha256=options.wrapperSha256??wrapper;
  const sourceRevision=options.sourceRevision??'a'.repeat(40),sourceTree=options.sourceTree??'b'.repeat(40),zip=options.zip??'c'.repeat(64);
  const context=options.context??createQaPreEntryCustodyContext({sourceRevision,releaseZipSha256:zip,startAt:start,expiresAt:start+300000});
  const pre={purpose:'afw.finite-package-pre-entry.v1',sourceRevision,sourceTree,releaseZipSha256:zip,
-  qaCandidateModuleSha256:options.qaModuleHash??'e'.repeat(64),qaCustodyProbeTemplateSha256:wrapper,coldCustodyAssemblySha256:'f'.repeat(64),
+  qaCandidateModuleSha256:options.qaModuleHash??'e'.repeat(64),qaCustodyProbeTemplateSha256:wrapperSha256,coldCustodyAssemblySha256:'f'.repeat(64),
   rollbackArchiveSha256:historical.archiveSha256,rollbackReceiptSha256:historical.receiptSha256,
   qaRollbackVersionId:pins.qaClosed.id,qaRollbackModuleSha256:pins.qaClosed.module.sha256};
  const comment={id:303,author_association:'OWNER',user:owner,issue_url:'https://api.github.com/repos/'+repo.full_name+'/issues/497',
-  created_at:stamp(0),updated_at:stamp(0),body:'/afw-qa-pre-entry-custody v1 '+sourceRevision+' '+zip+' '+wrapper};
- const intentId=digest(['afw.qa-pre-entry-custody-command.v1',repo.id,comment.id,sourceRevision,start,zip,wrapper].join('\n'));
+  created_at:stamp(0),updated_at:stamp(0),body:'/afw-qa-pre-entry-custody v1 '+sourceRevision+' '+zip+' '+wrapperSha256};
+ const intentId=digest(['afw.qa-pre-entry-custody-command.v1',repo.id,comment.id,sourceRevision,start,zip,wrapperSha256].join('\n'));
  const run=(id,event,path,created,updated)=>({id,event,path:'.github/workflows/'+path,created_at:stamp(created),updated_at:stamp(updated),
   repository:repo,head_repository:repo,head_branch:'main',head_sha:sourceRevision,run_attempt:1,status:'completed',conclusion:'success',actor:owner,triggering_actor:owner});
  const receipt={purpose:'afw.qa-pre-entry-custody.v3',status:'observed',observationId:context.id,sourceRevision,

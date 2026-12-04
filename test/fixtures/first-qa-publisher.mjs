@@ -9,7 +9,8 @@ import {candidateBootstrapIssuerFixture} from './finite-candidate-bootstrap-issu
 import {qaClosedHttpFixture} from './qa-closed-http.mjs';
 import {finitePublicProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
 import {qaClosedConfigurationHash} from '../../lib/mcp-restoration-configuration.mjs';
-const candidate='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',activation='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+export const SYN_CUSTODY_WRAPPER='export default {}; // synthetic custody wrapper';
+const candidate='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',activation='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 export function firstQaPublisherBaselines({external=false}={}){
  const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
  f.version=q.id;const baseline=f.versions[q.id];
@@ -35,6 +36,19 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
  for(const [role,pin]of Object.entries({qa:f.pins.qaClosed,canary:f.pins.canary,operator:f.pins.operator}))Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
  for(const role of ['canary','operator'])evidence.custody.finalReadback.deployments[role].deploymentId=f.pins[role].deploymentId;
  evidence.draft.rollbackProfiles.qaClosed.configurationHash=q.configurationHash;
+ const {candidateVersionId:witnessId,intentId,activationDeploymentId}=evidence.custody;
+ const started=Date.parse(evidence.comment.created_at);
+ const context={purpose:'afw.qa-pre-entry-custody-context.v3',id:evidence.primary.output.observationId,
+  sourceRevision:staging.sourceRevision,releaseZipSha256:evidence.custody.releaseZipSha256,
+  baselineVersionId:q.id,baselineModuleHash:q.module.sha256,startAt:started,expiresAt:started+300000};
+ const contextSource=value=>'export const custodyContext=Object.freeze('+JSON.stringify(value)+');\n';
+ const custodyMessage='AFW closed QA custody '+intentId;
+ const sourceModule=(name,text)=>({name,content_type:'application/javascript+module',content_base64:Buffer.from(text).toString('base64')});
+ const witness={...structuredClone(baseline),id:witnessId,main_module:'index.mjs',urls:[],
+  annotations:{'workers/tag':intentId,'workers/message':custodyMessage},
+  modules:[...baseline.modules,sourceModule('index.mjs',SYN_CUSTODY_WRAPPER),sourceModule('pre-entry-custody-context.mjs',contextSource(context))]};
+ const custodyDeployment={id:activationDeploymentId,strategy:'percentage',created_on:new Date(started+90000).toISOString(),
+  annotations:{'workers/message':custodyMessage},versions:[{version_id:witnessId,percentage:100}]};
  const base=await candidateBootstrapIssuerFixture(staging,archive,evidence,f.pins),primary=globalThis.fetch;
  const bundle=await build({stdin:{contents:"export * from './scripts/qa-first-candidate-publisher.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',external:['node:*'],
   define:{'import.meta.url':JSON.stringify(pathToFileURL(resolve('lib/mcp-qa-first-publisher-preparation.mjs')).href)},banner:{js:"import {createRequire as cr} from 'node:module';const require=cr(process.cwd()+'/package.json');"},plugins:[{name:'explicit-SYN-first-publisher',setup(b){
@@ -69,11 +83,28 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
   }
   if(p.includes('/workflows/')&&p.endsWith('/'+evidence.custody.workflowInstanceId)||p.endsWith('/deployments/'+evidence.restoration.id))return primary(url,init);
   if(init.method==='GET'&&(p.includes('/'+resources.pin.name+'/')||p.endsWith('/afw-own-qa-private-confirmation')||p.endsWith('/afw-own-qa-private-confirmation/instances'))){resources.state.mode=state.mode.startsWith('resource-')?state.mode.slice(9):state.mode.startsWith('post-resource-')&&f.version===candidate?state.mode.slice(14):'normal';const r=await resources.read(p.slice('/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec'.length),Object.fromEntries(u.searchParams));return new Response(JSON.stringify({success:true,errors:[],messages:[],result:r.value,...r.info?{result_info:r.info}:{}}),{headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});}
+  if(init.method==='GET'&&p.endsWith('/deployments/'+activationDeploymentId)){
+   const d=structuredClone(custodyDeployment);
+   if(state.mode==='witness-deployment')d.versions[0].version_id=q.id;
+   return response(d);
+  }
+  if(init.method==='GET'&&p.endsWith('/versions/'+witnessId)){
+   assert.equal(u.searchParams.get('include'),'modules');
+   if(state.mode==='witness-unavailable')return response(null,404);
+   const v=structuredClone(witness);
+   if(state.mode==='witness-version')v.id=q.id;
+   if(state.mode==='witness-tag')v.annotations['workers/tag']='foreign';
+   if(state.mode==='witness-wrapper')v.modules[1].content_base64=Buffer.from('foreign wrapper').toString('base64');
+   if(state.mode==='witness-archive')v.modules[2].content_base64=Buffer.from(contextSource({...context,releaseZipSha256:'0'.repeat(64)})).toString('base64');
+   if(state.mode==='witness-binding')v.bindings=v.bindings.filter(b=>b.name!=='AFW_MCP_CLOSURE_READ_TOKEN');
+   return response(v);
+  }
   if(init.method==='POST'){
    f.requests.push({url:u,init});const body=JSON.parse(init.body);
    if(p.endsWith('/versions')){
-    posts.upload++;assert.equal(u.searchParams.get('deploy'),'false');assert.equal(body.modules.length,1);assert.ok(body.bindings.filter(b=>b.type==='inherit').every(b=>b.version_id===q.id));
-    f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone(baseline.bindings.find(x=>x.name===b.name)):b)};
+    posts.upload++;assert.equal(u.searchParams.get('deploy'),'false');assert.equal(body.modules.length,1);assert.deepEqual(body.bindings.filter(b=>b.type==='inherit').map(b=>[b.name,b.version_id]).sort(),
+     [['AFW_MCP_CLOSURE_PUBLISH_TOKEN',witnessId],['AFW_MCP_CLOSURE_READ_TOKEN',witnessId]]);
+    f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone((b.version_id===witnessId?witness:baseline).bindings.find(x=>x.name===b.name)):b)};
     if(state.mode==='module')f.versions[candidate].modules[0].content_base64=Buffer.from('drift').toString('base64');
     if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
    }

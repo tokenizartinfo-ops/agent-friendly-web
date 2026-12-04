@@ -509,7 +509,7 @@ test('reviewed QA candidate ZIP cannot enter the current v2 seed contract',async
  assert.throws(()=>decodeFiniteMaterialSeed(JSON.stringify(canonical)),/Finite material unavailable/);
 });
 
-async function admittedCandidateFixture(firstPublisher=false,seed=false){
+async function admittedCandidateFixture(firstPublisher=false,seed=false,{expiredCustody=false}={}){
  const {preEntryEvidenceFixture}=await import('./fixtures/finite-pre-entry-evidence.mjs');
  const f=fixture();setReviewedArchiveProfiles(f.manifest);
  let synthetic;
@@ -521,10 +521,11 @@ async function admittedCandidateFixture(firstPublisher=false,seed=false){
  const staging={purpose:'afw.finite-native-compiler-staging.v1',sourceRevision:M,sourceTree:TREE,
   sourceCheck:f.manifest.sourceCheck,completePackage:false,operationalReadiness:false,
   modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
- const start=Date.parse('2026-11-25T15:30:40Z');
+ const start=firstPublisher?Math.floor((Date.now()-180000)/1000)*1000:Date.parse('2026-11-25T15:30:40Z');
  const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
   f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
- const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
+ const evidence=preEntryEvidenceFixture({zip,context,startAt:start,qaModuleHash:staging.modules.qaLive.module.sha256,
+  ...(firstPublisher?{wrapperSha256:sha((await import('./fixtures/first-qa-publisher.mjs')).SYN_CUSTODY_WRAPPER),credentialLifetime:expiredCustody?130000:3600000}:{})});
  // The same explicit synthetic historical pins are used by both bundled verifiers.
  for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
  evidence.draft.preEntry.qaRollbackModuleSha256=sha(MODULE);
@@ -607,6 +608,20 @@ test('first QA publisher CLI duplicate consumed command and uncertain claim cann
 });
 for(const mode of ['artifact-digest','artifact-revision','receipt-drift'])test('first QA publisher CLI primary '+mode+' denies before claim',async()=>{
  const x=await admittedCandidateFixture(true);try{x.base.state.mode=mode;await assert.rejects(x.run());assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+});
+for(const mode of ['witness-unavailable','witness-version','witness-tag','witness-wrapper','witness-archive','witness-deployment','witness-binding'])test('first QA publisher CLI denies '+mode+' before claim',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.mode=mode;
+  const result=await x.run(true);
+  assert.equal(result.status,'blocked');assert.equal(result.stage,'publication_custody_witness');
+  assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);
+ }finally{await x.close();}
+});
+test('first QA publisher CLI denies historically valid but expired custody before claim',async()=>{
+ const x=await admittedCandidateFixture(true,false,{expiredCustody:true});
+ try{await assert.rejects(x.run(true));assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}
+ finally{await x.close();}
 });
 test('first QA publisher CLI changed primary command denies before claim',async()=>{
  const x=await admittedCandidateFixture(true);try{x.base.w.map.get('/issues/comments/'+x.event.comment.id).updated_at=new Date().toISOString();const r=await x.run();assert.equal(r.status,'blocked');assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}

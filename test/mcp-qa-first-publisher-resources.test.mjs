@@ -22,7 +22,7 @@ test('two exact primary resources back only the two absent bindings; a DTO canno
  const x=await fixture(),handle=await x.run();assert.equal(handle.receiver.closed,true);assert.equal(handle.namedConfirmation.empty,true);
  const f=firstQaPublisherBaselines(),baselines=Object.fromEntries(['qa','canary','operator'].map(role=>{const pin=f.pins[role==='qa'?'qaClosed':role];return[role,{name:pin.name,metadata:structuredClone(f.versions[pin.id])}];}));
  const pairNames=['AFW_FINITE_DOSSIER_REVIEW_RECEIVER','AFW_QA_NAMED_CONFIRMATION'];for(const b of Object.values(baselines))b.metadata.bindings=b.metadata.bindings.filter(v=>!pairNames.includes(v.name));
- const bytes=Buffer.from('export default{};'),options={baselines,bytes,descriptor:{module:{name:'index.mjs',sha256:createHash('sha256').update(bytes).digest('hex')}},intentId:'e'.repeat(64),message:'synthetic'};
+ const bytes=Buffer.from('export default{};'),options={baselines,bytes,descriptor:{module:{name:'index.mjs',sha256:createHash('sha256').update(bytes).digest('hex')}},intentId:'e'.repeat(64),message:'synthetic',custodyVersionId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'};
  assert.throws(()=>x.api.qaCandidateUploadProjection(options));assert.throws(()=>x.api.qaCandidateUploadProjection({...options,resourceBacking:structuredClone(handle)}));
  const body=x.api.qaCandidateUploadProjection({...options,resourceBacking:handle});const service=body.bindings.find(b=>b.name===pairNames[0]);
  assert.equal(x.api.hasQaPublisherResourceBacking(handle,service),true);
