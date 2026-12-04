@@ -1,0 +1,249 @@
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
+import {pathToFileURL} from 'node:url';
+import {enrolledDossierRefs,readBoundedDossierText} from '../lib/dossier-supervision-bridge.mjs';
+import {FINITE_DOSSIER_QA_ORIGIN} from '../lib/dossier-supervision-finite-review.mjs';
+import {finiteCfEnvelope} from '../lib/mcp-qa-finite-custody.mjs';
+import {usesPreparedFiniteDossierReview,finiteReviewActorHash} from '../lib/mcp-finite-review-preparation.mjs';
+import {finiteFields as fields,finiteHex as hex} from '../lib/mcp-finite-evidence.mjs';
+import {QA_PUBLISHER_RECEIVER_PIN as receiver} from '../lib/mcp-qa-first-publisher-resource-pins.mjs';
+import {operationsWindowOpen} from '../lib/operations-window.mjs';
+import {readArchivedExports} from './read-finite-module-exports.mjs';
+
+const repo='tokenizartinfo-ops/agent-friendly-web';
+const owner='tokenizartinfo-ops',ownerId=290715446,repoId=1347578006;
+const workflow='.github/workflows/afw-finite-receiver-restore.yml';
+const mainUrl='https://api.github.com/repos/'+repo+'/git/ref/heads/main';
+const api='https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec';
+const serviceTokenId='2dc3b22c-dca8-450c-b149-ff2fddd8d750';
+const appId='73631401-ed06-414f-a245-ea4478dc4269';
+const appUrl=api+'/access/apps/'+appId;
+const tokenUrl=api+'/access/service_tokens/'+serviceTokenId;
+const domain=new URL(FINITE_DOSSIER_QA_ORIGIN).host+'/dossiers';
+const deployments=api+'/workers/scripts/'+receiver.name+'/deployments';
+const versions=api+'/workers/workers/'+receiver.name+'/versions/';
+const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const flags=['AFW_OPERATIONS_CONSUMER_ENABLED','AFW_DOSSIER_SUPERVISION_ENABLED',
+ 'AFW_DOSSIER_FINITE_REVIEW_ENABLED','AFW_DOSSIER_FINITE_CALLBACK_ENABLED','AFW_DOSSIER_FINITE_REVIEW_ISOLATED'];
+const deny=()=>{throw Error('Finite receiver restoration unavailable');};
+const credential=value=>typeof value==='string'&&/^[\x21-\x7e]{1,8192}$/.test(value);
+const reviewMs=240000,receiptMs=480000,maxWaitMs=900000,restoreMs=90000;
+
+function readDispatch(runtime,event){
+ const fixed={GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),
+  GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_RUN_ATTEMPT:'1',
+  GITHUB_ACTOR:owner,GITHUB_ACTOR_ID:String(ownerId),GITHUB_TRIGGERING_ACTOR:owner,
+  GITHUB_JOB:'restore',GITHUB_ACTION:'receiver_restore_once'};
+ if(Object.entries(fixed).some(([key,value])=>runtime[key]!==value)||
+    !/^[1-9][0-9]{0,15}$/.test(runtime.GITHUB_RUN_ID??'')||
+    event.repository?.id!==repoId||event.repository?.full_name!==repo||
+    event.sender?.id!==ownerId||event.sender?.login!==owner||event.sender?.type!=='User'||
+    !['main','refs/heads/main'].includes(event.ref))deny();
+ const input=fields(event.inputs,['source_revision','live_version','live_deployment','policy_id','expires_at']);
+ if(!hex(input.source_revision,40)||input.source_revision!==runtime.GITHUB_SHA||
+    ![input.live_version,input.live_deployment,input.policy_id].every(uuid)||
+    input.live_version===receiver.versionId||input.live_deployment===receiver.deploymentId||
+    !operationsWindowOpen({AFW_OPERATIONS_WINDOW_EXPIRES_AT:input.expires_at},0))deny();
+ return input;
+}
+
+function readVersion(value,id){
+ if(value?.id!==id||value.main_module!==receiver.module.name||!Array.isArray(value.urls)||value.urls.length||
+    !Array.isArray(value.modules)||value.modules.length!==1||
+    !Array.isArray(value.bindings)||value.bindings.length>100)deny();
+ const {name,content_type,content_base64}=fields(value.modules[0],['name','content_type','content_base64']);
+ if(name!==receiver.module.name||content_type!=='application/javascript+module'||typeof content_base64!=='string')deny();
+ const bytes=Buffer.from(content_base64,'base64');
+ if(!bytes.length||bytes.toString('base64')!==content_base64)deny();
+ const bindings=new Map(),env=Object.create(null);
+ for(const binding of value.bindings){
+  if(typeof binding?.name!=='string'||!/^[_A-Za-z][_A-Za-z0-9]*$/.test(binding.name)||bindings.has(binding.name))deny();
+  bindings.set(binding.name,binding);
+  if(binding.type==='plain_text')env[binding.name]=binding.text;
+ }
+ const db=bindings.get('OPERATIONS_DB');
+ if(db?.type!=='d1'||!uuid(db.id))deny();
+ return {bytes,env,bindings,db:db.id};
+}
+
+function validateApplication(app){
+ if(app?.id!==appId||app.type!=='self_hosted'||app.domain!==domain||!hex(app.aud))deny();
+ // These arrays can expose additional hostnames on the same Access app.
+ if(app.self_hosted_domains!==undefined&&(!Array.isArray(app.self_hosted_domains)||
+    app.self_hosted_domains.some(host=>host!==domain)))deny();
+ if(app.destinations!==undefined&&(!Array.isArray(app.destinations)||
+    app.destinations.some(destination=>destination?.type!=='public'||destination.uri!==domain)))deny();
+ return app.aud;
+}
+
+function validatePolicy(policy,scope){
+ if(policy?.id!==scope.policy_id||policy.name!=='AFW finite synthetic review '+scope.source_revision.slice(0,12)||
+    policy.decision!=='non_identity'||!Array.isArray(policy.include)||policy.include.length!==1||
+    !Array.isArray(policy.require)||policy.require.length||!Array.isArray(policy.exclude)||policy.exclude.length||
+    policy.app_count!==undefined&&policy.app_count!==1)deny();
+ const rule=fields(policy.include[0],['service_token']);
+ if(fields(rule.service_token,['token_id']).token_id!==serviceTokenId)deny();
+ return hash(JSON.stringify([policy.id,policy.name,policy.updated_at??null,policy.precedence??null]));
+}
+
+function readPointer(value){
+ const active=value?.deployments;
+ if(!Array.isArray(active)||active.length!==1)deny();
+ const [deployment]=active;
+ if(!uuid(deployment?.id)||deployment.strategy!=='percentage'||!Array.isArray(deployment.versions)||
+    deployment.versions.length!==1||!uuid(deployment.versions[0].version_id)||deployment.versions[0].percentage!==100)deny();
+ return {id:deployment.id,version:deployment.versions[0].version_id,
+  message:deployment.annotations?.['workers/message']??null};
+}
+
+export async function runFiniteReceiverRestore({runtime=process.env,read=readFile,fetchImpl=fetch,
+ now=Date.now,mono=()=>performance.now(),sleep=delay,report=()=>{}}={}){
+ let stage='dispatch',workerAck=false,policyAck=false,workerClosed=false,policyRemoved=false;
+ try{
+  const raw=await read(runtime.GITHUB_EVENT_PATH);
+  if(Buffer.byteLength(raw)>262144)deny();
+  const scope=readDispatch(runtime,JSON.parse(raw.toString()));
+  const token=runtime.AFW_FINITE_RECEIVER_RESTORE_TOKEN,githubToken=runtime.GITHUB_TOKEN;
+  if(!credential(token)||!credential(githubToken))deny();
+  const startedAt=now(),startedMono=mono(),expiry=Date.parse(scope.expires_at);
+  // The native receiver can only admit C0=T0+240s <= expiry. Therefore every
+  // eligible R1=T0+480s is <= expiry+240s, even though T0 is still in the future.
+  const restoreAt=expiry+receiptMs-reviewMs,end=restoreAt+restoreMs;
+  if(!Number.isSafeInteger(startedAt)||!Number.isFinite(startedMono)||
+     expiry-startedAt<=reviewMs||expiry-startedAt>maxWaitMs)deny();
+  let last=startedAt;
+  const current=()=>{
+   const at=now(),elapsed=mono()-startedMono;
+   if(!Number.isSafeInteger(at)||at<last||at>=end||!Number.isFinite(elapsed)||elapsed<0||elapsed>=end-startedAt)deny();
+   last=at;
+   return at;
+  };
+  const effectWindow=()=>{
+   if(current()<restoreAt||mono()-startedMono<restoreAt-startedAt)deny();
+  };
+  const policyUrl=appUrl+'/policies/'+scope.policy_id;
+  const ownedRestore='afw-finite-receiver-restore-'+runtime.GITHUB_RUN_ID+'-'+scope.source_revision;
+  const versionUrl=id=>versions+id+'?include=modules';
+  async function request(url,{method='GET',body,max=16384,missing=false}={}){
+   const remaining=end-current();
+   const headers={Authorization:'Bearer '+(url===mainUrl?githubToken:token),Accept:'application/json','Cache-Control':'no-cache'};
+   if(url===mainUrl)headers['X-GitHub-Api-Version']='2022-11-28';
+   if(body!==undefined)headers['Content-Type']='application/json';
+   const response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
+    signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
+   const at=current(),date=Date.parse(response.headers.get('date')??'');
+   const absent=missing&&response.status===404;
+   if((!absent&&(method==='GET'?response.status!==200:![200,201].includes(response.status)))||
+      !Number.isFinite(date)||Math.abs(at-date)>5000||
+      ![null,'0'].includes(response.headers.get('age'))||
+      ['HIT','REVALIDATED','STALE','UPDATING'].includes(response.headers.get('cf-cache-status')?.toUpperCase())||
+      response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')deny();
+   const value=JSON.parse(await readBoundedDossierText(response,max,Math.min(5000,end-at)));
+   current();
+   if(absent){
+    if(value?.success!==false||!Array.isArray(value.errors)||!value.errors.length||value.result!=null)deny();
+    return null;
+   }
+   return url===mainUrl?value:finiteCfEnvelope(value);
+  }
+  const getVersion=id=>request(versionUrl(id),{max:3145728});
+  const getPointer=async()=>readPointer(await request(deployments+'?per_page=1',{max:65536}));
+  const assertLive=pointer=>{
+   if(pointer.id!==scope.live_deployment||pointer.version!==scope.live_version)deny();
+  };
+  const assertClosed=pointer=>{
+   if(pointer.version!==receiver.versionId||pointer.id===scope.live_deployment||pointer.message!==ownedRestore)deny();
+  };
+  const getAccess=async()=>{
+   const [app,serviceToken]=await Promise.all([request(appUrl),request(tokenUrl)]);
+   const audience=validateApplication(app);
+   if(serviceToken?.id!==serviceTokenId||typeof serviceToken.client_id!=='string'||
+      serviceToken.enabled===false||!(Date.parse(serviceToken.expires_at)>=expiry))deny();
+   return {audience,client:serviceToken.client_id,policy:validatePolicy(await request(policyUrl),scope)};
+  };
+  stage='preflight';
+  const [access,closedMeta,liveMeta]=await Promise.all([
+   getAccess(),getVersion(receiver.versionId),getVersion(scope.live_version)]);
+  const closed=readVersion(closedMeta,receiver.versionId),live=readVersion(liveMeta,scope.live_version);
+  if(closed.bytes.length!==receiver.module.bytes||hash(closed.bytes)!==receiver.module.sha256||
+     [...closed.bindings].some(([name,binding])=>name.endsWith('_ENABLED')&&(binding.type!=='plain_text'||binding.text!=='false'))||
+     flags.slice(0,4).some(flag=>closed.env[flag]!=='false')||operationsWindowOpen(closed.env,current())||
+     closed.db!==live.db||flags.some(flag=>live.env[flag]!=='true')||
+     live.env.AFW_OPERATIONS_WINDOW_EXPIRES_AT!==scope.expires_at||
+     live.env.AFW_OPERATIONS_CONSUMER_AUDIENCE!==access.audience||live.env.AFW_OPERATIONS_CONSUMER_CLIENT_ID!==access.client||
+     live.bindings.get('AFW_DOSSIER_FINITE_CALLBACK_SECRET')?.type!=='secret_text'||
+     enrolledDossierRefs(live.env).length!==1||!usesPreparedFiniteDossierReview(live.env)||
+     JSON.parse(live.env.AFW_DOSSIER_FINITE_REVIEW_POLICY).sourceRevision!==scope.source_revision||
+     liveMeta.annotations?.['workers/tag']!==scope.source_revision)deny();
+  finiteReviewActorHash({teamDomain:live.env.AFW_OPERATIONS_ACCESS_TEAM_DOMAIN,audience:access.audience,clientId:access.client});
+  const exports=await readArchivedExports(live.bytes,receiver.module.name,liveMeta.exports);
+  if(exports.join(',')!=='FiniteDossierReviews,default')deny();
+  const main=await request(mainUrl);
+  if(main?.ref!=='refs/heads/main'||main.object?.type!=='commit'||main.object.sha!==scope.source_revision)deny();
+  assertLive(await getPointer());
+  const readyAt=current();
+  if(readyAt+reviewMs>=expiry)deny();
+  const scopeHash=hash(JSON.stringify(scope));
+  // The owner waits for READY before posting T0. This job never admits or starts the trial.
+  report({status:'READY',scopeHash,readyAt,restoreAt,restoreBefore:end,authorizesTrial:false});
+
+  stage='wait';
+  // Also wait on the original elapsed clock, so a forward wall jump cannot
+  // shorten the receipt window. A failure to reach both bounds stops the run.
+  await sleep(Math.max(0,restoreAt-current(),Math.ceil(restoreAt-startedAt-(mono()-startedMono))));
+  effectWindow();
+
+  stage='restore_fence';
+  const observed=await getAccess();
+  if(observed.policy!==access.policy||observed.audience!==access.audience||observed.client!==access.client)deny();
+  const fresh=await getVersion(scope.live_version);
+  if(fresh?.id!==scope.live_version||fresh.annotations?.['workers/tag']!==scope.source_revision)deny();
+  // The workflow serializes this receiver's GitHub writers. Cloudflare offers
+  // no documented compare-and-swap here. An outside writer can still race the
+  // final GET/POST interval. Never write past an observed mismatch.
+  assertLive(await getPointer());
+  effectWindow();
+  stage='restore_worker';
+  let deploymentAck;
+  try{
+   const ack=await request(deployments,{method:'POST',body:{strategy:'percentage',
+    versions:[{version_id:receiver.versionId,percentage:100}],annotations:{'workers/message':ownedRestore}}});
+   if(uuid(ack?.id)&&ack.id!==scope.live_deployment){deploymentAck=ack.id;workerAck=true;}
+  }catch{/* Read the primary once. Never repeat an ambiguous POST. */}
+  const actual=await getPointer();
+  assertClosed(actual);
+  if(workerAck&&actual.id!==deploymentAck)deny();
+  workerClosed=true;
+
+  stage='remove_policy';
+  const beforeDelete=await getPointer();
+  assertClosed(beforeDelete);
+  if(beforeDelete.id!==actual.id)deny();
+  const beforePolicy=await getAccess();
+  if(beforePolicy.policy!==access.policy||beforePolicy.audience!==access.audience||beforePolicy.client!==access.client)deny();
+  effectWindow();
+  try{
+   const ack=await request(policyUrl,{method:'DELETE'});
+   policyAck=ack?.id===scope.policy_id;
+  }catch{/* Read the exact policy once. Never repeat an ambiguous DELETE. */}
+  if(validateApplication(await request(appUrl))!==access.audience||
+     await request(policyUrl,{missing:true})!==null)deny();
+  policyRemoved=true;
+  const terminal=await getPointer();
+  assertClosed(terminal);
+  if(terminal.id!==actual.id)deny();
+  return {status:workerAck&&policyAck?'restored_observed':'closed_observed_uncertain',scopeHash,
+   versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,mayRetry:false};
+ }catch{
+  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,mayRetry:false};
+ }
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const report=value=>process.stdout.write(JSON.stringify(value)+'\n');
+ const result=await runFiniteReceiverRestore({report});
+ report(result);
+ if(result.status!=='restored_observed')process.exitCode=1;
+}
