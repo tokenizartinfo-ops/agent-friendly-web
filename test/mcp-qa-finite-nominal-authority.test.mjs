@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {projectDossierEventId} from '../lib/dossier-supervision.mjs';
 import * as controls from '../lib/mcp-qa-finite-trial-control.mjs';
 import {finiteFixture,ROOT,hash,digest} from './fixtures/qa-finite-trial.mjs';
 import {finiteArmedGuardState,finiteChildConfirmationBindingHash,hashFiniteLaunchRecord,validateFiniteLaunchPrepared,validateFiniteChildCreateSend} from '../lib/mcp-qa-finite-launch-records.mjs';
@@ -148,9 +149,14 @@ async function noticeFixture(sql){
   AFW_DOSSIER_EVENTS_PROJECTION_SECRET:'z'.repeat(32),AFW_OAUTH_ISSUER:'https://delegated-canary.agentfriendlyweb.dev',
   AFW_OAUTH_PILOT_CLIENT_ID:s.clientId,AFW_OAUTH_PILOT_PROJECT_ID:s.projectId,AFW_OAUTH_RESOURCE:s.resource};
  const ctx={id:own,storage:f.storage};let reads=0,sends=0,reply=()=>proof,saveReads=0,saveReply;
+ const reviewScope={eventId:await projectDossierEventId({id:notice.eventId,projectId:s.projectId},env.AFW_DOSSIER_EVENTS_PROJECTION_SECRET),
+  revision:notice.revision,controlHash:refs.controlHash,ackHash:a.ackHash};
+ let reviewReply=()=>reviewScope;
  env.AFW_FINITE_TRIAL_CONTROL={idFromName:()=>qa,get:()=>({readFiniteCanaryNoticeContext:async selected=>{
   assert.deepEqual(selected,refs);return reply(++reads);
- },readFiniteCanaryNominalContext:({operation,...selected})=>read(operation,selected),readFiniteCanarySaveContext:async selected=>{
+ },readFiniteCanaryNominalContext:({operation,...selected})=>read(operation,selected),readFiniteCanarySubscriptionScope:async selected=>{
+  assert.deepEqual(selected,refs);return reviewReply();
+ },readFiniteCanarySaveContext:async selected=>{
   assert.deepEqual(selected,refs);return saveReply(++saveReads);
  }})};
  const api=await import('../lib/mcp-own-finite-notice-delivery.mjs').catch(error=>{
@@ -172,7 +178,7 @@ async function noticeFixture(sql){
   assert.equal(typeof m.runFiniteOwnTrialSubscription,'function');
   return m.runFiniteOwnTrialSubscription({ctx,env,program,sourceRevision:s.sourceRevision,refs:selected,subscribe,runDossier,now:f.now});
  };
- return {f,p,refs,proof,run,runSave,runSubscribe,ctx,program,env,result,compose,counts:()=>({reads,sends}),setReply:fn=>{reply=fn;},setSaveReply:fn=>{saveReply=fn;}};
+ return {f,p,refs,proof,run,runSave,runSubscribe,ctx,program,env,result,compose,counts:()=>({reads,sends}),setReply:fn=>{reply=fn;},setSaveReply:fn=>{saveReply=fn;},setReviewReply:fn=>{reviewReply=()=>fn(reviewScope);}};
 }
 test('finite canary delivers only the event and original subscription confirmed by QA',async()=>{
  const n=await noticeFixture();
@@ -290,6 +296,17 @@ test('finite subscription rejects selector substitution, missing custody and los
  assert.equal(calls,0);
  await assert.rejects(n.runSubscribe(subscribe,never));
  assert.equal(calls,1);
+});
+
+test('finite subscription denies absent, expired or foreign review authority before any subscription work',async()=>{
+ const n=await noticeFixture(),never=()=>assert.fail('unexpected subscription or dossier write');
+ n.env.AFW_DOSSIER_FINITE_CALLBACK_SECRET='whsec_'+Buffer.alloc(32,7).toString('base64');
+ for(const reply of [()=>null,()=>{throw Error('expired primary scope');},r=>({...r,eventId:'0'.repeat(64)}),
+  r=>({...r,ackHash:'0'.repeat(64)})]){
+  n.setReviewReply(reply);
+  await assert.rejects(n.runSubscribe(never,never));
+ }
+ assert.deepEqual(n.counts(),{reads:0,sends:0});
 });
 
 test('the pristine candidate signs its projected event without starting a subscription',async()=>{

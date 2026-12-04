@@ -1,5 +1,6 @@
+import {readPrivateQaFiniteReviewAuthorization} from '../../lib/mcp-qa-finite-review-preparation.mjs';
 import {createPrivateQaFiniteRecoveryExecutor} from '../../lib/mcp-qa-finite-recovery-executor.mjs';
-import {createPrivateQaFiniteNominalAuthority,readPrivateQaFiniteCanaryNominalContext,readPrivateQaFiniteCanaryNoticeContext,deliverPrivateQaFiniteCanaryNotice,readPrivateQaFiniteCanarySaveContext,savePrivateQaFiniteCanaryDossier} from '../../lib/mcp-qa-finite-nominal-authority.mjs';
+import {createPrivateQaFiniteNominalAuthority,readPrivateQaFiniteCanaryNominalContext,readPrivateQaFiniteCanarySubscriptionScope,readPrivateQaFiniteCanaryNoticeContext,deliverPrivateQaFiniteCanaryNotice,readPrivateQaFiniteCanarySaveContext,savePrivateQaFiniteCanaryDossier} from '../../lib/mcp-qa-finite-nominal-authority.mjs';
 import {installPrivateQaFiniteNativeGuardFactory,installPrivateQaFiniteRecoveryFactory} from '../../lib/mcp-qa-finite-trial-guard.mjs';
 import {FINITE_ALARM_HANDOFF,protectPrivateQaFiniteBusinessAlarm} from '../../lib/mcp-qa-finite-alarm-handoff.mjs';
 import {readPrivateQaFiniteProofInventory} from '../../lib/mcp-qa-finite-proof-inventory.mjs';
@@ -111,9 +112,17 @@ export class IndependentClosure extends ClosedIndependentClosure{
   if(args.length!==1)throw Error('Finite native reduction control unavailable');
   return readPrivateQaFiniteReductionControl({ctx:this.ctx,env:this.env,compiledRevision:globalThis.__AFW_QA_SOURCE_REVISION__,refs:args[0]});
  }
+ readFiniteReviewAuthorization(...args){
+  if(args.length!==1)throw Error('Finite review preparation unavailable');
+  return readPrivateQaFiniteReviewAuthorization({ctx:this.ctx,env:this.env,refs:args[0]});
+ }
  readFiniteCanaryNominalContext(...args){
   if(args.length!==1)throw Error('Finite nominal context unavailable');
   return readPrivateQaFiniteCanaryNominalContext({ctx:this.ctx,env:this.env,compiledRevision:globalThis.__AFW_QA_SOURCE_REVISION__,refs:args[0]});
+ }
+ readFiniteCanarySubscriptionScope(...args){
+  if(args.length!==1)throw Error('Finite subscription scope unavailable');
+  return readPrivateQaFiniteCanarySubscriptionScope({ctx:this.ctx,env:this.env,compiledRevision:globalThis.__AFW_QA_SOURCE_REVISION__,refs:args[0]});
  }
  readFiniteCanaryNoticeContext(...args){
   if(args.length!==1)throw Error('Finite canary notice unavailable');

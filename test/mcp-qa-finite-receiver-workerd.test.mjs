@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runOperationsClient} from '../scripts/afw-operations-client.mjs';
 import {signFiniteReviewPreparation} from '../lib/mcp-finite-review-preparation.mjs';
+import {finiteFixture} from './fixtures/qa-finite-trial.mjs';
+import {stageAlarmFixture,useNativeAlarmIntent} from './fixtures/finite-alarm-handoff.mjs';
+import * as controls from '../lib/mcp-qa-finite-trial-control.mjs';
+import {sealFiniteInitialCleanupRecord as seal,encodeFiniteInitialCleanupRecord as encode} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 import {finiteDossierChannelTag} from '../lib/mcp-qa-finite-dossier-channel.mjs';
 import {signMcpVerification} from '../lib/mcp-signed-envelope.mjs';
 import {readFileSync} from 'node:fs';
@@ -31,52 +35,112 @@ for(const preparedMode of [false,true])test((preparedMode?'prepared recipient':'
  const signal=await projectDossierEvent({id:savedId,projectId,type:'project_updated',revision:2,
   createdAt:new Date(startAt).toISOString()},'z'.repeat(32));
  const callbackKey='whsec_'+Buffer.alloc(32,7).toString('base64');
+ const f=useNativeAlarmIntent(finiteFixture({at:startAt})),p=f.plan;
+ const optsControl=f.options(controls),handoff=await stageAlarmFixture(f,optsControl);
+ const {control,source:original}=handoff;
+ const state=JSON.parse(f.rows.get('afw.finite-initial-cleanup.v1:state'));
+ const arm=seal('ArmAck',{planHash:original.initialPlanHash,stateHash:state.recordHash,alarmAt:original.initialC0,acknowledgedAt:startAt});
+ f.rows.set('afw.finite-initial-cleanup.v1:arm-ack',encode('ArmAck',arm));
  const policy={purpose:'afw.finite-dossier-review-policy.v1',projectRef:signal.projectRef,eventId:signal.eventId,
-  controlHash:'3'.repeat(64),actorHash,executionHash:'5'.repeat(64),revision:2,startAt,
-  reviewBefore:startAt+90000,readBefore:startAt+120000};
- const context={purpose:'afw.finite-dossier-review-preparation.v1',recipient:'agent-friendly-web-finite-review-qa',sourceRevision:'a'.repeat(40),
-  qaActorId:'a'.repeat(64),canaryActorId:'b'.repeat(64),qaVersionId:randomUUID(),canaryVersionId:randomUUID(),
-  intentId:'c'.repeat(64),planHash:'d'.repeat(64),initialPlanHash:'e'.repeat(64),
-  initialStateHash:'f'.repeat(64),initialArmHash:'0'.repeat(64),controlHash:policy.controlHash,
+  controlHash:control.controlHash,actorHash,executionHash:'5'.repeat(64),revision:2,startAt,
+  reviewBefore:p.C0,readBefore:p.R1};
+ const context={purpose:'afw.finite-dossier-review-preparation.v1',recipient:'agent-friendly-web-finite-review-qa',sourceRevision:p.source.revision,
+  qaActorId:p.resources.actorId,canaryActorId:p.resources.containerId,qaVersionId:p.deployments.qaLive.versionId,
+  canaryVersionId:p.deployments.canaryLive.versionId,intentId:p.intentId,planHash:control.planHash,initialPlanHash:original.initialPlanHash,
+  initialStateHash:state.recordHash,initialArmHash:arm.recordHash,controlHash:policy.controlHash,
   actorHash,eventId:policy.eventId,projectRef:policy.projectRef,revision:policy.revision,
-  startAt,prepareBefore:startAt+40000,reviewBefore:policy.reviewBefore,readBefore:policy.readBefore,originalAlarmAt:startAt+550000};
+  startAt,prepareBefore:p.launchPolicy.armAckBy,reviewBefore:policy.reviewBefore,readBefore:policy.readBefore,originalAlarmAt:original.initialC0};
+ const anchors={plan:JSON.parse(f.rows.get('afw.finite-initial-cleanup.v1:plan')),state,zero:state,
+  records:{'arm-ack':arm},anchors:[...f.rows],alarm:original.initialC0};
  const configuredPolicy=preparedMode?{purpose:'afw.finite-dossier-review-admission.v1',sourceRevision:context.sourceRevision,
   qaActorId:context.qaActorId,canaryActorId:context.canaryActorId}:policy;
  const resultHash='6'.repeat(64);
  const buildOptions={bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*','cloudflare:*']};
  const [qa,receiver]=await Promise.all([
   build({...buildOptions,stdin:{resolveDir:process.cwd(),contents:`
+   import {DurableObject} from 'cloudflare:workers';
    import {observePrivateQaFiniteDossierReview} from './lib/mcp-qa-finite-dossier-review.mjs';
-   import {validateFiniteReviewPreparationReceipt} from './lib/mcp-finite-review-preparation.mjs';
-   let preparation;
+   import {preparePrivateQaFiniteReview,readPrivateQaFiniteReviewAuthorization,verifyPrivateQaFiniteReviewAck} from './lib/mcp-qa-finite-review-preparation.mjs';
+   import {signFiniteOwnTrialReview} from './lib/mcp-own-finite-prelaunch.mjs';
+   import {stagePrivateQaFiniteOriginalAlarmHandoff,persistPrivateQaFiniteOriginalAlarmHandoff} from './lib/mcp-qa-finite-alarm-handoff.mjs';
+   const control=${JSON.stringify(control)},p=control.plan,initialAnchors=${JSON.stringify(anchors)},original=${JSON.stringify(original)};
+   const id=value=>({toString:()=>value});
+   const qaId=id(p.resources.actorId),nodeId=id(p.resources.containerId);
+   const named=(namespace,name,value)=>({
+    idFromName:requested=>{if(requested!==name)throw Error('Unexpected fixture actor');return value;},
+    get:selected=>{if(selected!==value)throw Error('Foreign fixture actor');return namespace.get(namespace.idFromName(name));},
+   });
+   const qa=env=>named(env.QA,'afw-own-successor-closure-v1',qaId);
+   const node=env=>named(env.NODE,'afw-own-event-first-successor-v1',nodeId);
+   export class Canary extends DurableObject {
+    signFiniteTrialReview(refs){
+     const env={...this.env,AFW_FINITE_TRIAL_CONTROL:qa(this.env),AFW_DOSSIER_EVENTS_NODE:node(this.env),
+      AFW_FINITE_TRIAL_VERSION:{id:p.deployments.canaryLive.versionId},AFW_DOSSIER_OWN_SAVE_ENABLED:'false',
+      AFW_DOSSIER_EVENTS_SCHEDULE_ENABLED:'false'};
+     return signFiniteOwnTrialReview({ctx:{id:nodeId,container:{running:false}},env,sourceRevision:p.source.revision,refs});
+    }
+   }
+   export class QA extends DurableObject {
+    alarm(){throw Error("Unexpected fixture delivery");}
+    readFiniteReviewAuthorization(refs){
+     return readPrivateQaFiniteReviewAuthorization({ctx:{id:qaId,storage:this.ctx.storage},
+      env:{AFW_INDEPENDENT_CLOSURE:qa(this.env),AFW_QA_VERSION:{id:p.deployments.qaLive.versionId}},refs});
+    }
+    async prepare(scope){
+     const storage=this.ctx.storage,receiver=this.env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER;
+     await storage.put(Object.fromEntries(initialAnchors.anchors));await storage.setAlarm(original.initialC0);await storage.sync();
+     const result=await preparePrivateQaFiniteReview({storage,receiver,canary:node(this.env).get(nodeId),
+      control,scope,initialAnchors,readyHash:'1'.repeat(64),check:Date.now,deadline:Date.now()+4800});
+     const token=await stagePrivateQaFiniteOriginalAlarmHandoff({storage,control,source:original,check:Date.now});
+     await storage.transaction(async tx=>{
+      await persistPrivateQaFiniteOriginalAlarmHandoff({token,storage,control,tx,check:Date.now});
+      await tx.put('afw.qa-finite-trial.v1:head',{purpose:'afw.qa-finite-trial.v1:head',intentId:p.intentId,controlHash:control.controlHash,planHash:control.planHash});
+      await tx.setAlarm(p.C0);
+     });
+     return result;
+    }
+    async read(notice){
+     return observePrivateQaFiniteDossierReview({env:this.env,control,completion:{notice},storage:this.ctx.storage,check:Date.now});
+    }
+    async checkAck(mode){
+     const storage=this.ctx.storage;
+     const env=mode==='foreign'?{AFW_FINITE_DOSSIER_REVIEW_RECEIVER:{readPreparationAck:async refs=>{
+      const actual=await this.env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER.readPreparationAck(refs);
+      return {...actual,executionHash:'0'.repeat(64)};
+     }}}:this.env;
+     try{
+      return await verifyPrivateQaFiniteReviewAck({storage,env,control,check:mode==='expired'?()=>p.C0:Date.now});
+     }catch{return null;}
+    }
+    async removeAck(){await this.ctx.storage.delete('afw.qa-finite-review-preparation.v1:'+p.intentId+':ack');}
+
+   }
    export default {async fetch(request,env){
-    const path=new URL(request.url).pathname;
-    if(path==='/prepare'){
-     const result=await env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER.prepareReview(await request.json());
-     if(result)preparation=validateFiniteReviewPreparationReceipt(${JSON.stringify(context)},structuredClone(result));
-     return Response.json(result);
-    }
-    if(path==='/channel'){
-     const result=await env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER.verifyChannel(await request.json());
-     return Response.json(result);
-    }
-    const notice=await request.json();
-    const control={controlHash:${JSON.stringify(policy.controlHash)},plan:{T0:${startAt},C0:${policy.reviewBefore},selectors:{expectedProjectRevision:1}}};
-    const completion={notice};
-    return Response.json({receipt:await observePrivateQaFiniteDossierReview({env,control,completion,preparation,check:Date.now})});
+    const path=new URL(request.url).pathname,actor=qa(env).get(qaId),input=await request.json();
+    if(path==='/prepare')return Response.json(await env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER.prepareReview(input));
+    if(path==='/native-prepare')return Response.json(await actor.prepare(input));
+    if(path==='/check-ack')return Response.json(await actor.checkAck(input));
+    if(path==='/remove-ack'){await actor.removeAck();return Response.json(null);}
+    if(path==='/closed-ack')return Response.json(await env.CLOSED.readPreparationAck(input));
+    if(path==='/channel')return Response.json(await env.AFW_FINITE_DOSSIER_REVIEW_RECEIVER.verifyChannel(input));
+    const receipt=${preparedMode}?await actor.read(input):
+     await observePrivateQaFiniteDossierReview({env,control,completion:{notice:input},check:Date.now});
+    return Response.json({receipt});
    }};`}}),
-  build({...buildOptions,mainFields:['module','main'],...(preparedMode?{stdin:{resolveDir:process.cwd(),contents:`
-   import service,{FiniteDossierReviews as Receiver} from './worker/operations-manager/index.mjs';
-   import {prepareFiniteDossierReview} from './lib/mcp-finite-review-preparation.mjs';
-   export default service;
-   export class FiniteDossierReviews extends Receiver{
-    prepareReview(value){return prepareFiniteDossierReview({env:this.env,value});}
-   }`}}:{entryPoints:['worker/operations-manager/index.mjs']})}),
+  build({...buildOptions,mainFields:['module','main'],entryPoints:['worker/operations-manager/index.mjs']}),
  ]);
  const opts={modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat']};
  let keyReads=0;
  const runtime=new Miniflare(convertV4MiniflareOptions({workers:[
-  {...opts,name:'qa',script:qa.outputFiles[0].text,serviceBindings:{AFW_FINITE_DOSSIER_REVIEW_RECEIVER:{name:'receiver',entrypoint:'FiniteDossierReviews'}}},
+  {...opts,name:'qa',script:qa.outputFiles[0].text,durableObjects:{QA:{className:'QA',useSQLite:true},NODE:{className:'Canary',useSQLite:true}},
+   bindings:{AFW_DOSSIER_FINITE_CALLBACK_SECRET:callbackKey},serviceBindings:{
+    AFW_FINITE_DOSSIER_REVIEW_RECEIVER:{name:'receiver',entrypoint:'FiniteDossierReviews'},
+    CLOSED:{name:'closed',entrypoint:'FiniteDossierReviews'},
+   }},
+  {...opts,name:'closed',script:receiver.outputFiles[0].text,d1Databases:{OPERATIONS_DB:'finite-review-ledger'},
+   bindings:{AFW_OPERATIONS_CONSUMER_ENABLED:'false',AFW_DOSSIER_SUPERVISION_ENABLED:'false',
+    AFW_DOSSIER_FINITE_REVIEW_ENABLED:'false',AFW_DOSSIER_FINITE_CALLBACK_ENABLED:'false',
+    AFW_DOSSIER_FINITE_REVIEW_POLICY:''}},
   {...opts,name:'receiver',script:receiver.outputFiles[0].text,d1Databases:{OPERATIONS_DB:'finite-review-ledger'},
    outboundService:async request=>{
     assert.equal(request.method,'GET');
@@ -114,20 +178,33 @@ for(const preparedMode of [false,true])test((preparedMode?'prepared recipient':'
     body:JSON.stringify({...refs,envelope})});
    assert.equal(response.status,200);return response.json();
   };
+  const qaRpc=async(path,value)=>{
+   const response=await runtime.dispatchFetch('https://qa-receiver.invalid/'+path,{method:'POST',body:JSON.stringify(value)});
+   assert.equal(response.status,200);return response.json();
+  };
   let preparation;
   if(preparedMode){
    assert.deepEqual(await channel(callbackKey),{verified:false});
    const prepare=async body=>(await runtime.dispatchFetch('https://qa-receiver.invalid/prepare',{method:'POST',body:JSON.stringify(body)})).json();
    const envelope=signFiniteReviewPreparation(context,callbackKey,Date.now());
    assert.equal(await prepare({...envelope,body:envelope.body.replace(context.initialArmHash,'8'.repeat(64))}),null);
-   preparation=await prepare(envelope);
+   const prepared=await runtime.dispatchFetch('https://qa-receiver.invalid/native-prepare',{method:'POST',headers:{'MF-Disable-Pretty-Error':'true'},
+    body:JSON.stringify({eventId:signal.eventId,projectRef:signal.projectRef})});
+   const body=await prepared.text();
+   assert.equal(prepared.status,200,body);
+   preparation=JSON.parse(body);
    assert.equal(preparation.eventId,policy.eventId);
+   assert.deepEqual(await qaRpc('check-ack',null),preparation);
+   assert.equal(await qaRpc('check-ack','expired'),null);
+   assert.equal(await qaRpc('check-ack','foreign'),null);
    assert.deepEqual(await prepare(envelope),preparation);
    assert.equal((await db.prepare('SELECT count(*) AS n FROM dossier_supervision_finite_preparations').first()).n,1);
    const noSignal=await handler.fetch(origin+'/dossiers',{headers:{'Cf-Access-Jwt-Assertion':jwt}});
    assert.deepEqual(await noSignal.json(),{signals:[]});
   }
-  assert.deepEqual(await channel(callbackKey),{verified:true,challenge:nonce});
+  assert.deepEqual(await channel(callbackKey),{verified:true,challenge:nonce,...(preparation?{
+   executionHash:preparation.executionHash,preparedAt:preparation.preparedAt
+  }:{})});
   assert.deepEqual(await channel('whsec_'+Buffer.alloc(32,8).toString('base64')),{verified:false});
   assert.deepEqual(await channel(callbackKey,'f'.repeat(64)),{verified:false});
   assert.deepEqual(await channel(callbackKey,policy.eventId,true),{verified:false});
@@ -254,6 +331,25 @@ for(const preparedMode of [false,true])test((preparedMode?'prepared recipient':'
   assert.equal(accepted.operationalReadiness,false);
   assert.deepEqual(result.noticeEvidence,noticeEvidence);
   assert.equal(restore.claims,1);assert.equal(restore.writes,1);assert.equal(restore.readback,1);
+  if(preparedMode){
+   const closed=await runtime.getWorker('closed');
+   assert.equal(await qaRpc('closed-ack',{eventId:signal.eventId,controlHash:control.controlHash}),null);
+   const response=await closed.fetch(origin+'/dossiers',{headers:auth});
+   assert.equal(response.status,404);await response.body.cancel();
+   const handshake=signMcpVerification(nonce,'verify_'+'4'.repeat(64),'sub_'+'7'.repeat(64),callbackKey,Date.now());
+   const closedCallback=await closed.fetch(endpoint,{method:'POST',headers:handshake.headers,body:handshake.body});
+   assert.equal(closedCallback.status,404);await closedCallback.body.cancel();
+   assert.equal((await db.prepare('SELECT count(*) AS n FROM dossier_supervision_finite_preparations').first()).n,1);
+   await qaRpc('remove-ack',null);
+   assert.equal(await qaRpc('check-ack',null),null);
+   assert.equal(await read(withdrawn),null);
+   const protective=finiteCoupledRestoreFixture({at:startAt+600000,controlHash:policy.controlHash});
+   const restored=await createPrivateQaFiniteCoupledRestorer(protective.deps).run();
+   assert.equal(restored.status,'restored_observed');
+   assert.equal(Object.hasOwn(restored,'noticeEvidence'),false);
+   assert.throws(()=>verifyFiniteCoupledQaTrialResult(restored,protective.intent));
+   assert.equal(protective.writes,1);assert.equal(protective.readback,1);
+  }
  }finally{
   try{if(source?.config.ctx.container.running)await source.host.close();}
   finally{source?.close();await runtime.dispose();}
