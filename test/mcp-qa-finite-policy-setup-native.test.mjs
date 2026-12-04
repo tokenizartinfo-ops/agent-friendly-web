@@ -191,6 +191,19 @@ for(const obstruction of ['stale-writer','extra-row','missing-confirmation','wro
  assert.equal(f.posts(),count);
 });
 
+test('cut after original native SETUP leaves the original alarm and its restorable policy before READY',async t=>{
+ const f=await policyFixture(t,'pre-ready-cut');
+ const installation=await f.run();
+ assert.equal(installation.status,'installed');
+ assert.deepEqual(f.actual(),{versionId:installation.receipt.versionId,deploymentId:installation.receipt.deploymentId});
+ const alarm=f.state.T0+520000;
+ const due=await f.installedSource('pre-ready-cut');
+ assert.deepEqual(due,{status:'observed',alarm,after:alarm,head:null,handoff:null,recovery:'original_restore_needed',
+  pointer:f.actual(),receiptHash:installation.receipt.receiptHash,connectionEffects:0});
+ assert.deepEqual(await f.installedSource('pre-ready-cut-outside-window'),{status:'unavailable',alarm});
+ assert.equal(f.posts(),2);
+});
+
 test('coupled original cleanup cannot borrow a fabricated owner snapshot in the native actor',async t=>{
  const f=await policyFixture(t),before=f.posts();
  assert.deepEqual(await f.installedSource('lineage-fabricated-owner'),{denied:true,preserved:true});

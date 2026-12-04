@@ -139,6 +139,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
     return response(v);
    }
    if((p===w.refPath||state.seed&&p.startsWith('/git/ref/tags/afw-finite-'))&&!w.map.has(p))return response({message:'Not Found'},404);
+   if(state.mode==='late-observer'&&state.setup&&p.startsWith('/git/ref/tags/afw-finite-qa-preparation-dispatch/'))state.advance(70000);
    return response(await w.get(p));
   }
   if(url.startsWith(CF)){

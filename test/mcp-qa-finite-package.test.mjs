@@ -666,6 +666,7 @@ test('the normal finalizer selects candidate material only for the original expl
 for(const [mode,expected] of [
  ['normal',['reserve','finite_private_policy_setup','finite_cleanup_observer']],
  ['setup-invalid',['reserve','finite_private_policy_setup']],
+ ['late-observer',['reserve','finite_private_policy_setup']],
  ['setup-ack-lost',['reserve','finite_private_policy_setup']],
  ['dispatch-claim-lost',['reserve']],
  ['late-claim',['reserve']],
