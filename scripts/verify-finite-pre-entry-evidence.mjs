@@ -70,7 +70,7 @@ function verifyRestoration(readback,deploymentId){
 
 /** Compare archived evidence from GitHub and Cloudflare. Caller is responsible
  * for retrieving the records from their primary APIs. No authorization. */
-export function verifyFinitePreEntryEvidence(input){
+function compareFinitePreEntryEvidence(input){
  try{
   const {source,draftRun,custodyRun,comment,draft,custody,primary,restoration}=fields(input,
    ['source','draftRun','custodyRun','comment','draft','custody','primary','restoration']);
@@ -115,13 +115,20 @@ export function verifyFinitePreEntryEvidence(input){
   const restoredAt=verifyRestoration(custody.finalReadback,restorationDeploymentId),observedAt=timestamp(custody.observedAt);
   // GitHub run timestamps have second resolution. The original recovery clock does not.
   if(appliedAt<ended||restoredAt<appliedAt||observedAt<restoredAt||observedAt>=command.cleanupExpiresAt||observedAt>=runTiming.end+1000)fail();
-  return Object.freeze({purpose:'afw.finite-pre-entry-evidence.v1',status:'matched',sourceRevision,sourceTree,releaseZipSha256,
+  const matched=Object.freeze({purpose:'afw.finite-pre-entry-evidence.v1',status:'matched',sourceRevision,sourceTree,releaseZipSha256,
    rollbackArchiveSha256:pre.rollbackArchiveSha256,rollbackReceiptSha256:pre.rollbackReceiptSha256,
    draftRunId:draftRun.id,custodyRunId:custodyRun.id,commandId:comment.id,observationId:context.id,candidateVersionId,
    qaRestorationDeploymentId:restorationDeploymentId,observedAt:new Date(receipt.observedAt).toISOString(),
    restoredAt:new Date(restoredAt).toISOString(),completePackage:false,authorizesDeployment:false,operationalReadiness:false});
+  return {matched,witness:Object.freeze({versionId:candidateVersionId,activationDeploymentId,intentId:command.intentId,
+   context,wrapperSha256:command.wrapperSha256,queuedAt:queued,expiresAt:Math.min(timestamp(receipt.reader.expiresAt),timestamp(receipt.publisher.expiresAt))})};
  }catch{fail();}
 }
+
+export function verifyFinitePreEntryEvidence(input){return compareFinitePreEntryEvidence(input).matched;}
+
+/** Selects metadata for fixed provider readback. This does not grant inheritance. */
+export function verifyFinitePreEntryCustodyWitness(input){return compareFinitePreEntryEvidence(input).witness;}
 
 /** Bind the reviewed archive bytes to the independent closed QA records.
  * This result is pre-entry evidence only. Live containment and publication
