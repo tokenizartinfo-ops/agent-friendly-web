@@ -65,11 +65,11 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
   }}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  const event=structuredClone(base.w.event);event.comment.body='/afw-qa-candidate-publish v1 '+staging.sourceRevision+' '+evidence.draft.releaseLayout.archiveSha256+' '+evidence.draftRun.id+' '+evidence.custodyRun.id;await writeFile(base.eventPath,JSON.stringify(event));base.w.map.set('/issues/comments/'+event.comment.id,event.comment);base.w.run.path='.github/workflows/afw-qa-first-candidate-publisher.yml';
- const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0};let message=null;
+ const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0,incidents:[]};let message=null;
  const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});
  globalThis.fetch=async(url,init)=>{
   const u=new URL(url),p=u.pathname;
-  if(u.origin==='https://www.cloudflarestatus.com')return new Response('{"incidents":[]}',{headers:{'content-type':'application/json'}});
+  if(u.origin==='https://www.cloudflarestatus.com')return Response.json({incidents:state.incidents});
   if(u.origin==='https://api.github.com'){
    assert.equal(init.headers.Authorization,'Bearer SYN-github-token');
    if(p.endsWith('/git/refs')&&init.method==='POST')return f.fetch(url,init);
