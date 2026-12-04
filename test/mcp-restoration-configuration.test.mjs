@@ -22,6 +22,21 @@ import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {qaClosedConfigurationHash} from '../lib/mcp-restoration-configuration.mjs';
 import {RELEASE_TARGET} from '../lib/mcp-release-operator-policy.mjs';
 
+test('QA restore version qualification validates historical migration metadata outside the configuration digest',()=>{
+ const bytes=Buffer.from('export default {};'),versionId=QA_CLOUD_CLOSED_PINS.qaClosed.id;
+ const versionModule={name:'index.mjs',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+ const metadata={id:versionId,main_module:versionModule.name,urls:[],compatibility_date:'2026-09-07',compatibility_flags:['nodejs_compat'],
+  modules:[{name:versionModule.name,content_type:'application/javascript+module',content_base64:bytes.toString('base64')}],
+  bindings:[{name:'AFW_INDEPENDENT_CLOSURE',type:'durable_object_namespace',class_name:'IndependentClosure',namespace_id:'a'.repeat(32)}]};
+ const pin={versionId,module:versionModule,configurationHash:qaClosedConfigurationHash(metadata)};
+ const qualify=value=>qualifyFiniteWorkerVersion({metadata:value,pin,role:'qa',closed:true});
+ const tagged={...metadata,migration_tag:'afw-private-preregistry-v1'};
+ assert.deepEqual(qualify(tagged),qualify(metadata));
+ assert.throws(()=>qualify({...tagged,migrations:{new_tag:'afw-private-preregistry-v2'}}));
+ assert.throws(()=>qualify({...tagged,migration_tag:'afw-private-preregistry-v2'}));
+ assert.throws(()=>qualify({...tagged,id:'11111111-1111-4111-8111-111111111111'}));
+});
+
 for(const role of ['canary','operator'])test('the archived '+role+' uses the same configuration commitment as the closed QA archive',()=>{
  const isCanary=role==='canary',bytes=Buffer.from('export default {};');
  const versionModule={name:'index.mjs',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};

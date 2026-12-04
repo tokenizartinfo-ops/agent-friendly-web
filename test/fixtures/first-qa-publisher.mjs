@@ -33,6 +33,7 @@ export async function firstQaPublisherStaticExpectations(pins,bindings){
 }
 export async function firstQaPublisherFixture(staging,archive,evidence){
  const resources=qaPublisherResourceWorld(),f=firstQaPublisherBaselines({external:true}),q=f.pins.qaClosed,baseline=f.versions[q.id];
+ baseline.migration_tag='afw-private-preregistry-v1';
  for(const [role,pin]of Object.entries({qa:f.pins.qaClosed,canary:f.pins.canary,operator:f.pins.operator}))Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
  for(const role of ['canary','operator'])evidence.custody.finalReadback.deployments[role].deploymentId=f.pins[role].deploymentId;
  evidence.draft.rollbackProfiles.qaClosed.configurationHash=q.configurationHash;
@@ -113,6 +114,18 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    const previous=pointer();
    const nextMessage=body.annotations['workers/message'];
    if(body.versions[0].version_id===candidate){posts.activate++;message=nextMessage;f.version=candidate;f.deployment=activation;
+    if(state.mode.startsWith('post-migration-')||state.mode==='credential-rollback'){
+     const v=f.versions[candidate];
+     v.env=Object.fromEntries(v.bindings.map(({name,...binding})=>[name,structuredClone(binding)]));
+     v.migration_tag='afw-private-preregistry-v1';
+     if(state.mode==='post-migration-tag-drift')v.migration_tag='afw-private-preregistry-v2';
+     if(state.mode==='post-migration-new')v.migrations={new_tag:'afw-private-preregistry-v2'};
+     if(state.mode==='post-migration-binding-drift'){
+      const binding=v.bindings.find(b=>b.name==='AFW_QA_DB');
+      binding.id=v.env.AFW_QA_DB.id='99999999-9999-4999-8999-999999999999';
+     }
+     if(state.mode==='post-migration-foreign-version')v.id=q.id;
+    }
     if(state.mode==='activation-stale')activationPrior=previous;
     if(state.mode==='activation-unknown')throw Error('SYN ACK uncertain');
     if(state.mode==='foreign'){f.version='dddddddd-dddd-4ddd-8ddd-dddddddddddd';message='foreign';}

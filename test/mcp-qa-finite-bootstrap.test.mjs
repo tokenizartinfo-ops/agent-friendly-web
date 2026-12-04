@@ -84,6 +84,7 @@ test('QA bootstrap compares both deployed native classes and staged module expor
   modules:{qaLive:{module:qaLive.module,publicStatic:qaLive.publicStatic,provenance:{kind:'compiled-source.v1',sourceRevision,sourceTree}}},
   files:{'qaLive/index.mjs':Buffer.from('export default{};')}};
  const requests=[];
+ w.version.migration_tag='afw-private-preregistry-v1';
  const request=async path=>{
   requests.push(path);
   const result=path.endsWith('?include=modules')?w.version:w.pointer;
@@ -92,6 +93,9 @@ test('QA bootstrap compares both deployed native classes and staged module expor
  assert.deepEqual(await readFiniteQaBootstrapPublication({staging,request,check(){}}),{qaLive,observedAt});
  assert.equal(requests.length,3);
  assert.equal(requests[0],requests[2]);
+ w.version.migration_tag='afw-private-preregistry-v2';
+ await assert.rejects(readFiniteQaBootstrapPublication({staging,request,check(){}}));
+ w.version.migration_tag='afw-private-preregistry-v1';
  w.version.exports.IndependentClosure.storage='kv';
  await assert.rejects(readFiniteQaBootstrapPublication({staging,request,check(){}}));
  w.version.exports=qaLive.module.exports;
