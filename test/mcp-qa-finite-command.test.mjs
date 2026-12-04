@@ -28,9 +28,11 @@ test('unavailable primary seed blocks before private credentials or provider eff
  }});
  assert.equal(r.status,'admin_pending');assert.equal(secret,0);assert.equal(network,1);
 });
-test('finalizer workflow independent of nominal and lock only in restore after admit completes',async()=>{
+test('finalizer uses one nominal job per original comment and locks restoration after admit',async()=>{
  const yaml=await readFile('.github/workflows/afw-finite-finalizer.yml','utf8'),admit=yaml.split('  admit:')[1].split('  restore:')[0],restore=yaml.split('  restore:')[1];
- assert.match(yaml,/group: afw-finite-finalizer-\$\{\{ needs.admission.outputs.intent_id \}\}/);assert.doesNotMatch(admit,/group: afw-qa-cloud-closed-rollback/);
+ assert.match(admit,/group: afw-finite-finalizer-\$\{\{ github\.event\.comment\.id \}\}/);
+ assert.doesNotMatch(admit,/needs:|group: afw-qa-cloud-closed-rollback/);
+ assert.doesNotMatch(yaml,/^  admission:/m);
  assert.match(restore,/needs: admit/);assert.match(restore,/group: afw-qa-cloud-closed-rollback/);assert.equal((yaml.match(/cancel-in-progress: false/g)??[]).length,2);
  assert.doesNotMatch(yaml,/needs: nominal|schedule:|workflow_dispatch:|canary.*TOKEN/);assert.match(yaml,/name: admit-and-ready/);
 });
