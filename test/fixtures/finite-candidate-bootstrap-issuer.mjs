@@ -5,6 +5,8 @@ import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
+import {AFW_FIXED_WORKFLOWS} from '../../lib/mcp-fixed-terminal-workflows.mjs';
+import {buildFinitePolicyOrigin} from '../../lib/mcp-qa-finite-policy-origin.mjs';
 import {seedFile} from './finite-seed-primary.mjs';
 import {bootstrapWorld,GH,CF} from './finite-bootstrap-world.mjs';
 import {finiteR2TestUrl} from './finite-package-resolver.mjs';
@@ -17,6 +19,32 @@ export function candidateSeedFixtureBindings(version){
   name:b.name,type:b.type,
  })).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
  return {...HISTORICAL_CLOSED_BINDINGS,qaClosed:hash('afw.finite-public-bindings.v1\n'+JSON.stringify(rows))};
+}
+const setupWorkflow=AFW_FIXED_WORKFLOWS.find(x=>x.className==='PrivateQaBootstrap');
+const setupPath='/workflows/'+setupWorkflow.name;
+const stamp=n=>new Date(n).toISOString();
+const setupVersion='00000000-0000-4000-8000-000000000007';
+const missing={success:false,messages:[],errors:[{code:10400,message:'workflows.api.error.instance.not_found'}],result:null};
+function completedSetup({instanceId,params,material,at}){
+ const {intentId,sourceRevision}=params,{seed,primaryEvidence,seedHash}=material;
+ const {versionId:qaVersionId}=seed.qaPublication.qaLive,{T0}=primaryEvidence;
+ const canary=seed.manifest.modules.canaryLive;
+ const queuedAt=at-300,startedAt=at-250;
+ const origin=buildFinitePolicyOrigin({setupInstanceId:instanceId,sourceRevision,qaVersionId,eventTimestamp:queuedAt,queuedAt,startedAt,T0},params,startedAt+5);
+ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const receipt={purpose:'afw.finite-policy-installed.v1',intentId,sourceRevision,setupInstanceId:instanceId,qaVersionId,
+  seedHash,contextHash:'f'.repeat(64),baselineVersionId:uuid(3),baselineDeploymentId:uuid(4),versionId:uuid(5),deploymentId:uuid(6),
+  moduleHash:canary.module.sha256,publicStaticHash:canary.publicStatic.configurationHash,activationHash:'1'.repeat(64),
+  restorationHash:'2'.repeat(64),bindingsHash:'3'.repeat(64),installedAt:at-100};
+ const canonical=value=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)
+  ?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:a>b?1:0)):item);
+ receipt.receiptHash=hash(receipt.purpose+'\n'+canonical(receipt));
+ const output=JSON.stringify({status:'installed',receipt});
+ const step=(name,start,end,stepOutput)=>({name,type:'step',start:stamp(start),end:stamp(end),output:stepOutput,attempts:[{success:true}],success:true});
+ const instance={status:'complete',success:true,versionId:setupVersion,queued:stamp(queuedAt),start:stamp(startedAt),end:stamp(at-50),
+  params,output,step_count:2,steps:[step('finite-private-policy-origin-1',startedAt,startedAt+10,JSON.stringify(origin)),
+   step('finite-private-policy-setup',startedAt+20,at-70,output)]};
+ return {instance,canary:{deployments:[{id:receipt.deploymentId,strategy:'percentage',versions:[{version_id:receipt.versionId,percentage:100}]}]}};
 }
 function zip(name,value){
  const p=spawnSync('python3',['-I','-B','-c','import sys,zipfile,io; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr(sys.argv[1],sys.stdin.buffer.read()); z.close(); sys.stdout.buffer.write(b.getvalue())',name],
@@ -59,7 +87,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
     b.onLoad({filter:new RegExp(file.replaceAll('.','\\.')+'$')},async a=>({contents:(await readFile(a.path,'utf8')).replace(needle,replacement),loader:'js'}));
   }}]});
  const originalFetch=globalThis.fetch,saved={...process.env},calls=[],claims=new Set(),state={claimPosts:0,tagPosts:0,refPosts:0,r2Reads:0,mode:'normal'};
- const response=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json',date:new Date().toUTCString()}});
+ const response=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json',date:new Date(state.now?.()??Date.now()).toUTCString()}});
  globalThis.fetch=async(url,init)=>{
   calls.push({url,method:init.method});
   if(url===r2.href){state.r2Reads++;return new Response(archive,{headers:{'content-type':'application/zip','content-length':String(archive.length)}});}
@@ -69,6 +97,14 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    if(init.method==='POST'){
     const b=JSON.parse(init.body);
     if(state.seed){
+     if(p==='/git/refs'&&b.ref.startsWith('refs/tags/afw-finite-qa-preparation-dispatch/')){
+      state.dispatches.push('reserve');
+      const value={ref:b.ref,object:{type:'commit',sha:b.sha}};
+      w.map.set('/git/ref/'+b.ref.slice(5),value);
+      if(state.mode==='late-claim')state.advance(50000);
+      if(state.mode==='dispatch-claim-lost')throw Error('SYN dispatch claim ACK lost');
+      return response(value,201);
+     }
      if(p==='/git/tags'){state.seedTags++;const value={...b,sha:'e'.repeat(40),object:{sha:b.object,type:b.type}};w.map.set('/git/tags/'+value.sha,value);return response(value,201);}
      if(p==='/git/refs'&&b.ref.startsWith('refs/tags/afw-finite-qa-candidate-seed-claim/')){
       state.seedClaims++;if(claims.has(b.ref))return response({},422);
@@ -106,9 +142,36 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    return response(await w.get(p));
   }
   if(url.startsWith(CF)){
-   if(init.method!=='GET')throw Error('SYN unexpected Cloudflare effect');let result;
    const p=url.slice(CF.length);
+   if(state.dispatches){
+    if(p===setupPath+'/instances'&&init.method==='POST'){
+     const {instance_id:instanceId,params:raw}=JSON.parse(init.body),params=JSON.parse(raw);
+     state.dispatches.push(params.operation);
+     if(params.operation==='finite_private_policy_setup'){
+      const setup=completedSetup({instanceId,params,material:state.material,at:state.now()});
+      state.setup=setup;
+      state.instances.set(instanceId,{...setup.instance,params:raw});
+      if(state.mode==='setup-ack-lost')throw Error('SYN setup ACK lost');
+      if(state.mode==='setup-invalid')setup.instance.steps[1].success=false;
+     }else if(params.operation==='finite_cleanup_observer'){
+      state.instances.set(instanceId,{status:'running',versionId:setupVersion,params:raw,queued:stamp(state.now()),steps:[],step_count:0});
+     }else throw Error('SYN unexpected workflow');
+     return response({success:true,errors:[],messages:[],result:{id:instanceId}},201);
+    }
+    if(p.startsWith(setupPath+'/instances/')&&init.method==='GET'){
+     const instance=state.instances.get(p.split('/').at(-1));
+     if(!instance)return response(missing,404);
+     state.dispatches.push('read:'+JSON.parse(instance.params).operation);
+     return response({success:true,errors:[],messages:[],result:instance});
+    }
+   }
+   if(init.method!=='GET')throw Error('SYN unexpected Cloudflare effect');
+   let result;
    if(p==='/tokens/verify')result={id:credentialReceipt.tokenId,status:'active',expires_on:credentialReceipt.expiresAt,not_before:null};
+   else if(state.dispatches&&p===setupPath)result={id:setupWorkflow.id,name:setupWorkflow.name,class_name:setupWorkflow.className,script_name:setupWorkflow.script};
+   else if(state.dispatches&&p===setupPath+'/versions/'+setupVersion)result={id:setupVersion,workflow_id:setupWorkflow.id,class_name:setupWorkflow.className,language:'javascript'};
+   else if(state.dispatches&&p.endsWith('delegated-canary/deployments'))result=state.setup.canary;
+   else if(state.dispatches&&p.endsWith('independent-closure-qa/deployments'))result=w.pointer;
    else if(p.includes('/workflows/'))result={...evidence.primary,output:state.mode==='receipt-drift'?{...evidence.primary.output,guardVerified:false}:evidence.primary.output};
    else if(p.endsWith('/deployments/'+evidence.restoration.id))result=evidence.restoration;
    else if(p.endsWith('/deployments?per_page=1'))result=w.pointer;
@@ -124,12 +187,12 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
  const api=()=>import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  async function startSeed(){
   Object.assign(state,{seed:true,seedClaims:0,seedTags:0,seedRefs:0});
-  const stamp=n=>new Date(n).toISOString(),T0=Math.floor(Date.now()/1000)*1000;
+  const T0=Math.floor(Date.now()/1000)*1000;
   Object.assign(w.run,{status:'completed',conclusion:'success'});
   Object.assign(w.job,{status:'completed',conclusion:'success',completed_at:stamp(T0)});
   Object.assign(w.step,{status:'completed',conclusion:'success',completed_at:stamp(T0)});
   const comment={...w.comment,id:124,created_at:stamp(T0),updated_at:stamp(T0),
-   body:'/afw-qa-finite-confirmation v1 '+staging.sourceRevision};
+   body:'/afw-qa-finite-confirmation v1 '+staging.sourceRevision+' qa-candidate'};
   const path='.github/workflows/afw-finite-finalizer.yml',runId=457;
   const run={...w.run,id:runId,path,display_title:'AFW finite finalizer comment-124 source-'+staging.sourceRevision,
    status:'in_progress',conclusion:null};
@@ -145,15 +208,29 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    GITHUB_RUN_ID:String(runId),GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_TOKEN:'SYN-github-token',
    AFW_QA_CLOSED_TOKEN:'SYN-gha-token',AFW_R2_CANDIDATE_READ_URL:r2.href};
   return {
-   async run(){
+   async run({body=comment.body,updatedAt=comment.updated_at,environment={}}={}){
     Object.assign(process.env,{GITHUB_JOB:'admit',GITHUB_ACTION:'finite_seed_once',GITHUB_RUN_ID:String(runId),
      GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,AFW_FINITE_SEED_ORIGINAL_PID:String(process.pid)});
-    return (await api()).runFiniteFinalizerCli({phase:'seed-material',env:seedEnv,read:async()=>JSON.stringify(payload),write:async()=>{}});
+    return (await api()).runFiniteFinalizerCli({phase:'seed-material',env:{...seedEnv,...environment},read:async()=>JSON.stringify({...payload,comment:{...comment,body,updated_at:updatedAt}}),write:async()=>{}});
    },
    complete(){
     Object.assign(seedStep,{status:'completed',conclusion:'success',completed_at:stamp(Date.now()-4)});
     job.steps.push({name:'admit-and-ready',number:4,status:'completed',conclusion:'success',
      started_at:stamp(Date.now()-3),completed_at:stamp(Date.now()-2)});
+   },
+   async admit(material,mode='normal'){
+    const {runId:id}=material.primaryEvidence;
+    if(id!==runId)throw Error('SYN wrong finalizer');
+    const ready=job.steps.find(step=>step.name==='admit-and-ready');
+    Object.assign(ready,{status:'in_progress',conclusion:null,completed_at:null});
+    let now=T0+4000;
+    Object.assign(state,{mode,material,now:()=>now,advance:n=>{now+=n;},dispatches:[],instances:new Map()});
+    const writes=[],began=calls.length;
+    const result=await (await api()).runFiniteFinalizerCli({phase:'admit',
+     env:{...seedEnv,GITHUB_JOB:'admit',GITHUB_ACTION:'finite_admit_once',AFW_FINITE_ADMIT_ORIGINAL_PID:String(process.pid)},
+     read:async()=>JSON.stringify(payload),write:async path=>writes.push(path),now:state.now,
+     sleep:async ms=>{now+=ms;if(now>T0+6000)now=T0+70000;}});
+    return {result,writes,dispatches:state.dispatches,paths:calls.slice(began).map(x=>new URL(x.url).pathname)};
    },
    async read(intentId,late=false){
     const reader=await api();

@@ -648,6 +648,52 @@ test('normal finalizer candidate seed is reserved once and read back through set
   assert.equal(f.state.seedClaims,1);
  }finally{await f.close();}
 });
+test('the normal finalizer selects candidate material only for the original explicit command',async()=>{
+ const f=await admittedCandidateFixture(false,true);
+ try{
+  await f.run();
+  const seed=await f.startSeed(),reads=f.state.r2Reads;
+  assert.equal((await seed.run({body:'/afw-qa-finite-confirmation v1 '+f.staging.sourceRevision})).status,'admin_pending');
+  assert.equal((await seed.run({updatedAt:new Date(0).toISOString()})).status,'admin_pending');
+  assert.equal((await seed.run({environment:{AFW_R2_CANDIDATE_READ_URL:undefined}})).status,'admin_pending');
+  assert.equal(f.state.r2Reads,reads);
+  assert.equal(f.state.seedClaims,0);
+  assert.equal((await seed.run()).status,'seed_material_created');
+  assert.equal(f.state.seedClaims,1);
+ }finally{await f.close();}
+});
+
+for(const [mode,expected] of [
+ ['normal',['reserve','finite_private_policy_setup','finite_cleanup_observer']],
+ ['setup-invalid',['reserve','finite_private_policy_setup']],
+ ['setup-ack-lost',['reserve','finite_private_policy_setup']],
+ ['dispatch-claim-lost',['reserve']],
+ ['late-claim',['reserve']],
+]){
+ test('normal candidate admission qualifies the original setup before observer dispatch ('+mode+')',async()=>{
+  const f=await admittedCandidateFixture(false,true);
+  try{
+   await f.run();
+   const seed=await f.startSeed();
+   assert.equal((await seed.run()).status,'seed_material_created');
+   seed.complete();
+   const ref=[...f.w.map.keys()].find(p=>p.startsWith('/git/ref/tags/afw-finite-observer-create/'));
+   const material=await seed.read(ref.split('/').at(-1));
+   const {dispatches,result,writes,paths}=await seed.admit(material,mode);
+   assert.deepEqual(dispatches.filter(x=>!x.startsWith('read:')),expected,paths.map(p=>p.replace(/^.*\/(repos|accounts)\/[^/]+(?:\/agent-friendly-web)?/,'')).slice(-16).join(' '));
+   assert.equal(result.status,'admin_pending');
+   assert.deepEqual(writes,['afw-finite-result.json']);
+   if(mode==='normal'){
+    assert.ok(dispatches.indexOf('finite_cleanup_observer')>dispatches.indexOf('read:finite_private_policy_setup'));
+    assert.ok(dispatches.includes('read:finite_cleanup_observer'));
+   }
+   const replay=await seed.admit(material);
+   assert.deepEqual(replay.dispatches,[]);
+   assert.deepEqual(replay.writes,['afw-finite-result.json']);
+  }finally{await f.close();}
+ });
+}
+
 test('normal finalizer never resends an uncertain candidate seed reservation',async()=>{
  const f=await admittedCandidateFixture(false,true);
  try{

@@ -3,7 +3,7 @@ import {issueFiniteMaterialSeed} from '../lib/mcp-qa-finite-seed-issuer.mjs';
 import {readFile,writeFile,appendFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {validateQaFiniteConfirmationCommand,assertQaFiniteConfirmationAdmission} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
-import {issuePrivateQaFiniteLauncher,createPrivateQaFiniteObserverHttp,createPrivateQaFiniteRestoreHttp,createPrivateQaFiniteGithub,readFiniteFinalizerGithubContext,createPrivateQaFiniteCoupledGitHub,createPrivateQaFiniteCoupledRestoreHttp} from '../lib/mcp-qa-finite-http.mjs';
+import {dispatchFiniteCandidatePreparation,issuePrivateQaFiniteLauncher,createPrivateQaFiniteObserverHttp,createPrivateQaFiniteRestoreHttp,createPrivateQaFiniteGithub,readFiniteFinalizerGithubContext,createPrivateQaFiniteCoupledGitHub,createPrivateQaFiniteCoupledRestoreHttp} from '../lib/mcp-qa-finite-http.mjs';
 import {validateFiniteExternalPlan,validateFiniteObserverOutput} from '../lib/mcp-qa-finite-external-contract.mjs';
 import {createPrivateQaFiniteTrialFinalizer} from '../lib/mcp-qa-finite-trial-finalizer.mjs';
 import {resolvePrivateQaFiniteExternalSource} from '../lib/mcp-qa-finite-source.mjs';
@@ -30,7 +30,7 @@ export async function runFiniteFinalizerCli({phase,env=process.env,read=readFile
   if(phase==='admission'){await append(env.GITHUB_OUTPUT,'intent_id='+admission.intentId+'\n');return {status:'admitted',operationalReadiness:false};}
   if(phase==='seed-material'){
    const candidateR2Credential=env.AFW_R2_CANDIDATE_READ_URL;
-   const archive=candidateR2Credential?{candidateR2Credential}:
+   const archive=admission.lane==='qa-candidate'?{candidateR2Credential}:
     {r2Credential:finiteR2PackageReadCredential(env,{sourceRevision:admission.sourceRevision,now})};
    return await issueFiniteMaterialSeed({admission,githubToken:env.GITHUB_TOKEN,credential:env.AFW_QA_CLOSED_TOKEN,
     ...archive,fetchImpl,now,signal});
@@ -52,6 +52,8 @@ export async function runFiniteFinalizerCli({phase,env=process.env,read=readFile
   const observer=createPrivateQaFiniteObserverHttp({admission:{intentId:admission.intentId,sourceRevision:admission.sourceRevision,T0:admission.createdAt,R1:admission.cleanupExpiresAt},source,credential,githubToken,fetchImpl,now,signal});
   if(phase==='admit'){
    const check=()=>{adoption.parent.check();assertQaFiniteConfirmationAdmission(admission);};
+   check();
+   if(admission.lane==='qa-candidate')await dispatchFiniteCandidatePreparation({admission,credential,githubToken,fetchImpl,now,parent:adoption.parent,sleep,runtime:env});
    check();
    const adopted=await waitForFiniteObserverAdoption({parent:adoption.parent,T0:admission.createdAt,observer,sleep,now});check();
    const plan=validateFiniteExternalPlan(adopted.plan);

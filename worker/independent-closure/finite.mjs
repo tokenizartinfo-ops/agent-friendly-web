@@ -8,6 +8,7 @@ import {readPrivateQaFiniteCoupledFinalization,readPrivateQaFiniteIndependentRes
 import {FINITE_COUPLED_QA_OPERATION,observePrivateQaCoupledRestorePreparation,publishPrivateQaCoupledRestorePreparation} from '../../lib/mcp-qa-finite-coupled-restore-observer.mjs';
 import {installPrivateQaFiniteLaunchSource} from '../../lib/mcp-qa-finite-launch-source.mjs';
 import {privateQaFiniteLaunchSource,schedulePrivateQaFiniteNominalLauncher} from '../../lib/mcp-qa-finite-launch-origin.mjs';
+import {readFiniteWorkflowPayload} from '../../lib/mcp-finite-evidence.mjs';
 import {FINITE_OBSERVER_INSTALLATION_URL,FINITE_OBSERVER_OPERATION,installPrivateQaFiniteObserverSource,runPrivateQaFiniteObserver} from '../../lib/mcp-qa-finite-observer.mjs';
 import {readPrivateQaFiniteObserverInstallation} from '../../lib/mcp-qa-finite-observer-installation.mjs';
 import {readPrivateQaFiniteSetupOwnerSource} from '../../lib/mcp-qa-finite-policy-prearm-source.mjs';
@@ -36,10 +37,22 @@ installPrivateQaFiniteRecoveryFactory(input=>createPrivateQaFiniteRecoveryExecut
 }));
 export {PrivateQaCatalog,PrivateQaPreregistration,observePrivateQa,default} from './index.mjs';
 export class PrivateQaBootstrap extends ClosedBootstrap{
- run(event,step){if(event?.payload?.operation===FINITE_COUPLED_QA_OPERATION)return observePrivateQaCoupledRestorePreparation({env:this.env,event,step,sourceRevision:globalThis.__AFW_QA_SOURCE_REVISION__});if(event?.payload?.operation===FINITE_OBSERVER_OPERATION)return runPrivateQaFiniteObserver({env:this.env,event,step,requireSetupReceipt:true,useNativeLauncher:true});if(event?.payload?.operation===FINITE_INITIAL_PREPARATION_OPERATION)return runPrivateQaFiniteInitialPreparation({env:this.env,event,step});if(event?.payload?.operation===FINITE_POLICY_SETUP_OPERATION)return runFinitePrivatePolicySetup({env:this.env,event,step});if(isPrivateQaFiniteLauncherPayload(event?.payload))return runPrivateQaFiniteLauncher({env:this.env,event,step});return super.run(event,step);}
+ run(event,step){
+  const payload=event?.payload;
+  let operation=payload?.operation;
+  if(typeof payload==='string')try{operation=readFiniteWorkflowPayload(payload).operation;}catch{}
+  if(payload?.operation===FINITE_COUPLED_QA_OPERATION)return observePrivateQaCoupledRestorePreparation({env:this.env,event,step,sourceRevision:globalThis.__AFW_QA_SOURCE_REVISION__});
+  if(operation===FINITE_OBSERVER_OPERATION)return runPrivateQaFiniteObserver({env:this.env,event,step,requireSetupReceipt:true,useNativeLauncher:true});
+  if(payload?.operation===FINITE_INITIAL_PREPARATION_OPERATION)return runPrivateQaFiniteInitialPreparation({env:this.env,event,step});
+  if(operation===FINITE_POLICY_SETUP_OPERATION)return runFinitePrivatePolicySetup({env:this.env,event,step});
+  if(isPrivateQaFiniteLauncherPayload(payload))return runPrivateQaFiniteLauncher({env:this.env,event,step});
+  return super.run(event,step);
+ }
 }
 export class PrivateQaNamedConfirmation extends ClosedConfirmation{
- run(event,step){if(event?.payload&&Object.hasOwn(event.payload,'planHash'))return runPrivateQaFiniteConfirmation({env:this.env,event,step});return super.run(event,step);}
+ run(event,step){if(event?.payload&&Object.hasOwn(event.payload,'planHash'))return runPrivateQaFiniteConfirmation({env:this.env,event,step});
+  return super.run(event,step);
+ }
 }
 export class IndependentClosure extends ClosedIndependentClosure{
  async fetch(request){
