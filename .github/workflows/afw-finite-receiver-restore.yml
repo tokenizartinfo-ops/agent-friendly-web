@@ -45,7 +45,13 @@ jobs:
         with:
           node-version: '22.23.4'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Verify and restore only the finite receiver and its temporary Access policy
+      - name: Verify finite receiver restoration readiness
+        id: receiver_restore_preflight
+        env:
+          AFW_FINITE_RECEIVER_RESTORE_TOKEN: ${{ secrets.AFW_FINITE_RECEIVER_RESTORE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/run-qa-finite-receiver-restore.mjs
+      - name: Wait and restore the finite receiver and its temporary Access policy
         id: receiver_restore_once
         env:
           AFW_FINITE_RECEIVER_RESTORE_TOKEN: ${{ secrets.AFW_FINITE_RECEIVER_RESTORE_TOKEN }}

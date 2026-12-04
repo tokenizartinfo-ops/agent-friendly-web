@@ -142,8 +142,34 @@ test('restores only the pinned receiver and exact Access rule after expiry and e
  assert(f.requests.slice(deletion+1).some(request=>request.method==='GET'&&request.url===policies));
 });
 
+test('the authenticated preflight step completes at READY with reads only and without waiting',async()=>{
+ const f=fixture();
+ f.runtime.GITHUB_ACTION='receiver_restore_preflight';
+ const result=await f.run();
+ assert.deepEqual(f.ready,[result]);
+ assert.equal(result.status,'READY');
+ assert.equal(f.state.now,start);
+ assert.equal(f.state.phase,'preflight');
+ assert(f.requests.some(request=>request.url===policies));
+ assert.deepEqual(f.effects(),[]);
+});
+
+test('the restore step runs its own preflight and stops if the deployment changed after READY',async()=>{
+ const f=fixture();
+ f.runtime.GITHUB_ACTION='receiver_restore_preflight';
+ assert.equal((await f.run()).status,'READY');
+ const firstStepRequests=f.requests.length;
+ f.state.deployment=restoredDeployment;
+ f.runtime.GITHUB_ACTION='receiver_restore_once';
+ assert.equal((await f.run()).status,'admin_pending');
+ assert.equal(f.ready.length,1);
+ assert(f.requests.slice(firstStepRequests).some(request=>request.url===deploymentPath+'?per_page=1'));
+ assert.deepEqual(f.effects(),[]);
+});
+
 for(const [name,alter] of Object.entries({
  'a second dispatch attempt':f=>{f.runtime.GITHUB_RUN_ATTEMPT='2';},
+ 'an unrecognized step':f=>{f.runtime.GITHUB_ACTION='__run';},
  'a foreign actor':f=>{f.runtime.GITHUB_TRIGGERING_ACTOR='other';},
  'a policy path injection':f=>{f.event.inputs.policy_id='../policies';},
  'an existing foreign deployment':f=>{f.state.deployment=restoredDeployment;},

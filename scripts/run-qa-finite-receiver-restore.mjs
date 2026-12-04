@@ -14,6 +14,7 @@ import {readArchivedExports} from './read-finite-module-exports.mjs';
 const repo='tokenizartinfo-ops/agent-friendly-web';
 const owner='tokenizartinfo-ops',ownerId=290715446,repoId=1347578006;
 const workflow='.github/workflows/afw-finite-receiver-restore.yml';
+const preflightStep='receiver_restore_preflight',restoreStep='receiver_restore_once';
 const mainUrl='https://api.github.com/repos/'+repo+'/git/ref/heads/main';
 const api='https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec';
 const serviceTokenId='2dc3b22c-dca8-450c-b149-ff2fddd8d750';
@@ -32,11 +33,13 @@ const credential=value=>typeof value==='string'&&/^[\x21-\x7e]{1,8192}$/.test(va
 const reviewMs=240000,receiptMs=480000,maxWaitMs=900000,restoreMs=90000;
 
 function readDispatch(runtime,event){
+ const step=runtime.GITHUB_ACTION;
  const fixed={GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,GITHUB_REPOSITORY_ID:String(repoId),
   GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:repo+'/'+workflow+'@refs/heads/main',GITHUB_RUN_ATTEMPT:'1',
   GITHUB_ACTOR:owner,GITHUB_ACTOR_ID:String(ownerId),GITHUB_TRIGGERING_ACTOR:owner,
-  GITHUB_JOB:'restore',GITHUB_ACTION:'receiver_restore_once'};
+  GITHUB_JOB:'restore'};
  if(Object.entries(fixed).some(([key,value])=>runtime[key]!==value)||
+    ![preflightStep,restoreStep].includes(step)||
     !/^[1-9][0-9]{0,15}$/.test(runtime.GITHUB_RUN_ID??'')||
     event.repository?.id!==repoId||event.repository?.full_name!==repo||
     event.sender?.id!==ownerId||event.sender?.login!==owner||event.sender?.type!=='User'||
@@ -46,7 +49,7 @@ function readDispatch(runtime,event){
     ![input.live_version,input.live_deployment,input.policy_id].every(uuid)||
     input.live_version===receiver.versionId||input.live_deployment===receiver.deploymentId||
     !operationsWindowOpen({AFW_OPERATIONS_WINDOW_EXPIRES_AT:input.expires_at},0))deny();
- return input;
+ return {scope:input,preflightOnly:step===preflightStep};
 }
 
 function readVersion(value,id){
@@ -104,7 +107,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
  try{
   const raw=await read(runtime.GITHUB_EVENT_PATH);
   if(Buffer.byteLength(raw)>262144)deny();
-  const scope=readDispatch(runtime,JSON.parse(raw.toString()));
+  const {scope,preflightOnly}=readDispatch(runtime,JSON.parse(raw.toString()));
   const token=runtime.AFW_FINITE_RECEIVER_RESTORE_TOKEN,githubToken=runtime.GITHUB_TOKEN;
   if(!credential(token)||!credential(githubToken))deny();
   const startedAt=now(),startedMono=mono(),expiry=Date.parse(scope.expires_at);
@@ -127,6 +130,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   const ownedRestore='afw-finite-receiver-restore-'+runtime.GITHUB_RUN_ID+'-'+scope.source_revision;
   const versionUrl=id=>versions+id+'?include=modules';
   async function request(url,{method='GET',body,max=16384,missing=false}={}){
+   if(preflightOnly&&method!=='GET')deny();
    const remaining=end-current();
    const headers={Authorization:'Bearer '+(url===mainUrl?githubToken:token),Accept:'application/json','Cache-Control':'no-cache'};
    if(url===mainUrl)headers['X-GitHub-Api-Version']='2022-11-28';
@@ -187,7 +191,9 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   if(readyAt+reviewMs>=expiry)deny();
   const scopeHash=hash(JSON.stringify(scope));
   // The owner waits for READY before posting T0. This job never admits or starts the trial.
-  report({status:'READY',scopeHash,readyAt,restoreAt,restoreBefore:end,authorizesTrial:false});
+  const ready={status:'READY',scopeHash,readyAt,restoreAt,restoreBefore:end,authorizesTrial:false};
+  report(ready);
+  if(preflightOnly)return ready;
 
   stage='wait';
   // Also wait on the original elapsed clock, so a forward wall jump cannot
@@ -244,6 +250,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const report=value=>process.stdout.write(JSON.stringify(value)+'\n');
  const result=await runFiniteReceiverRestore({report});
- report(result);
- if(result.status!=='restored_observed')process.exitCode=1;
+ if(result.status!=='READY')report(result);
+ const expected=process.env.GITHUB_ACTION===preflightStep?'READY':'restored_observed';
+ if(result.status!==expected)process.exitCode=1;
 }
