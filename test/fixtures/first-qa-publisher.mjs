@@ -65,7 +65,8 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
   }}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  const event=structuredClone(base.w.event);event.comment.body='/afw-qa-candidate-publish v1 '+staging.sourceRevision+' '+evidence.draft.releaseLayout.archiveSha256+' '+evidence.draftRun.id+' '+evidence.custodyRun.id;await writeFile(base.eventPath,JSON.stringify(event));base.w.map.set('/issues/comments/'+event.comment.id,event.comment);base.w.run.path='.github/workflows/afw-qa-first-candidate-publisher.yml';
- const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0,incidents:[]};let message=null;
+ const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0,incidents:[]};let message=null,activationPrior=null,restorationPrior=null;
+ const pointer=()=>({id:f.deployment,strategy:'percentage',versions:[{version_id:f.version,percentage:100}],annotations:message?{'workers/message':message}:{}});
  const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});
  globalThis.fetch=async(url,init)=>{
   const u=new URL(url),p=u.pathname;
@@ -109,18 +110,26 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
     if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
    }
    assert.ok(p.endsWith('/workers/scripts/'+q.name+'/deployments'));
-   message=body.annotations['workers/message'];
-   if(body.versions[0].version_id===candidate){posts.activate++;f.version=candidate;f.deployment=activation;
+   const previous=pointer();
+   const nextMessage=body.annotations['workers/message'];
+   if(body.versions[0].version_id===candidate){posts.activate++;message=nextMessage;f.version=candidate;f.deployment=activation;
+    if(state.mode==='activation-stale')activationPrior=previous;
     if(state.mode==='activation-unknown')throw Error('SYN ACK uncertain');
     if(state.mode==='foreign'){f.version='dddddddd-dddd-4ddd-8ddd-dddddddddddd';message='foreign';}
     if(state.mode==='expired')f.wall=event.comment.created_at?Date.parse(event.comment.created_at)+300000:f.wall;
     return response({id:activation});
    }
-   assert.equal(body.versions[0].version_id,q.id);posts.restore++;f.version=q.id;f.deployment='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+   assert.equal(body.versions[0].version_id,q.id);posts.restore++;
+   if(state.mode==='credential-rollback'&&u.searchParams.get('force')!=='true')return response(null,400);
+   if(state.mode==='credential-rollback')restorationPrior=previous;
+   message=nextMessage;f.version=q.id;f.deployment='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
    if(state.mode==='restore-unknown')throw Error('SYN restoration ACK uncertain');return response({id:f.deployment});
   }
-  if(p.endsWith('/'+q.name+'/deployments'))return response({deployments:[{id:f.deployment,strategy:'percentage',versions:[{version_id:f.version,percentage:100}],annotations:message?{'workers/message':message}:{}}]});
-  if((state.mode==='readback'||state.mode==='restore-unknown')&&f.version===candidate&&p.endsWith('/tails'))return response([{id:'synthetic-nonempty'}]);
+  if(p.endsWith('/'+q.name+'/deployments')){
+   const previous=activationPrior??restorationPrior;activationPrior=null;restorationPrior=null;
+   return response({deployments:[previous??pointer()]});
+  }
+  if((['readback','restore-unknown','credential-rollback'].includes(state.mode))&&f.version===candidate&&p.endsWith('/tails'))return response([{id:'synthetic-nonempty'}]);
   return f.fetch(url,init);
  };
  const transport=globalThis.fetch,realNow=Date.now;
