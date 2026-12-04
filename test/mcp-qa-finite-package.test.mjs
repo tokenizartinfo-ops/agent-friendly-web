@@ -1,3 +1,4 @@
+import {pinnedEventSubscriptionsIncident} from './fixtures/pinned-event-subscriptions-incident.mjs';
 import {decodeFiniteQaCandidateSeedOrigin,encodeFiniteQaCandidateSeedOrigin} from '../lib/mcp-qa-finite-candidate-seed-origin.mjs';
 import {encodeFiniteQaBootstrap} from '../lib/mcp-qa-finite-bootstrap-record.mjs';
 import {readFileSync} from 'node:fs';
@@ -584,6 +585,37 @@ for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expi
 test('first QA publisher CLI leaves only independently verified own candidate published',async()=>{
  const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.equal(r.publicationReadback.resourceBacking.receiver.closed,true);assert.equal(r.publicationReadback.resourceBacking.namedConfirmation.empty,true);assert.ok(r.reads.nominal<=128);assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
 });
+test('first QA publisher CLI admits the pinned incident for the unused Event Subscriptions path',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.incidents=[
+   {id:'synthetic-r2',name:'Elevated R2 latency',status:'investigating',components:[{name:'R2'}]},
+   pinnedEventSubscriptionsIncident(),
+  ];
+  const r=await x.run();
+  assert.equal(r.status,'verified',JSON.stringify(r));
+  assert.equal(r.publicationVerified,true);
+  assert.equal(r.providerChecked,true);
+  assert.equal(r.otherIncidentCount,1);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+ }finally{await x.close();}
+});
+for(const kind of ['changed update','separate Workflows incident']){
+ test('first QA publisher CLI blocks '+kind+' before claim or writes',async()=>{
+  const x=await admittedCandidateFixture(true);
+  try{
+   const pinned=pinnedEventSubscriptionsIncident();
+   x.state.incidents=[pinned];
+   if(kind==='changed update')pinned.incident_updates[0].body='Worker deployments are affected.';
+   else x.state.incidents.push({id:'synthetic-workflows',name:'Workflows degraded',status:'investigating',components:[{name:'Workflows'}]});
+   const r=await x.run();
+   assert.equal(r.status,'blocked');
+   assert.equal(r.stage,'provider');
+   assert.equal(x.f.claims.size,0);
+   assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});
+  }finally{await x.close();}
+ });
+}
 for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
 });
