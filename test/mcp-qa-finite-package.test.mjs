@@ -626,6 +626,30 @@ test('first QA publisher CLI accepts the acknowledged deployment after one stale
   assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
  }finally{await x.close();}
 });
+test('first QA publisher CLI accepts historical migration metadata after the activation ACK',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.mode='post-migration-historical';
+  const r=await x.run();
+  assert.equal(r.status,'verified',JSON.stringify(r));
+  assert.equal(r.publicationReadback.status,'qa_candidate_published');
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+  const upload=JSON.parse(x.f.requests.find(({url,init})=>url.pathname.endsWith('/versions')&&init.method==='POST').init.body);
+  assert.equal(Object.hasOwn(upload,'migration_tag'),false);
+  assert.equal(Object.hasOwn(upload,'migrations'),false);
+ }finally{await x.close();}
+});
+for(const mode of ['tag-drift','new','binding-drift','foreign-version'])test('first QA publisher CLI rejects post-activation migration metadata with '+mode,async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.mode='post-migration-'+mode;
+  const r=await x.run();
+  assert.equal(r.stage,'candidate_observation',JSON.stringify(r));
+  assert.equal(r.publicationVerified,false);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+  assert.equal(r.mayRetry,false);
+ }finally{await x.close();}
+});
 test('first QA publisher CLI restores its owned credential-changing deployment after a stale read',async()=>{
  const x=await admittedCandidateFixture(true);
  try{

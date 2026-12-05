@@ -9,7 +9,7 @@ test('B1 actual finite actor durable entry composes A and returns only safe refe
  const before=await f.stub.snapshot();await f.stub.configure('normal');const r=await f.stub.invoke(f.refs);
  try{
  assert.equal(r.status,'material_recorded',JSON.stringify(r));
- assert.deepEqual(Object.keys(r).sort(),['status','entryHash','materialHash','sourceRevision','qaVersionId','authorizesEffects','completePackage','operationalReadiness'].sort());
+ assert.deepEqual(Object.keys(r).sort(),['status','entryHash','materialHash','sourceRevision','qaVersionId','qaActorId','canaryActorId','projectRef','originalAlarmAt','authorizesEffects','completePackage','operationalReadiness'].sort());
  assert.equal(r.authorizesEffects,false);assert.equal(r.completePackage,false);assert.equal(r.operationalReadiness,false);
  const rows=await f.stub.snapshot(),entry=JSON.parse(rows.find(([k])=>k===KEY)[1]);
  assert.equal(entry.entryHash,r.entryHash);assert.equal(entry.createdAt,f.refs.createdAt);
@@ -28,8 +28,26 @@ test('B1 concurrent actual SQLite contenders admit one A',()=>using('normal',asy
  assert.equal((await f.stub.snapshot()).filter(([k])=>k===KEY).length,1);
 }));
 test('B1 actual Workflow class calls fixed actor with safe result',()=>using('normal',async f=>{
- await f.stub.configure('normal');const r=await f.workflow(f.refs);
- assert.equal(r.result.status,'material_recorded',JSON.stringify(r));
+ await f.stub.configure('no-canary-get');
+ const forged={qaActorId:'f'.repeat(64),canaryActorId:'e'.repeat(64),projectRef:'d'.repeat(64),originalAlarmAt:Date.now()+999999};
+ for(const [key,value]of Object.entries(forged)){
+  const result=await f.stub.invoke({...f.refs,[key]:value});
+  try{pending(result);}finally{result[Symbol.dispose]?.();}
+ }
+ pending((await f.workflow({...f.refs,payloadExtras:forged})).result);
+ assert.equal((await f.stub.snapshot()).some(([key])=>key===KEY),false);
+ const r=await f.workflow(f.refs),receipt=r.result;
+ assert.equal(receipt.status,'material_recorded',JSON.stringify(r));
+ const {AFW_INDEPENDENT_CLOSURE,AFW_RELEASE_EVENTS_NODE}=await f.mf.getBindings();
+ assert.equal(receipt.qaActorId,AFW_INDEPENDENT_CLOSURE.idFromName('afw-own-successor-closure-v1').toString());
+ assert.equal(receipt.canaryActorId,AFW_RELEASE_EVENTS_NODE.idFromName('afw-own-event-first-successor-v1').toString());
+ assert.notEqual(receipt.canaryActorId,f.x.original.containerId);
+ const rows=new Map(await f.stub.snapshot());
+ const material=JSON.parse(rows.get('afw.finite-initial-preparation.v1:material:'+receipt.materialHash));
+ const capsule=JSON.parse(rows.get('afw.finite-initial-preparation.v1:capsule'));
+ assert.equal(receipt.projectRef,material.originalContext.scope.projectRef);
+ assert.equal(receipt.originalAlarmAt,capsule.C0);
+ assert.equal(receipt.originalAlarmAt,await f.stub.alarmInfo());
  assert.equal(r.config.options.retries.limit,0);
 }));
 for(const mode of ['lost-ack','reject-sync','callback-retry'])test('B1 '+mode+' never enters A',()=>using('normal',async f=>{
