@@ -192,6 +192,33 @@ test('shared historical byte boundary agrees for backup and native reader withou
    assert.deepEqual(backup.keys,['bytes','configuration','metadataProof','rawConfiguration','sourceRevision','sourceTree']);
    assert.equal(reader.keys.includes('rawConfiguration'),false);assert.equal(reader.keys.includes('bytes'),false);assert.equal(reader.keys.includes('history'),true);
   });
+  const providerMetadata=()=>{
+   const metadata=structuredClone(original);
+   const db=metadata.bindings.find(binding=>binding.type==='d1');
+   db.database_id=db.id;
+   metadata.env=Object.fromEntries(metadata.bindings.map(({name,...binding})=>[name,structuredClone(binding)]));
+   return metadata;
+  };
+  await t.test('Cloudflare binding mirror and matching D1 alias preserve the exact archive',async()=>{
+   f.x.metadata=providerMetadata();
+   const [backup,reader]=await Promise.all([f.stub.qualifyBaseline(f.x.metadata),f.stub.read()]);
+   assert.equal(backup.ok,true,J(backup));assert.equal(reader.ok,true,J(reader));
+   assert.deepEqual(backup.metadataProof,reader.metadataProof);
+   assert.equal(backup.moduleHash,sha(f.x.script));
+   f.x.metadata=original;
+  });
+  for(const [name,change]of [
+   ['different D1 alias',m=>{m.env.DB.database_id=m.bindings.find(b=>b.name==='DB').database_id='00000000-0000-0000-0000-000000000000';}],
+   ['different plain binding mirror',m=>{m.env.AFW_DELEGATED_OAUTH_ENABLED.text='true';}],
+   ['unredacted mirror secret',m=>{m.env.AFW_DOSSIER_EVENTS_CUSTODY_KEY.text='SYN-MUST-NOT-ESCAPE';}]
+  ])await t.test(name+' is rejected before historical normalization',async()=>{
+   f.x.metadata=providerMetadata();change(f.x.metadata);
+   for(const response of [await f.stub.qualifyBaseline(f.x.metadata),await f.stub.read()]){
+    assert.equal(response.ok,false,name);assert.equal(response.message,'Finite historical source unavailable:metadata');
+    assert.equal(J(response).includes('SYN-MUST-NOT-ESCAPE'),false);
+   }
+   f.x.metadata=original;
+  });
   const cases=[
    ['missing module',v=>v.modules=[]],
    ['extra module',v=>v.modules.push({...v.modules[0],content_base64:''})],
