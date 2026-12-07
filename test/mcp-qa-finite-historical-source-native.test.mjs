@@ -13,7 +13,7 @@ const PRODUCTION_CEILING=Date.parse('2026-11-03T02:59:00Z');
 const LEGACY_READER_ID='9aa97ad1fc9afe3021cf69ea497d5190';
 const SYN_READER_ID='1'.repeat(32);
 const keys=['afw.canary-restoration-control.v1','afw.private-prepared-dispatch.v1','afw.private-reduction-dispatch.v1','afw.successor-canary-restoration.v1','afw.successor-retirement-handoff.v1'];
-function fixture(ids){
+function fixture(ids,nativeMetadata=false){
  const at=Date.now()-600000,start=at+20000,end=start+60000,script='//'+('"'.repeat(1830100))+'\nexport default{};',hash=sha(script),original={containerId:ids.original,applicationId:APP,programHash:'1'.repeat(64),sourceRevision:'2'.repeat(40)},candidate={trialId:'3'.repeat(64),programHash:'4'.repeat(64),sourceRevision:'5'.repeat(40),startAt:start,expiresAt:end,budget:1};
  const events={grantId:'cancelled-old',subject:'owner',projectId:'synthetic-project',clientId:'client',resource:'https://delegated-canary.agentfriendlyweb.dev/mcp',startAt:start,expiresAt:end};
  const scope={accountId:ACCOUNT,workerName:'agent-friendly-web-delegated-canary',namespaceId:APP,applicationId:APP,ownerRef:'6'.repeat(64),projectRef:'7'.repeat(64),resource:events.resource};
@@ -24,6 +24,11 @@ function fixture(ids){
  while(bindings.length<29)bindings.push({name:'HISTORICAL_EXTRA_'+bindings.length,type:'plain_text',text:''});
  const container='agent-friendly-web-delegated-canary-afwowneventnode';
  const cfg={compatibility_date:'2026-09-07',compatibility_flags:['nodejs_compat','global_fetch_strictly_public'],main_module:'index.mjs',usage_model:'standard',containers:[{class_name:'AfwOwnEventNode',name:container}],exports:{default:{type:'worker'},AfwNodeControl:{type:'worker'},AfwOwnEventNode:{type:'durable-object',storage:'sqlite',container}},bindings};
+ if(nativeMetadata){
+  const database=bindings.find(binding=>binding.type==='d1');
+  database.database_id=database.id;
+  cfg.exports={AfwOwnEventNode:cfg.exports.AfwOwnEventNode};
+ }
  const receipt={baseVersionId:VERSION,artifactKey:sha(J([ACCOUNT,scope.workerName,hash])),sourceRevision:'a'.repeat(40),sourceTree:'b'.repeat(40),programHash:candidate.programHash,workerHash:hash,workerBytes:Buffer.byteLength(script),sourceCheck:'git-inputs-before-after-v1'};
  const closure={operation:'restore_canary',startAt:start+1000,expiresAt:end,candidate:{containerId:ids.candidate,applicationId:APP,programHash:candidate.programHash,sourceRevision:candidate.sourceRevision},live:{versionId:QA,deploymentId:QA,configurationHash:'c'.repeat(64)},closed:{versionId:VERSION,moduleHash:hash,moduleBytes:receipt.workerBytes,configurationHash:restorationConfigurationHash(cfg)},operator:{versionId:'22222222-2222-4222-8222-222222222222',deploymentId:'33333333-3333-4333-8333-333333333333',moduleHash:'d'.repeat(64),moduleBytes:100,configurationHash:'e'.repeat(64)}};
  const control={purpose:keys[0],planHash:sha(J(closure)),policy:J(closure),armedAt:start-1000,withdrawnAt:end+1000},prepared={purpose:keys[1],planHash:control.planHash,withdrawalHash:'f'.repeat(64),phase:'issued',issuedAt:start,completedAt:null,dispatchPolicyHash:'0'.repeat(64)},reduced={purpose:keys[2],planHash:control.planHash,withdrawalHash:prepared.withdrawalHash,phase:'complete',issuedAt:start+2000,completedAt:start+3000};
@@ -39,11 +44,11 @@ async function seed(db,x){
  for(const [id,generation,container,program,source,closed]of [['original','e'.repeat(64),x.original.containerId,x.original.programHash,x.original.sourceRevision,x.at+15000],['cancelled-old',null,x.ids.candidate,x.candidate.programHash,x.candidate.sourceRevision,x.start+5000]])await db.prepare('INSERT INTO dossier_node_process_closures VALUES(?,?,?,?,?,?,?)').bind(id,generation,container,program,source,'cloudflare/debian-trixie',closed).run();
  for(const [sequence,id,action,issued,expires]of [[1,'original','grant',x.at,x.at+10000],[2,'cancelled-old','grant',x.start,x.end],[3,'cancelled-old','revoke',x.start+4000,x.start+4000]])await db.prepare('INSERT INTO dossier_monitoring_consent_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(sequence,id,'synthetic-project','owner','client',x.events.resource,1,action,'afw.dossier-monitoring.v1','request-'+sequence,issued,expires).run();
 }
-async function harness(actualPins=false,productionExpiry=null,commitmentFault=null){
+async function harness(actualPins=false,productionExpiry=null,commitmentFault=null,nativeMetadata=false){
  const base={modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings:{AFW_QA_VERSION:{id:QA},AFW_MCP_CLOSURE_READ_TOKEN:'synthetic-native-reader'},d1Databases:{RELEASE_DB:'history'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'History',useSQLite:true,uniqueKey:'history-b2'},AFW_RELEASE_EVENTS_NODE:{className:'Node',useSQLite:true,uniqueKey:'history-node-b2'}}};
  const mf=new Miniflare(convertV4MiniflareOptions({...base,script:'import{DurableObject}from"cloudflare:workers";export class History extends DurableObject{} export class Node extends DurableObject{} export default{fetch(){return new Response(null,{status:404})}};'}));
  try{
- const first=await mf.getBindings(),ns=first.AFW_RELEASE_EVENTS_NODE,ids={original:ns.idFromName('afw-own-event-one-occurrence-v1').toString(),candidate:ns.idFromName('afw-own-event-first-successor-v1').toString()},x=fixture(ids);x.ids=ids;
+ const first=await mf.getBindings(),ns=first.AFW_RELEASE_EVENTS_NODE,ids={original:ns.idFromName('afw-own-event-one-occurrence-v1').toString(),candidate:ns.idFromName('afw-own-event-first-successor-v1').toString()},x=fixture(ids,nativeMetadata);x.ids=ids;
  if(commitmentFault==='receipt-version')x.receipt.baseVersionId='22222222-2222-4222-8222-222222222222';
  if(commitmentFault==='source-link')x.historical.artifactSourceRevision='f'.repeat(40);
  let source=await readFile('lib/mcp-qa-finite-historical-source.mjs','utf8');
@@ -217,6 +222,37 @@ test('shared historical byte boundary agrees for backup and native reader withou
    await f.stub.seed([f.x.rows[1]]);assert.equal((await f.stub.read()).ok,true);
   });
   assert.deepEqual(await f.stub.snapshot(),originalRows);
+ }finally{await f.mf.dispose();}
+});
+test('native-only Cloudflare export metadata preserves the alias in the exact archived digest',async t=>{
+ const f=await harness(false,null,null,true);
+ const original=structuredClone(f.x.metadata);
+ try{
+  const providerMetadata=()=>{
+   const metadata=structuredClone(original);
+   metadata.env=Object.fromEntries(metadata.bindings.map(({name,...binding})=>[name,structuredClone(binding)]));
+   return metadata;
+  };
+  await t.test('Cloudflare binding mirror and matching D1 alias preserve the exact archive',async()=>{
+   f.x.metadata=providerMetadata();
+   const [backup,reader]=await Promise.all([f.stub.qualifyBaseline(f.x.metadata),f.stub.read()]);
+   assert.equal(backup.ok,true,J(backup));assert.equal(reader.ok,true,J(reader));
+   assert.deepEqual(backup.metadataProof,reader.metadataProof);
+   assert.equal(backup.moduleHash,sha(f.x.script));
+   f.x.metadata=original;
+  });
+  for(const [name,change]of [
+   ['different D1 alias',m=>{m.env.DB.database_id=m.bindings.find(b=>b.name==='DB').database_id='00000000-0000-0000-0000-000000000000';}],
+   ['different plain binding mirror',m=>{m.env.AFW_DELEGATED_OAUTH_ENABLED.text='true';}],
+   ['unredacted mirror secret',m=>{m.env.AFW_DOSSIER_EVENTS_CUSTODY_KEY.text='SYN-MUST-NOT-ESCAPE';}]
+  ])await t.test(name+' is rejected before historical normalization',async()=>{
+   f.x.metadata=providerMetadata();change(f.x.metadata);
+   for(const response of [await f.stub.qualifyBaseline(f.x.metadata),await f.stub.read()]){
+    assert.equal(response.ok,false,name);assert.equal(response.message,'Finite historical source unavailable:metadata');
+    assert.equal(J(response).includes('SYN-MUST-NOT-ESCAPE'),false);
+   }
+   f.x.metadata=original;
+  });
  }finally{await f.mf.dispose();}
 });
 for(const fault of ['receipt-version','source-link'])test('both historical consumers reject loaded '+fault+' commitment mismatch',async()=>{
