@@ -58,6 +58,14 @@ test('B1 actual Workflow class calls fixed actor with safe result',()=>using('no
  assert.equal(receipt.originalAlarmAt,await f.stub.alarmInfo());
  assert.equal(r.config.options.retries.limit,0);
 }));
+test('B1 invokes the original native WorkflowStep RPC capability',()=>using('normal',async f=>{
+ await f.stub.configure('normal');
+ const reply=await f.workflow({...f.refs,nativeStep:true});
+ assert.equal(reply.stepMethodStable,false,'real Workerd RPC creates separate method wrappers');
+ assert.equal(reply.result.status,'material_recorded',JSON.stringify(reply.result));
+ assert.ok((await f.stub.snapshot()).some(([key])=>key===KEY));
+ assert.equal(f.activations.length,1);
+}));
 for(const mode of ['lost-ack','reject-sync','callback-retry'])test('B1 '+mode+' never enters A',()=>using('normal',async f=>{
  await f.stub.configure(mode);pending(await f.stub.invoke(f.refs));
  const rows=await f.stub.snapshot();assert.ok(rows.some(([k])=>k===KEY));assert.equal(claimed(rows),false);
