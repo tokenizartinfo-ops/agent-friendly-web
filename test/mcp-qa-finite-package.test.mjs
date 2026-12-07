@@ -664,6 +664,19 @@ test('first QA publisher CLI restores its owned credential-changing deployment a
 for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
 });
+test('first QA publisher finishes read-only verification inside the original window after the write margin',async()=>{
+ const x=await admittedCandidateFixture(true);x.state.mode='final-readback-margin';
+ try{
+  const result=await x.run();
+  const started=Date.parse(x.event.comment.created_at),observed=Date.parse(result.publicationReadback?.observedAt);
+  assert.equal(result.status,'verified',JSON.stringify(result));
+  assert.equal(result.publicationVerified,true);
+  assert.ok(observed>started+120000&&observed<started+300000);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+  assert.equal(result.operationalReadiness,false);
+ }finally{await x.close();}
+});
+
 for(const mode of ['foreign','module','upload-unknown','source-drift'])test('first QA publisher CLI '+mode+' never overwrites foreign state or resends',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(x.posts.restore,0);if(mode!=='foreign')assert.equal(x.posts.activate,0);assert.ok(Object.values(x.posts).every(n=>n<=1));}finally{await x.close();}
 });
