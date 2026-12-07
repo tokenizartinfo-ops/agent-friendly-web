@@ -84,7 +84,10 @@ async function fixture({effect,transport,custody=false,changedArtifact=false}={}
      sourceRevision:source,releaseZipSha256:mode==='wrongArchive'?'f'.repeat(64):releaseZipSha256,
      qaVersionId:mode==='wrongRuntime'?RESTORE:CANDIDATE,observedAt:f.wall,reader:role,publisher:{...role},
      guardVerified:true,scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false};
-    if(mode!=='externalStartTimeout')workflow={params:parameters,status:'complete',success:mode!=='unsuccessfulWorkflow',
+    const readParams=mode==='documentedObjectParams'||mode==='documentedForeignObjectParams'
+     ?JSON.parse(parameters):parameters;
+    if(mode==='documentedForeignObjectParams')readParams.observationId='0'.repeat(64);
+    if(mode!=='externalStartTimeout')workflow={params:readParams,status:'complete',success:mode!=='unsuccessfulWorkflow',
      output,versionId:'opaque-native-version'};
     const date=new Date(f.wall).toUTCString();
     if(mode==='externalStartTimeout')f.wall=admission.expiresAt;
@@ -391,6 +394,25 @@ test('closed custody observes the exact ZIP and restores QA with the Queue incid
  assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});
  assert.equal(x.workflowPosts,1);
  assert.equal(JSON.stringify(r).includes('content_base64'),false);
+});
+
+test('closed custody accepts the documented params object for the same instance',async()=>{
+ const x=await fixture({custody:true});x.setMode('documentedObjectParams');
+ const r=await x.run();
+ assert.equal(r.nativeCustodyObservationVerified,true,JSON.stringify(r));
+ assert.equal(r.finalClosedVerified,true);
+ assert.equal(r.posts.createWorkflow,0);
+ assert.equal(r.operationalReadiness,false);
+});
+
+test('closed custody restores QA when the params object names a different observation',async()=>{
+ const x=await fixture({custody:true});x.setMode('documentedForeignObjectParams');
+ const r=await x.run();
+ assert.equal(r.workflowObservationRejection,'selector_mismatch');
+ assert.equal(r.nativeCustodyObservationVerified,false);
+ assert.equal(r.finalClosedVerified,true);
+ assert.equal(r.conflict,true);
+ assert.equal(r.mayRetry,false);
 });
 
 for(const mode of ['wrongArchive','wrongRuntime','unsuccessfulWorkflow','finalReadbackFailure','externalStartTimeout']){
