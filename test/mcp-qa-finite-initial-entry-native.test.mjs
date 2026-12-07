@@ -69,6 +69,13 @@ test('B1 carries only private admission stage and HTTP status through the Workfl
  assert.equal((await f.stub.snapshot()).some(([key])=>key===KEY),false);
  assert.equal(f.activations.length,0);
 }));
+test('B1 identifies AFW on every GitHub read required to arm the closure',()=>using('github-user-agent',async f=>{
+ await f.stub.configure('normal');
+ const reply=await f.workflow(f.refs);
+ assert.equal(reply.result.status,'material_recorded',JSON.stringify(reply.result));
+ assert.ok(f.commandReads>=3);
+ assert.equal(f.activations.length,1);
+}));
 test('B1 invokes the original native WorkflowStep RPC capability',()=>using('native-rpc-step',async f=>{
  await f.stub.configure('normal');
  const reply=await f.workflow(f.refs);
