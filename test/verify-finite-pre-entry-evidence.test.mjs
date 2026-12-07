@@ -22,7 +22,19 @@ test('links an exact R2 draft to the primary receipt and the restored QA deploym
  assert.equal(result.operationalReadiness,false);
 });
 
+test('matches the same primary custody when Cloudflare returns its parameters as an object',()=>{
+ const input=fixture();
+ input.primary.params=JSON.parse(input.primary.params);
+ assert.equal(verifyFinitePreEntryEvidence(input).observationId,context.id);
+});
+
 for(const [label,change] of [
+ ['an unrelated observation in the primary parameter object',x=>{
+  x.primary.params={...JSON.parse(x.primary.params),observationId:'0'.repeat(64)};
+ }],
+ ['an additional field in the primary parameter object',x=>{
+  x.primary.params={...JSON.parse(x.primary.params),extra:true};
+ }],
  ['an unrelated ZIP receipt',x=>{x.primary.output.releaseZipSha256='1'.repeat(64);}],
  ['a changed wrapper commitment',x=>{x.draft.preEntry.qaCustodyProbeTemplateSha256='1'.repeat(64);}],
  ['a different R2 rollback archive',x=>{x.draft.historicalArchiveSha256='1'.repeat(64);}],
