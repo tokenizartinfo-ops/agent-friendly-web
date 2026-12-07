@@ -128,9 +128,9 @@ export async function verifyClosedQaWorkflows(runtime,qa,{timeoutMs=10000}={}){
  const planHash='1'.repeat(64);
  const attempts=[
   {binding:'AFW_QA_BOOTSTRAP',id:'afw-staging-deny-initial',
-   params:{operation:'finite_initial_preparation'},status:'admin_pending'},
+   params:{operation:'finite_initial_preparation'},expected:{...pending,diagnosticStage:'event_parameters'}},
   {binding:'AFW_QA_NAMED_CONFIRMATION',id:'afw-release-'+planHash,
-   params:{planHash},status:'blocked'}
+   params:{planHash},expected:{...pending,status:'blocked'}}
  ];
  for(const attempt of attempts){
   const stop=new AbortController();
@@ -151,7 +151,7 @@ export async function verifyClosedQaWorkflows(runtime,qa,{timeoutMs=10000}={}){
     const execution=await instance.status();
     check();
     if(execution.status==='complete'){
-     assert.deepEqual(execution.output,{...pending,status:attempt.status},attempt.binding);
+     assert.deepEqual(execution.output,attempt.expected,attempt.binding);
      return;
     }
     assert(!['errored','terminated'].includes(execution.status),attempt.binding);
