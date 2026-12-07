@@ -142,9 +142,10 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    const previous=activationPrior??restorationPrior;activationPrior=null;restorationPrior=null;
    return response({deployments:[previous??pointer()]});
   }
+  if(state.mode==='final-readback-margin'&&f.version===candidate&&p.endsWith('/tails'))f.wall+=2000;
   if((['readback','restore-unknown','credential-rollback'].includes(state.mode))&&f.version===candidate&&p.endsWith('/tails'))return response([{id:'synthetic-nonempty'}]);
   return f.fetch(url,init);
  };
  const transport=globalThis.fetch,realNow=Date.now;
- return {f,base,posts,state,event,async run(prepareOnly=false){Date.now=()=>state.mode==='expired'?f.wall:realNow();Object.assign(process.env,{GITHUB_EVENT_PATH:base.eventPath,GITHUB_JOB:'publish',GITHUB_ACTION:'first_qa_candidate_once',GITHUB_RUN_ID:'456',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',AFW_R2_CANDIDATE_READ_URL:base.r2,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token-for-first-publisher'});globalThis.fetch=transport;return api.runQaFirstCandidatePublisherCli({prepareOnly});},close:()=>{Date.now=realNow;return base.close();}};
+ return {f,base,posts,state,event,async run(prepareOnly=false){if(state.mode==='final-readback-margin')f.wall=Date.parse(event.comment.created_at)+115000;Date.now=()=>['expired','final-readback-margin'].includes(state.mode)?f.wall:realNow();Object.assign(process.env,{GITHUB_EVENT_PATH:base.eventPath,GITHUB_JOB:'publish',GITHUB_ACTION:'first_qa_candidate_once',GITHUB_RUN_ID:'456',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',AFW_R2_CANDIDATE_READ_URL:base.r2,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token-for-first-publisher'});globalThis.fetch=transport;return api.runQaFirstCandidatePublisherCli({prepareOnly});},close:()=>{Date.now=realNow;return base.close();}};
 }
