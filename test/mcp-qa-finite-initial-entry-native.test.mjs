@@ -58,6 +58,17 @@ test('B1 actual Workflow class calls fixed actor with safe result',()=>using('no
  assert.equal(receipt.originalAlarmAt,await f.stub.alarmInfo());
  assert.equal(r.config.options.retries.limit,0);
 }));
+test('B1 carries only private admission stage and HTTP status through the Workflow',()=>using('wrong-owner',async f=>{
+ await f.stub.configure('missing-publisher');
+ const missing=(await f.workflow(f.refs)).result;
+ assert.deepEqual(missing,{status:'admin_pending',mayRetry:false,operationalReadiness:false,diagnosticStage:'actor_bindings',httpStatus:null});
+ await f.stub.restoreMethods();
+ await f.stub.configure('normal');
+ const denied=(await f.workflow(f.refs)).result;
+ assert.deepEqual(denied,{status:'admin_pending',mayRetry:false,operationalReadiness:false,diagnosticStage:'actor_owner_command',httpStatus:200});
+ assert.equal((await f.stub.snapshot()).some(([key])=>key===KEY),false);
+ assert.equal(f.activations.length,0);
+}));
 test('B1 invokes the original native WorkflowStep RPC capability',()=>using('native-rpc-step',async f=>{
  await f.stub.configure('normal');
  const reply=await f.workflow(f.refs);
