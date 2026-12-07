@@ -6,6 +6,7 @@ import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {PRIVATE_QA_CLOSED_FLAGS} from '../lib/mcp-qa-closed-context.mjs';
 import {createQaPreEntryCustodyContext} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
+import {compileQaCustodyProbeTemplate} from '../scripts/build-finite-native-package.mjs';
 
 const source='a'.repeat(40),slot='afw-own-successor-closure-v1';
 const baselineHash='4b557f04777be25f3df6dc271990d57095ace231bb7b24e2a7a10da23ada2c2f';
@@ -21,6 +22,11 @@ const wrapperBytes=await readFile('scripts/qa-finite-pre-entry-custody-wrapper.m
 const hasWrapper=wrapperBytes!==null;
 if(wrapperBytes)console.log('CUSTODY_HOST_SOURCE',JSON.stringify({bytes:wrapperBytes.length,sha256:createHash('sha256').update(wrapperBytes).digest('hex')}));
 test('fixed host wrapper source exists',()=>assert.equal(hasWrapper,true));
+test('production custody template fits the closed controller admission limit',async()=>{
+ const {content,descriptor}=await compileQaCustodyProbeTemplate(process.cwd(),source,'b'.repeat(40));
+ assert.equal(content.length,descriptor.module.bytes);
+ assert.ok(content.length<=131072,'custody template must stay within the existing controller limit');
+});
 const hostTest=hasWrapper?test:test.skip;
 
 async function fixture(mode='normal'){
@@ -75,7 +81,8 @@ async function fixture(mode='normal'){
   async inherited(){return JSON.stringify({alarm:await this.alarm(),arm:await this.arm(),status:await this.status()});}
  }
  export {PrivateQaBootstrap};export default base;`;
- const built=await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'neutral',target:'es2022',external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
+ const built=await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'neutral',target:'es2022',
+  minifyWhitespace:true,minifyIdentifiers:true,keepNames:true,external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
   b.onResolve({filter:/^\.\/closed-rollback\.mjs$/},()=>({path:'base',namespace:'fixture'}));
   b.onResolve({filter:/^\.\/pre-entry-custody-context\.mjs$/},()=>({path:'context',namespace:'fixture'}));
   b.onLoad({filter:/[\\/]mcp-qa-finite-initial-custody-profile\.mjs$/},async ({path})=>{

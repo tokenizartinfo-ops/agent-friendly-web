@@ -24,6 +24,7 @@ const paths={qaLive:'wrangler.independent-closure-qa.finite.jsonc',canaryLive:'w
 const expectedExports={qaLive:['IndependentClosure','PrivateQaBootstrap','PrivateQaCatalog','PrivateQaNamedConfirmation','PrivateQaPreregistration','default','observePrivateQa'],canaryLive:['AfwNodeControl','AfwOwnEventNode','default']};
 const custodyProbePath='qaCustodyProbe/index.mjs';
 const custodyProbeEntry='scripts/qa-finite-pre-entry-custody-wrapper.mjs';
+const custodyProbeAdmissionLimit=131072; // Matches custodyWrapper in lib/mcp-qa-cloud-clone.mjs.
 const historicalInputPath='scripts/mcp-finite-r2-historical-inputs.json';
 const closedPinPath='lib/mcp-qa-cloud-closed-pins.mjs';
 const archiveVerifier='scripts/verify-qa-finite-archive.py';
@@ -74,12 +75,12 @@ async function inputs(cwd,revision){
   const role=roles.find(r=>paths[r]===path);if(role)assert.deepEqual(JSON.parse(bytes),finiteWranglerProfileTemplate(role));
  }return result;
 }
-async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTree){
+export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTree){
  const assemblyInputs=['./closed-rollback.mjs','./pre-entry-custody-context.mjs'];
  const expectedExports=['IndependentClosure','PrivateQaBootstrap','PrivateQaNamedConfirmation','PrivateQaPreregistration','default'];
  const compiled=await build({absWorkingDir:cwd,entryPoints:[custodyProbeEntry],bundle:true,write:false,
   format:'esm',platform:'neutral',target:'es2022',external:['node:*','cloudflare:*',...assemblyInputs],
-  legalComments:'none',sourcemap:false,minifyWhitespace:true,metafile:true});
+  legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,keepNames:true,metafile:true});
  const outputs=Object.values(compiled.metafile.outputs);
  if(outputs.length!==1||compiled.outputFiles.length!==1||!compiled.metafile.inputs[custodyProbeEntry]||
     !compiled.metafile.inputs['lib/mcp-qa-finite-initial-custody-profile.mjs'])fail();
@@ -89,7 +90,7 @@ async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTree){
     output.imports.some(item=>!item.external||item.kind!=='import-statement'||
      ![...assemblyInputs,'node:async_hooks','node:crypto'].includes(item.path)))fail();
  const content=Buffer.from(compiled.outputFiles[0].contents);
- if(!content.length||content.length>1048576)fail();
+ if(!content.length||content.length>custodyProbeAdmissionLimit)fail();
  return {content,descriptor:Object.freeze({purpose:'afw.qa-custody-probe-template.v1',
   sourceRevision,sourceTree,module:{name:'index.mjs',bytes:content.length,sha256:hash(content),exports:expectedExports},
   assemblyInputs,authorizesEffects:false,operationalReadiness:false})};
