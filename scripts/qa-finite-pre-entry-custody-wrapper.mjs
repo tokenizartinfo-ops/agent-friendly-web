@@ -1,6 +1,7 @@
 import {IndependentClosure as BaselineClosure,PrivateQaBootstrap as BaselineBootstrap} from './closed-rollback.mjs';
 import {custodyContext} from './pre-entry-custody-context.mjs';
 import {QA_PRE_ENTRY_CUSTODY_RECEIPT_PURPOSE as purpose,readQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
+import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import {readFinitePreEntryCustody} from '../lib/mcp-qa-finite-initial-custody-probe.mjs';
 import {PRIVATE_QA_CLOSED_FLAGS} from '../lib/mcp-qa-closed-context.mjs';
 export {PrivateQaNamedConfirmation,PrivateQaPreregistration,default} from './closed-rollback.mjs';
@@ -42,11 +43,11 @@ function receipt(output,g,observedFrom=g.context.startAt){
  return validateQaPreEntryCustodyReceipt({output,context:g.context,qaVersionId:g.versionId,
   observedFrom,readAt:g.check()});
 }
-function observation(r,g){
+function observation(r,g,priorPreparation){
  if(!r||r.status!=='observed'||r.guardVerified!==true||r.scopeVerified!==false||r.authorizesEffects!==false||r.operationalReadiness!==false)fail();
  return receipt({purpose,status:'observed',observationId:g.context.id,sourceRevision:g.context.sourceRevision,
   releaseZipSha256:g.context.releaseZipSha256,qaVersionId:g.versionId,observedAt:g.check(),reader:r.reader,publisher:r.publisher,guardVerified:true,
-  scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false},g);
+  scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,priorPreparation},g);
 }
 export class IndependentClosure extends BaselineClosure{
  async readPreEntryCustody(...args){
@@ -57,7 +58,9 @@ export class IndependentClosure extends BaselineClosure{
    const value=await readFinitePreEntryCustody({ctx,env});
    g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor||actor.toString()!==g.ns.idFromName(slot).toString())fail();
    if(value?.status==='unavailable')return JSON.stringify(blocked(value.diagnostic));
-   return JSON.stringify(observation(value,g));
+   const prior=await inspectPriorFinitePreparation({storage,check:g.check});
+   g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor)fail();
+   return JSON.stringify(observation(value,g,prior));
   }catch{return JSON.stringify(blocked());}
  }
 }
