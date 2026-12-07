@@ -34,7 +34,15 @@ test('B1 actual Workflow class calls fixed actor with safe result',()=>using('no
   const result=await f.stub.invoke({...f.refs,[key]:value});
   try{pending(result);}finally{result[Symbol.dispose]?.();}
  }
- pending((await f.workflow({...f.refs,payloadExtras:forged})).result);
+ for(const [input,diagnosticStage] of [
+  [{...f.refs,payloadExtras:forged},'event_parameters'],
+  [{...f.refs,workflowName:'SYN different workflow'},'instance_correlation'],
+  [{...f.refs,createdAt:Date.now()-31000},'custody_window'],
+ ]){
+  const rejected=await f.workflow(input);
+  assert.deepEqual(rejected.result,{status:'admin_pending',mayRetry:false,operationalReadiness:false,diagnosticStage});
+  assert.equal(rejected.config,undefined);
+ }
  assert.equal((await f.stub.snapshot()).some(([key])=>key===KEY),false);
  const r=await f.workflow(f.refs),receipt=r.result;
  assert.equal(receipt.status,'material_recorded',JSON.stringify(r));
