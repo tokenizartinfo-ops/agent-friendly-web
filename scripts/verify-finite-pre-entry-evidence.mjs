@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {finiteFields as fields,finiteHash as hash,finiteData,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {inspectQaPreEntryCustodyCommand} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
-import {createQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
+import {createQaPreEntryCustodyContext,readQaPreEntryCustodyWorkflowParams,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
 import historical from './mcp-finite-r2-historical-inputs.json' with {type:'json'};
 
 const repository='tokenizartinfo-ops/agent-friendly-web',repoId=1347578006;
@@ -86,7 +86,7 @@ function compareFinitePreEntryEvidence(input){
   const context=createQaPreEntryCustodyContext({sourceRevision,releaseZipSha256,startAt:command.createdAt,expiresAt:command.expiresAt});
   const instanceId='afw-qa-custody-'+context.id;
   requireState(primary,{instanceId,status:'complete',success:true,step_count:1});
-  const params=fields(JSON.parse(primary.params),['operation','observationId']);
+  const params=readQaPreEntryCustodyWorkflowParams(primary.params);
   requireState(params,{operation:'inspect_pre_entry_custody',observationId:context.id});
   if(!Array.isArray(primary.steps)||primary.steps.length!==1)fail();
   requireState(primary.steps[0],{name:'inspect-pre-entry-custody-1',success:true});
