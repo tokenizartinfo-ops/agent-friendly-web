@@ -34,6 +34,8 @@ async function fixture(mode='normal'){
  const syntheticProfile={startAt:now-60000,endAt:expiresAt,reader:{id:readerId,expiresAt},publisher:{id:publisherId,expiresAt}};
  const entry=`import base,{IndependentClosure,PrivateQaBootstrap} from './scripts/qa-finite-pre-entry-custody-wrapper.mjs';
  import {observeFiniteOwnerStageWork} from './lib/mcp-qa-finite-stage-work.mjs';
+ import {initialInstanceId,encodeFiniteInitialMaterialRecord,hashFiniteInitialMaterialRecord} from './lib/mcp-qa-finite-initial-material-records.mjs';
+ import {encodeFiniteInitialEntry,hashFiniteInitialEntry} from './lib/mcp-qa-finite-initial-entry-records.mjs';
  export class Actor extends IndependentClosure{
   async readPreEntryCustody(...args){if(this.env.SYNTHETIC_MODE==='forged')return JSON.stringify({purpose:'afw.qa-pre-entry-custody.v3',status:'observed',guardVerified:true,scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,reader:{status:'active'},publisher:{status:'active'},extra:'untrusted'});
    const raw=await super.readPreEntryCustody(...args),mode=this.env.SYNTHETIC_MODE;
@@ -46,6 +48,21 @@ async function fixture(mode='normal'){
    if(mode==='receipt-version')value.qaVersionId='22222222-2222-4222-8222-222222222222';
    if(mode==='receipt-clock')value.observedAt=${context.startAt};
    return JSON.stringify(value);
+  }
+  async seedInterruptedEntry(){
+   const I0=${now}-1000,createdAt=I0+10,sourceRevision='a'.repeat(40),sourceTree='b'.repeat(40),qaVersionId='11111111-1111-4111-8111-111111111111',commandId=17;
+   const identity={commandId,sourceRevision,qaVersionId};
+   const initialInstanceIdValue=initialInstanceId(identity);
+   const entry={purpose:'afw.finite-initial-entry.v1',...identity,sourceTree,commandHash:'c'.repeat(64),
+    initialInstanceId:initialInstanceIdValue,workflowName:'afw-own-qa-private-bootstrap',createdAt,I0,
+    initialDeadline:I0+300000,operationDeadline:createdAt+30000};
+   const v={...entry,entryHash:hashFiniteInitialEntry(entry)};
+   const claim={purpose:'afw.finite-initial-claim.v1',intent:{purpose:'afw.finite-initial-intent.v1',repository:'tokenizartinfo-ops/agent-friendly-web',...identity,sourceTree,initialInstanceId:initialInstanceIdValue,I0,initialDeadline:I0+300000,goal:'content'},
+    commandHash:entry.commandHash,ids:{preconnectionId:'d'.repeat(64),trialId:'e'.repeat(64),activationKey:'f'.repeat(64),withdrawalRequestId:'22222222-2222-4222-8222-222222222222',saveIdempotencyKey:'33333333-3333-4333-8333-333333333333'},claimedAt:createdAt+1,deadline:createdAt+29990};
+   const claimHash=hashFiniteInitialMaterialRecord('InitialClaim',claim);
+   await this.ctx.storage.put('afw.finite-initial-preparation.v1:entry',encodeFiniteInitialEntry(v));
+   await this.ctx.storage.put('afw.finite-initial-preparation.v1:once',encodeFiniteInitialMaterialRecord('InitialClaim',{...claim,claimHash}));
+   return JSON.stringify({entryHash:v.entryHash,sourceRevision,commandId,initialInstanceId:initialInstanceIdValue,claimHash});
   }
   async snapshot(){return JSON.stringify([...await this.ctx.storage.list()]);}
   async inheritedInventory(){
@@ -107,6 +124,24 @@ hostTest('fixed native Workflow reaches actual custody actor without consuming E
   assert.equal(r.qaVersionId,'11111111-1111-4111-8111-111111111111');
   assert(Number.isSafeInteger(r.observedAt)&&r.observedAt<=Date.now());
   assert.equal(f.calls.length,3);assert.equal(await f.stub.snapshot(),before);assert.equal((await f.mf.dispatchFetch('https://synthetic.invalid/')).status,404);
+ }finally{await f.mf.dispose();}
+});
+hostTest('closed custody reports a correlated interrupted entry and preserves the stored records',async()=>{
+ const f=await fixture();try{
+  const expected=JSON.parse(await f.stub.seedInterruptedEntry()),before=await f.stub.snapshot();
+  const r=await f.run(),p=r.priorPreparation;
+  assert.equal(r.status,'observed');
+  assert.equal(p.entry.entryHash,expected.entryHash);
+  assert.equal(p.entry.commandId,expected.commandId);
+  assert.equal(p.entry.initialInstanceId,expected.initialInstanceId);
+  assert.equal(p.claimHash,expected.claimHash);
+  assert.equal(p.materialHash,null);
+  assert.equal(p.alarmAt,null);
+  assert.equal(p.uploadJournalPresent,false);
+  assert.equal(p.cleanupJournalPresent,false);
+  assert.equal(p.trialHeadPresent,false);
+  assert.equal(Object.hasOwn(p,'ids'),false);
+  assert.equal(await f.stub.snapshot(),before);
  }finally{await f.mf.dispose();}
 });
 for(const mode of ['open','expired','bad-source','tampered-window','missing-holder'])hostTest('closed host rejects '+mode,async()=>{const f=await fixture(mode);try{assert.notEqual((await f.run()).status,'observed');assert.equal(f.calls.length,0);}finally{await f.mf.dispose();}});
