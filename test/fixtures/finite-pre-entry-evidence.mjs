@@ -26,7 +26,8 @@ export function preEntryEvidenceFixture(options={}){
   repository:repo,head_repository:repo,head_branch:'main',head_sha:sourceRevision,run_attempt:1,status:'completed',conclusion:'success',actor:owner,triggering_actor:owner});
  const receipt={purpose:'afw.qa-pre-entry-custody.v3',status:'observed',observationId:context.id,sourceRevision,
   releaseZipSha256:zip,qaVersionId:candidate,observedAt:start+101000,reader:{...role},publisher:{...role},
-  guardVerified:true,scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false};
+  guardVerified:true,scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,
+  githubRead:{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200}};
  const deployments=Object.fromEntries(Object.entries({qa:pins.qaClosed,canary:pins.canary,operator:pins.operator}).map(([name,pin])=>
   [name,{versionId:pin.id,deploymentId:name==='qa'?restored:pin.deploymentId}]));
  const profiles=Object.fromEntries(Object.entries({qa:pins.qaClosed,canary:pins.canary,operator:pins.operator}).map(([name,pin])=>

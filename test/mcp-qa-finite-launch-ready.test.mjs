@@ -5,6 +5,7 @@ import {finiteHash as hash} from '../lib/mcp-finite-evidence.mjs';
 import {readPrivateQaFiniteLaunchReady} from '../lib/mcp-qa-finite-launch-ready.mjs';
 
 const root='https://api.github.com/repos/tokenizartinfo-ops/agent-friendly-web';
+const token='github_pat_SYNTHETIC_AF_0123456789';
 async function fixture(t,mutate=()=>{}){
  const {plan:p}=await finiteFinalizerFixture({at:Date.parse('2026-11-01T18:00:00Z')});
  const v=p.preview,f=p.finalizer,now=v.T0+80000,iso=x=>new Date(x).toISOString();
@@ -29,18 +30,25 @@ async function fixture(t,mutate=()=>{}){
  ]);
  const old=globalThis.fetch,reads=[];
  globalThis.fetch=async(url,request)=>{
-  assert.equal(request.method,'GET');assert.equal(request.headers.Authorization,undefined);
+  assert.equal(request.method,'GET');assert.equal(request.headers.Authorization,'Bearer '+token);
+  assert.equal(request.headers['User-Agent'],'Agent-Friendly-Web-QA/1');
   assert(url.startsWith(root));reads.push(url.slice(root.length));assert(rows.has(reads.at(-1)));
   return new Response(JSON.stringify(rows.get(reads.at(-1))),{headers:{Date:new Date(now).toUTCString(),'Content-Type':'application/json'}});
  };t.after(()=>{globalThis.fetch=old;});
  const parent={check:()=>now,deadline:now+4999,signal:new AbortController().signal};
- return {p,parent,reads};
+ return {p,parent,reads,env:{AFW_QA_GITHUB_READ_TOKEN:token}};
 }
 
-test('launch reads original successful READY and exact tag without a credential or any write',async t=>{
- const {p,parent,reads}=await fixture(t),ready=await readPrivateQaFiniteLaunchReady({external:p,parent});
+test('launch authenticates the original successful READY and exact tag without any write',async t=>{
+ const {p,parent,reads,env}=await fixture(t),ready=await readPrivateQaFiniteLaunchReady({external:p,parent,env});
  assert.equal(ready.planHash,p.preview.planHash);
  assert.equal(ready.job.steps[0].conclusion,'success');assert.equal(reads.length,6);
+});
+
+test('launch denies missing GitHub authentication before sending a request',async t=>{
+ const {p,parent,reads}=await fixture(t);
+ await assert.rejects(readPrivateQaFiniteLaunchReady({external:p,parent,env:{}}));
+ assert.equal(reads.length,0);
 });
 
 for(const [mode,mutate] of Object.entries({
@@ -52,6 +60,6 @@ for(const [mode,mutate] of Object.entries({
  'foreign tag commit':({tag})=>{tag.object.sha='a'.repeat(40);},
  'failed READY':({step})=>{step.conclusion='failure';},
 }))test('launch denies '+mode,async t=>{
- const {p,parent}=await fixture(t,mutate);
- await assert.rejects(readPrivateQaFiniteLaunchReady({external:p,parent}));
+ const {p,parent,env}=await fixture(t,mutate);
+ await assert.rejects(readPrivateQaFiniteLaunchReady({external:p,parent,env}));
 });

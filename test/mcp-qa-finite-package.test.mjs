@@ -699,7 +699,7 @@ test('first QA publisher CLI duplicate consumed command and uncertain claim cann
 for(const mode of ['artifact-digest','artifact-revision','receipt-drift'])test('first QA publisher CLI primary '+mode+' denies before claim',async()=>{
  const x=await admittedCandidateFixture(true);try{x.base.state.mode=mode;await assert.rejects(x.run());assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
 });
-for(const mode of ['witness-unavailable','witness-version','witness-tag','witness-wrapper','witness-archive','witness-deployment','witness-binding'])test('first QA publisher CLI denies '+mode+' before claim',async()=>{
+for(const mode of ['witness-unavailable','witness-version','witness-tag','witness-wrapper','witness-archive','witness-deployment','witness-binding','witness-github-binding'])test('first QA publisher CLI denies '+mode+' before claim',async()=>{
  const x=await admittedCandidateFixture(true);
  try{
   x.state.mode=mode;

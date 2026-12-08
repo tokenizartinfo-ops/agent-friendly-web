@@ -20,6 +20,7 @@ const definition=AFW_FIXED_WORKFLOWS.find(row=>row.className==='PrivateQaBootstr
 const qaVersionId='11111111-1111-4111-8111-111111111111',deploymentId='22222222-2222-4222-8222-222222222222';
 const workflowVersion='33333333-3333-4333-8333-333333333333';
 const credential='synthetic_fixture_token_only';
+const githubCredential='github_pat_SYNTHETIC_AF_0123456789';
 const iso=x=>new Date(x).toISOString();
 
 async function scenario(t,mode){
@@ -69,7 +70,10 @@ async function scenario(t,mode){
  t.after(()=>{globalThis.fetch=originalFetch;Date.now=originalNow;});
  Date.now=seed.now;
  globalThis.fetch=async(url,init)=>{
-  if(url.startsWith(SEED_GH))return seed.fetchImpl(url,init);
+  if(url.startsWith(SEED_GH)){
+   assert.equal(init.headers.Authorization,'Bearer '+githubCredential);
+   return seed.fetchImpl(url,init);
+  }
   assert(url.startsWith(root));
   assert.equal(init.method,'GET');
   assert.equal(init.redirect,'manual');
@@ -80,7 +84,8 @@ async function scenario(t,mode){
   assert(result);
   return seed.response({success:true,errors:[],messages:[],result});
  };
- const env={AFW_MCP_CLOSURE_READ_TOKEN:credential,AFW_QA_VERSION:{id:qaVersionId},AFW_QA_BOOTSTRAP:{get(){}},AFW_INDEPENDENT_CLOSURE:{}};
+ const env={AFW_MCP_CLOSURE_READ_TOKEN:credential,AFW_QA_GITHUB_READ_TOKEN:githubCredential,
+  AFW_QA_VERSION:{id:qaVersionId},AFW_QA_BOOTSTRAP:{get(){}},AFW_INDEPENDENT_CLOSURE:{}};
  const controller=new AbortController(),lease={signal:controller.signal,assertCurrent(){assert.equal(controller.signal.aborted,false);}};
  if(mode==='missing-credential')delete env.AFW_MCP_CLOSURE_READ_TOKEN;
  const id={toString:()=> 'a'.repeat(64)};

@@ -11,7 +11,9 @@ test('native bridge uses actual primary seed and fresh native pointer while dire
  const r=await f.api.readFiniteQaPublicationBridge(f.nativeOptions());
  assert.equal(r.qaPublicationBridgeVerified,true);assert.equal(r.qaCodeProvenanceVerified,false);assert.equal(r.scopeVerified,false);assert.equal(r.operationalReadiness,false);
  assert.equal(f.calls.length,14);assert(f.calls.every(x=>x.init.method==='GET'));
- const gh=f.calls.filter(x=>x.url.includes('api.github.com'));assert.equal(gh.length,11);assert(gh.every(x=>x.init.headers.Authorization===undefined));
+ const gh=f.calls.filter(x=>x.url.includes('api.github.com'));assert.equal(gh.length,11);
+ assert(gh.every(x=>x.init.headers.Authorization==='Bearer '+f.nativeEnv.AFW_QA_GITHUB_READ_TOKEN));
+ assert(f.calls.filter(x=>x.url.includes('api.cloudflare.com')).every(x=>x.init.headers.Authorization==='Bearer synthetic-native'));
 });
 for(const mode of ['version','binding','source','in-progress','pointer-between-awaits','native-version-between-awaits','late'])test('native bridge denies '+mode,async()=>{
  const f=await seedWorld();await f.api.issueFiniteMaterialSeed(f.options);if(mode!=='in-progress')f.complete();
