@@ -62,8 +62,8 @@ function sendNodeResponse(response, output) {
   return response.arrayBuffer().then((body) => output.end(Buffer.from(body)));
 }
 
-async function startHttpServer() {
-  const handler = createPublicMcpHttpHandler(dependencies(), ["127.0.0.1", "localhost"]);
+async function startHttpServer(overrides = {}) {
+  const handler = createPublicMcpHttpHandler({ ...dependencies(), ...overrides }, ["127.0.0.1", "localhost"]);
   const server = createServer(async (input, output) => {
     try {
       const address = server.address();
@@ -95,14 +95,28 @@ async function startHttpServer() {
   };
 }
 
-async function withHttpClient(mode, run) {
-  const runtime = await startHttpServer();
+async function withHttpClient(mode, run, overrides, legacyRevision) {
+  const runtime = await startHttpServer(overrides);
   const client = new Client(
     { name: `afw-http-${typeof mode === "string" ? mode : "pinned"}`, version: "1.0.0" },
     { capabilities: {}, versionNegotiation: { mode } },
   );
   try {
-    await client.connect(new StreamableHTTPClientTransport(runtime.endpoint));
+    // The SDK only pins modern revisions. Let it validate an actual legacy
+    // response after requesting the exact revision advertised by the AFW card.
+    const transport = new StreamableHTTPClientTransport(runtime.endpoint, {
+      fetch: (url, init) => {
+        if (legacyRevision && typeof init?.body === "string") {
+          const rpc = JSON.parse(init.body);
+          if (rpc.method === "initialize") {
+            rpc.params.protocolVersion = legacyRevision;
+            return fetch(url, { ...init, body: JSON.stringify(rpc) });
+          }
+        }
+        return fetch(url, init);
+      },
+    });
+    await client.connect(transport);
     await run(client, runtime.endpoint);
   } finally {
     await client.close().catch(() => undefined);
@@ -142,4 +156,127 @@ test("real HTTP client preserves stateless legacy compatibility", async () => {
     assert.match(client.getNegotiatedProtocolVersion(), /^2025-/);
     assert.deepEqual((await client.listTools()).tools.map((item) => item.name).sort(), [...MCP_TOOL_NAMES].sort());
   });
+});
+
+const guideIndexUri = "afw://guides/v1";
+const expectedToolNames = [
+  "audit_public_site",
+  "get_afw_methodology",
+  "get_public_registry_profile",
+  "verify_public_okf_release",
+];
+
+for (const [version, mode] of [["2026-07-28", { pin: "2026-07-28" }], ["2025-06-18", "legacy"]]) {
+  test("progressive resources use the public HTTP handler on " + version, async () => {
+    const calls = [];
+    const overrides = {
+      runPublicAudit: async (url) => {
+        calls.push(["audit", url]);
+        return dependencies().runPublicAudit();
+      },
+      verifyRemoteOkf: async (options) => {
+        calls.push(["okf", options.origin, options.release]);
+        return dependencies().verifyRemoteOkf();
+      },
+      getPublishedProfile: async (slug, profileVersion) => {
+        calls.push(["registry", slug, profileVersion]);
+        return profile(slug, profileVersion);
+      },
+    };
+
+    await withHttpClient(mode, async (client) => {
+      assert.equal(client.getNegotiatedProtocolVersion(), version);
+      const capabilities = client.getServerCapabilities();
+      assert.equal(Object.hasOwn(capabilities.extensions ?? {}, "io.modelcontextprotocol/skills"), false);
+      const toolsBefore = (await client.listTools()).tools;
+      const resourcesBefore = (await client.listResources()).resources;
+      assert.deepEqual(toolsBefore.map(({ name }) => name), expectedToolNames);
+      assert.ok(toolsBefore.every(({ annotations }) => annotations.readOnlyHint && !annotations.destructiveHint));
+      assert.ok(resourcesBefore.some(({ uri }) => uri === guideIndexUri));
+
+      async function readGuide(uri, bytes = 2500) {
+        const response = await client.readResource({ uri });
+        assert.equal(response.contents.length, 1);
+        const [item] = response.contents;
+        assert.equal(item.uri, uri);
+        assert.equal(item.mimeType, "application/json");
+        assert.ok(Buffer.byteLength(item.text, "utf8") <= bytes);
+        const envelope = JSON.parse(item.text);
+        assert.equal(envelope.contract, "agent-friendly-web.mcp-resource.v1");
+        assert.equal(envelope.data.contract, "agent-friendly-web.mcp-guide.v1");
+        assert.doesNotMatch(item.text, /https?:\/\/[^"\s]*\/(?:api|expediente|interno|private)(?:[/"?#]|$)|(?:token|password|secret)[_-]?value/i);
+        return envelope.data;
+      }
+
+      const index = await readGuide(guideIndexUri, 1200);
+      assert.equal(index.kind, "index");
+      assert.deepEqual(index.goals.map(({ id }) => id), ["audit-site", "create-site", "verify-evidence"]);
+      assert.ok(index.goals.every(({ uri }) => resourcesBefore.some((resource) => resource.uri === uri)));
+      assert.ok(index.goals.every((goal) => !Object.hasOwn(goal, "steps")));
+
+      const audit = await readGuide(index.goals[0].uri);
+      const auditStep = audit.steps.find(({ kind }) => kind === "tool");
+      assert.deepEqual(auditStep.inputs.map(({ name, type, required }) => [name, type, required]), [["url", "string", true]]);
+      assert.equal(auditStep.name, "audit_public_site");
+
+      const create = await readGuide(index.goals[1].uri);
+      const creationDetail = await readGuide(create.steps.find(({ kind }) => kind === "resource").uri);
+      assert.deepEqual(creationDetail.checklist.map(({ stage }) => stage), ["AF-1", "AF-2"]);
+      assert.ok(create.steps.some(({ kind }) => kind === "consent_gate"));
+      const methodology = create.steps.find(({ name }) => name === "get_afw_methodology");
+      assert.deepEqual(methodology.arguments, { section: "levels" });
+
+      const verify = await readGuide(index.goals[2].uri);
+      const okfResourceUri = verify.steps.find(({ kind }) => kind === "resource").uri;
+      const okfResource = await client.readResource({ uri: okfResourceUri });
+      assert.equal(JSON.parse(okfResource.contents[0].text).data.release, "v0.2");
+      const okf = verify.steps.find(({ name }) => name === "verify_public_okf_release");
+      assert.deepEqual(okf.arguments, { release: "v0.2" });
+      const registry = verify.steps.find(({ name }) => name === "get_public_registry_profile");
+      assert.deepEqual(registry.inputs.map(({ name, type, required }) => [name, type, required]), [
+        ["slug", "string", true], ["version", "integer", false],
+      ]);
+      assert.deepEqual(calls, []);
+
+      async function callStep(step, inputs = {}) {
+        const result = await client.callTool({ name: step.name, arguments: { ...step.arguments, ...inputs } });
+        assert.equal(result.isError, undefined);
+        return result.structuredContent.result;
+      }
+      assert.equal((await callStep(auditStep, { url: "https://example.com" })).report.target, "https://example.com");
+      assert.equal((await callStep(methodology)).levels.length, 6);
+      assert.equal((await callStep(okf)).verification.valid, true);
+      assert.equal((await callStep(registry, { slug: "tokenizart", version: 3 })).profile.version, 3);
+      assert.deepEqual(calls, [
+        ["audit", "https://example.com"],
+        ["okf", "https://agentfriendlyweb.dev", "v0.2"],
+        ["registry", "tokenizart", 3],
+      ]);
+
+      for (const uri of [
+        guideIndexUri + "/fixture-private-label",
+        guideIndexUri + "?label=fixture-private-label",
+        guideIndexUri + "/create-site#fixture-private-label",
+      ]) {
+        await assert.rejects(
+          client.readResource({ uri }),
+          (error) => error.code === -32602 && (mode === "legacy"
+            ? !error.data?.uri || error.data.uri === uri
+            : !error.message.includes("fixture-private-label")),
+        );
+      }
+      assert.deepEqual((await client.listTools()).tools, toolsBefore);
+      assert.deepEqual((await client.listResources()).resources, resourcesBefore);
+    }, overrides, mode === "legacy" ? version : undefined);
+  });
+}
+
+test("public MCP fails closed when a guide response exceeds its UTF-8 byte budget", async () => {
+  await withHttpClient({ pin: "2026-07-28" }, async (client) => {
+    assert.ok((await client.listResources()).resources.some(({ uri }) => uri === guideIndexUri));
+    await assert.rejects(
+      client.readResource({ uri: guideIndexUri }),
+      (error) => !error.message.includes("fixture-overflow"),
+    );
+  }, { now: () => "fixture-overflow" + "ñ".repeat(1800) });
 });

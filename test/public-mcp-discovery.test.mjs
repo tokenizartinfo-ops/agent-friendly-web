@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { MCP_RESOURCE_URIS } from "../lib/public-mcp.mjs";
+import { MCP_GUIDE_CONTRACT, MCP_GUIDE_INDEX_URI, MCP_GUIDE_SCHEMA, MCP_GUIDE_TEXT_BYTE_LIMIT } from "../lib/public-mcp-guides.mjs";
 
 const root = new URL("../", import.meta.url);
 const expectedTools = [
@@ -8,12 +10,6 @@ const expectedTools = [
   "get_afw_methodology",
   "get_public_registry_profile",
   "verify_public_okf_release",
-];
-const expectedResources = [
-  "afw://capabilities/v1",
-  "afw://methodology/v1",
-  "afw://okf/v0.2",
-  "afw://readiness/v1",
 ];
 
 async function read(path) {
@@ -29,7 +25,14 @@ test("deployed MCP cards expose the exact public read-only contract", async () =
     assert.equal(card.endpoint.stateless, true);
     assert.ok(card.endpoint.protocol_versions.includes("2026-07-28"));
     assert.deepEqual(card.tools.map((tool) => tool.name), expectedTools);
-    assert.deepEqual(card.resources.map((resource) => resource.uri), expectedResources);
+    assert.deepEqual(card.resources.map((resource) => resource.uri), [...MCP_RESOURCE_URIS]);
+    assert.deepEqual(card.guide_index, {
+      uri: MCP_GUIDE_INDEX_URI,
+      contract: MCP_GUIDE_CONTRACT,
+      schema: MCP_GUIDE_SCHEMA,
+      max_index_bytes: MCP_GUIDE_TEXT_BYTE_LIMIT.index,
+      max_resource_bytes: MCP_GUIDE_TEXT_BYTE_LIMIT.guide,
+    });
     assert.equal(card.authentication.type, "none");
     assert.equal(card.authentication.scope, "public-data-only");
     assert.ok(card.blocked_actions.includes("website-mutation"));
