@@ -11,7 +11,8 @@ const slot='afw-own-successor-closure-v1';
 const policies=['AFW_QA_HTTP_POLICY','AFW_QA_PREREGISTRATION','AFW_QA_CHALLENGE_IDENTITY','AFW_MCP_CLOSURE_POLICY','AFW_MCP_READER_PROBE_POLICY','AFW_MCP_PUBLISHER_PROBE_POLICY','AFW_MCP_CLOSURE_DISPATCH_POLICY'];
 const fail=()=>{throw Error('Closed pre-entry custody unavailable');};
 const stages=new Set(['read_scope','actor_context',
- 'reader_http','reader_headers','reader_identity','publisher_http','publisher_headers','publisher_identity','historical_guard']);
+ 'reader_http','reader_headers','reader_identity','publisher_http','publisher_headers','publisher_identity','historical_guard','historical_reconciliation',
+ 'prior_journal','github_read','custody_receipt']);
 function blocked(diagnostic){
  const stage=diagnostic?.stage;
  const status=diagnostic?.httpStatus;
@@ -49,10 +50,11 @@ function observation(r,g,priorPreparation,githubRead){
  return receipt({purpose,status:'observed',observationId:g.context.id,sourceRevision:g.context.sourceRevision,
   releaseZipSha256:g.context.releaseZipSha256,qaVersionId:g.versionId,observedAt:g.check(),reader:r.reader,publisher:r.publisher,guardVerified:true,
   scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,priorPreparation,
-  ...(githubRead?{githubRead}:{})},g);
+  ...(githubRead?{githubRead}:{}),...(r.historicalGrant?{historicalGrant:r.historicalGrant}:{})},g);
 }
 export class IndependentClosure extends BaselineClosure{
  async readPreEntryCustody(...args){
+  let stage;
   try{
    if(args.length!==2)fail();
    const g=guard(this.env,args[0],args[1],15000),ctx=this.ctx,env=this.env,storage=ctx.storage,actor=ctx.id;
@@ -60,13 +62,16 @@ export class IndependentClosure extends BaselineClosure{
    const value=await readFinitePreEntryCustody({ctx,env});
    g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor||actor.toString()!==g.ns.idFromName(slot).toString())fail();
    if(value?.status==='unavailable')return JSON.stringify(blocked(value.diagnostic));
+   stage='prior_journal';
    const prior=await inspectPriorFinitePreparation({storage,check:g.check});
    g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor)fail();
+   stage='github_read';
    const githubRead=env[QA_GITHUB_READ_BINDING]===undefined?null:
     await observeClosedQaGithubRead({env,sourceRevision:g.context.sourceRevision,check:g.check});
    g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor)fail();
+   stage='custody_receipt';
    return JSON.stringify(observation(value,g,prior,githubRead));
-  }catch{return JSON.stringify(blocked());}
+  }catch{return JSON.stringify(blocked({stage}));}
  }
 }
 export class PrivateQaBootstrap extends BaselineBootstrap{

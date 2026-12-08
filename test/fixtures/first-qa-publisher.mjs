@@ -15,7 +15,10 @@ export function firstQaPublisherBaselines({external=false}={}){
  const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
  f.version=q.id;const baseline=f.versions[q.id];
  Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
- baseline.bindings=baseline.bindings.filter(binding=>binding.name!=='AFW_QA_GITHUB_READ_TOKEN');
+ const historyNames=['AFW_RELEASE_EVENTS_NODE','RELEASE_DB'];
+ const canary=f.versions[f.pins.canary.id];
+ canary.bindings.push(...baseline.bindings.filter(b=>historyNames.includes(b.name)));
+ baseline.bindings=baseline.bindings.filter(b=>b.name!=='AFW_QA_GITHUB_READ_TOKEN'&&!historyNames.includes(b.name));
  baseline.main_module='closed-rollback.mjs';baseline.exports={IndependentClosure:{type:'durable-object',storage:'sqlite'},PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}};
  if(external)baseline.bindings=baseline.bindings.filter(b=>!['AFW_FINITE_DOSSIER_REVIEW_RECEIVER','AFW_QA_NAMED_CONFIRMATION'].includes(b.name));
  for(const b of baseline.bindings)if(b.name.endsWith('_ENABLED'))b.text='false';
@@ -48,7 +51,10 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
  const sourceModule=(name,text)=>({name,content_type:'application/javascript+module',content_base64:Buffer.from(text).toString('base64')});
  const witness={...structuredClone(baseline),id:witnessId,main_module:'index.mjs',urls:[],
   annotations:{'workers/tag':intentId,'workers/message':custodyMessage},
-  bindings:[...baseline.bindings,{name:'AFW_QA_GITHUB_READ_TOKEN',type:'secret_text'}],
+  bindings:[...baseline.bindings,{name:'AFW_QA_GITHUB_READ_TOKEN',type:'secret_text'},
+   {name:'RELEASE_DB',type:'d1',id:'6a728254-1494-4039-802e-b39288a55fcc',database_id:'6a728254-1494-4039-802e-b39288a55fcc'},
+   {name:'AFW_RELEASE_EVENTS_NODE',type:'durable_object_namespace',namespace_id:'d6fc71552de7494a863aca20365a572d',
+    class_name:'AfwOwnEventNode',script_name:'agent-friendly-web-delegated-canary'}],
   modules:[...baseline.modules,sourceModule('index.mjs',SYN_CUSTODY_WRAPPER),sourceModule('pre-entry-custody-context.mjs',contextSource(context))]};
  const custodyDeployment={id:activationDeploymentId,strategy:'percentage',created_on:new Date(started+90000).toISOString(),
   annotations:{'workers/message':custodyMessage},versions:[{version_id:witnessId,percentage:100}]};
@@ -102,6 +108,8 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    if(state.mode==='witness-archive')v.modules[2].content_base64=Buffer.from(contextSource({...context,releaseZipSha256:'0'.repeat(64)})).toString('base64');
    if(state.mode==='witness-binding')v.bindings=v.bindings.filter(b=>b.name!=='AFW_MCP_CLOSURE_READ_TOKEN');
    if(state.mode==='witness-github-binding')v.bindings=v.bindings.filter(b=>b.name!=='AFW_QA_GITHUB_READ_TOKEN');
+   if(state.mode==='witness-other-history-db')v.bindings.find(b=>b.name==='RELEASE_DB').database_id=q.id;
+   if(state.mode==='witness-foreign-history-namespace')v.bindings.find(b=>b.name==='AFW_RELEASE_EVENTS_NODE').script_name='foreign-worker';
    return response(v);
   }
   if(init.method==='POST'){

@@ -143,6 +143,7 @@ ${retentionMethods("createPrivateQaFiniteInitialMaterial({ctx:this.ctx,env:this.
    let result;
    if(req.url===CF+'/tokens/verify')result={id:'9aa97ad1fc9afe3021cf69ea497d5190',status:'active',expires_on:new Date(approval+60000).toISOString(),not_before:null};
    else if(req.url===CF+'/workers/scripts/agent-friendly-web-independent-closure-qa/deployments?per_page=1')result=w.pointer;
+   else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/'+x.archive.id){assert.equal(req.method,'GET');result=structuredClone(x.archive);}
    else{assert.equal(req.url,CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/2607abae-cec3-4e35-89eb-8b8572262b54?include=modules');result=structuredClone(x.metadata);}
    value={success:true,errors:[],messages:[],result};
   }
@@ -184,7 +185,9 @@ test('C2-A actual native B1+B2+C1 composition retains private factual material, 
   assert.throws(()=>encodeFiniteInitialMaterialRecord('InitialMaterial',oversized));
   const after=await f.stub.snapshot();for(const pair of before)assert.deepEqual(after.find(x=>x[0]===pair[0]),pair);
   assert.equal(after.some(x=>x[0]==='afw.qa-finite-trial.v1:head'),false);
-  assert.equal(f.requests.filter(x=>x.startsWith(GH)).length,16);assert.equal(f.requests.filter(x=>x.startsWith(CF)).length,6);
+  assert.equal(f.requests.filter(x=>x.startsWith(GH)).length,16);
+  assert.equal(f.requests.filter(url=>url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/'+f.x.archive.id).length,2);
+  assert.equal(f.requests.filter(x=>x.startsWith(CF)).length,8);
   assert.equal(after.filter(x=>x[0].startsWith('afw.finite-initial-preparation.v1:')).length,4);
   for(const mode of ['concurrent','claim-ack-unknown','claim-not-committed','material-ack-unknown','ack-write-failed']){
    const stub=f.namespace.get(f.namespace.idFromName('SYN-store-'+mode));

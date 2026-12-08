@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import historical from '../../scripts/mcp-finite-r2-historical-inputs.json' with {type:'json'};
+import canaryHistory from '../../scripts/mcp-qa-legacy-historical-context.json' with {type:'json'};
 import {QA_CLOUD_CLOSED_PINS as pins} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 import {createQaPreEntryCustodyContext} from '../../lib/mcp-qa-finite-pre-entry-context.mjs';
 const repo={id:1347578006,full_name:'tokenizartinfo-ops/agent-friendly-web'};
@@ -27,7 +28,8 @@ export function preEntryEvidenceFixture(options={}){
  const receipt={purpose:'afw.qa-pre-entry-custody.v3',status:'observed',observationId:context.id,sourceRevision,
   releaseZipSha256:zip,qaVersionId:candidate,observedAt:start+101000,reader:{...role},publisher:{...role},
   guardVerified:true,scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,
-  githubRead:{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200}};
+  githubRead:{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200},
+  historicalGrant:{controlHash:canaryHistory.controlHash,cancellationVerified:true,revocationVerified:true}};
  const deployments=Object.fromEntries(Object.entries({qa:pins.qaClosed,canary:pins.canary,operator:pins.operator}).map(([name,pin])=>
   [name,{versionId:pin.id,deploymentId:name==='qa'?restored:pin.deploymentId}]));
  const profiles=Object.fromEntries(Object.entries({qa:pins.qaClosed,canary:pins.canary,operator:pins.operator}).map(([name,pin])=>
