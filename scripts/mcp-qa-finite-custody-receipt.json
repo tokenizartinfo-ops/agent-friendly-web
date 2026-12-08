@@ -2,11 +2,11 @@
   "purpose": "afw.finite-gha-custody-receipt.v1",
   "accountId": "85d0d5dadac3341a564f22ce885e9eec",
   "tokenKind": "account",
-  "tokenId": "761a5d01ef28afce589fac0b2da0f6d4",
-  "metadataObservedAt": "2026-12-03T21:49:23Z",
-  "identityObservedAt": "2026-12-03T21:42:51.857Z",
+  "tokenId": "2953216dee93f0ee77650d0003c77e1b",
+  "metadataObservedAt": "2026-12-08T18:03:29.016Z",
+  "identityObservedAt": "2026-12-08T18:01:37.242Z",
   "notBefore": null,
-  "expiresAt": "2026-12-08T02:59:59Z",
+  "expiresAt": "2026-12-15T02:59:59Z",
   "policyHash": "9b44285e0eaf0b0d5d5c9e2018aac576563a2a7ffb76c20c62cf0941b5dfbc69",
   "permissionGroupIds": [
     "1b68681d11f443a4979c6d08c3211f13",
@@ -17,9 +17,9 @@
   "sourceQualification": "dated-static-policy-with-unchanged-policy-operator-assumption",
   "scopeVerified": false,
   "identityEvidence": {
-    "runId": 47209506534,
-    "jobId": 144622795815,
-    "artifactId": 15776736860
+    "runId": 48125235075,
+    "jobId": 147686310340,
+    "artifactId": 16197066647
   },
-  "metadataEvidence": "Cloudflare exact account token metadata after adding only individual content read for agent-friendly-web-finite-review-qa. SHA-256 of JSON.stringify([domain, sortedGrantTuples]) under afw.qa-custody-effective-grants.v1; tuples are [effect, group, scope, resource or null, value]."
+  "metadataEvidence": "Cloudflare token metadata confirmed the same effective AFW controller grants following renewal. SHA-256 of JSON.stringify([domain, sortedGrantTuples]) under afw.qa-custody-effective-grants.v1; tuples are [effect, group, scope, resource or null, value]."
 }

@@ -108,7 +108,7 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    f.requests.push({url:u,init});const body=JSON.parse(init.body);
    if(p.endsWith('/versions')){
     posts.upload++;assert.equal(u.searchParams.get('deploy'),'false');assert.equal(body.modules.length,1);assert.deepEqual(body.bindings.filter(b=>b.type==='inherit').map(b=>[b.name,b.version_id]).sort(),
-     [['AFW_MCP_CLOSURE_PUBLISH_TOKEN',witnessId],['AFW_MCP_CLOSURE_READ_TOKEN',witnessId]]);
+     [['AFW_MCP_CLOSURE_PUBLISH_TOKEN',witnessId],['AFW_MCP_CLOSURE_READ_TOKEN',witnessId],['AFW_QA_GITHUB_READ_TOKEN',witnessId]]);
     f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone((b.version_id===witnessId?witness:baseline).bindings.find(x=>x.name===b.name)):b)};
     if(state.mode==='module')f.versions[candidate].modules[0].content_base64=Buffer.from('drift').toString('base64');
     if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
