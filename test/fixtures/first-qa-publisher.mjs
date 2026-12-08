@@ -15,7 +15,10 @@ export function firstQaPublisherBaselines({external=false}={}){
  const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
  f.version=q.id;const baseline=f.versions[q.id];
  Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
- baseline.bindings=baseline.bindings.filter(binding=>binding.name!=='AFW_QA_GITHUB_READ_TOKEN');
+ const historyNames=['AFW_RELEASE_EVENTS_NODE','RELEASE_DB'];
+ const canary=f.versions[f.pins.canary.id];
+ canary.bindings.push(...baseline.bindings.filter(b=>historyNames.includes(b.name)));
+ baseline.bindings=baseline.bindings.filter(b=>b.name!=='AFW_QA_GITHUB_READ_TOKEN'&&!historyNames.includes(b.name));
  baseline.main_module='closed-rollback.mjs';baseline.exports={IndependentClosure:{type:'durable-object',storage:'sqlite'},PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}};
  if(external)baseline.bindings=baseline.bindings.filter(b=>!['AFW_FINITE_DOSSIER_REVIEW_RECEIVER','AFW_QA_NAMED_CONFIRMATION'].includes(b.name));
  for(const b of baseline.bindings)if(b.name.endsWith('_ENABLED'))b.text='false';

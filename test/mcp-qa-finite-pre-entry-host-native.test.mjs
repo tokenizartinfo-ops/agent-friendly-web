@@ -177,7 +177,7 @@ hostTest('closed custody authenticates exactly three GitHub reads and does not c
     assert.equal(r.status,'observed',JSON.stringify({receipt:r,calls:f.calls}));
     assert.deepEqual(r.githubRead,{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200});
    }
-   else assert.equal(r.status,'blocked');
+   else {assert.equal(r.status,'blocked');assert.deepEqual(r.diagnostic,{stage:'github_read',httpStatus:null});}
    assert.equal(f.calls.filter(x=>x.url.startsWith('https://api.github.com/')).length,3);
    assert.equal(await f.stub.snapshot(),before);
    assert.equal(JSON.stringify(r).includes('SYN provider details'),false);
