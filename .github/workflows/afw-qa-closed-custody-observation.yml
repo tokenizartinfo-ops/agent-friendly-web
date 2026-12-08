@@ -36,6 +36,7 @@ jobs:
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           AFW_MCP_CLOSURE_READ_TOKEN: ${{ secrets.AFW_MCP_CLOSURE_READ_TOKEN }}
           AFW_MCP_CLOSURE_PUBLISH_TOKEN: ${{ secrets.AFW_MCP_CLOSURE_PUBLISH_TOKEN }}
+          AFW_QA_GITHUB_READ_TOKEN: ${{ secrets.AFW_QA_GITHUB_READ_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/qa-closed-custody-observation.mjs observe
       - uses: actions/upload-artifact@v4
@@ -45,4 +46,3 @@ jobs:
           path: afw-qa-closed-custody-result.json
           if-no-files-found: error
           retention-days: 7
-

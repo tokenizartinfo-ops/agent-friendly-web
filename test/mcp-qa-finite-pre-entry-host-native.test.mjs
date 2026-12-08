@@ -96,8 +96,25 @@ async function fixture(mode='normal'){
  const bindings={SYNTHETIC_MODE:mode,AFW_QA_VERSION:{id:'11111111-1111-4111-8111-111111111111'},AFW_MCP_CLOSURE_READ_TOKEN:'synthetic-native-reader',AFW_MCP_CLOSURE_PUBLISH_TOKEN:'synthetic-native-publisher',...Object.fromEntries(PRIVATE_QA_CLOSED_FLAGS.map(k=>[k,'false'])),...Object.fromEntries(policies.map(k=>[k,'']))};
  if(mode==='open')bindings.AFW_MCP_CLOSURE_ENABLED='true';
  if(mode==='missing-holder')delete bindings.AFW_MCP_CLOSURE_PUBLISH_TOKEN;
+ const githubReader='github_pat_SYNTHETIC_AF_0123456789';
+ const githubBase='https://api.github.com/repos/tokenizartinfo-ops/agent-friendly-web';
+ if(mode.startsWith('github-'))bindings.AFW_QA_GITHUB_READ_TOKEN=githubReader;
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings,d1Databases:{RELEASE_DB:'custody-db'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'Actor',useSQLite:true,uniqueKey:'pre-entry-fixture'}},workflows:{FLOW:{name:'afw-own-qa-private-bootstrap',className:'PrivateQaBootstrap'}},outboundService:async req=>{
   calls.push({url:req.url,method:req.method});assert.equal(req.method,'GET');
+  if(req.url.startsWith(githubBase+'/')){
+   assert.equal(req.headers.get('authorization'),'Bearer '+githubReader);
+   const historic='b8fa99bdefcfebb0192cf9b638708596517fd080',date='2026-12-07T21:56:08Z';
+   const headers={date:new Date().toUTCString()};
+   if(req.url===githubBase+'/git/ref/heads/main')return Response.json({ref:'refs/heads/main',object:{type:'commit',sha:source}},{headers});
+   if(req.url===githubBase+'/actions/runs/47925627608')return Response.json({id:47925627608,head_sha:historic,
+    run_attempt:1,event:'issue_comment',status:'completed',conclusion:'success',
+    repository:{id:1347578006,full_name:'tokenizartinfo-ops/agent-friendly-web'}},{headers});
+   assert.equal(req.url,githubBase+'/issues/comments/7497368560');
+   if(mode==='github-forbidden')return Response.json({message:'SYN provider details'},{status:403,headers});
+   return Response.json({id:7497368560,user:{id:290715446,login:'tokenizartinfo-ops',type:'User'},author_association:'OWNER',
+    issue_url:githubBase+'/issues/497',created_at:date,updated_at:date,
+    body:'/afw-qa-finite-prepare v1 '+historic+' 32c5a81c-4d90-4de7-b4c6-604218c2b4d9'},{headers});
+  }
   if(mode==='hold'&&req.url.endsWith('/tokens/verify')&&!held){held=true;await new Promise(r=>{release=r;});}
   let result;
   if(mode==='reader-unauthorized'&&req.url.endsWith('/tokens/verify')){
@@ -150,6 +167,23 @@ hostTest('closed custody reports a correlated interrupted entry and preserves th
   assert.equal(Object.hasOwn(p,'ids'),false);
   assert.equal(await f.stub.snapshot(),before);
  }finally{await f.mf.dispose();}
+});
+hostTest('closed custody authenticates exactly three GitHub reads and does not change history',async()=>{
+ for(const mode of ['github-allowed','github-forbidden']){
+  const f=await fixture(mode);
+  try{
+   const before=await f.stub.snapshot(),r=await f.run();
+   if(mode==='github-allowed'){
+    assert.equal(r.status,'observed',JSON.stringify({receipt:r,calls:f.calls}));
+    assert.deepEqual(r.githubRead,{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200});
+   }
+   else assert.equal(r.status,'blocked');
+   assert.equal(f.calls.filter(x=>x.url.startsWith('https://api.github.com/')).length,3);
+   assert.equal(await f.stub.snapshot(),before);
+   assert.equal(JSON.stringify(r).includes('SYN provider details'),false);
+   assert.equal(JSON.stringify(r).includes('github_pat_'),false);
+  }finally{await f.mf.dispose();}
+ }
 });
 for(const mode of ['open','expired','bad-source','tampered-window','missing-holder'])hostTest('closed host rejects '+mode,async()=>{const f=await fixture(mode);try{assert.notEqual((await f.run()).status,'observed');assert.equal(f.calls.length,0);}finally{await f.mf.dispose();}});
 hostTest('selector and wrong actor cannot start custody reads',async()=>{const f=await fixture();try{

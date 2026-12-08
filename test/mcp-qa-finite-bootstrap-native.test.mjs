@@ -34,7 +34,7 @@ ${retentionMethods("readPrivateQaFiniteBootstrap({ctx:this.ctx,env:this.env},par
  const built=await build({metafile:true,stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,platform:'neutral',format:'esm',target:'es2022',external:['node:*','cloudflare:*'],define:{'globalThis.__AFW_FINITE_BOOTSTRAP_SOURCE__':JSON.stringify(w.expected)},plugins:[{name:'explicit-SYN-custody-boundary',setup(b){b.onLoad({filter:/mcp-qa-finite-bootstrap-native\.mjs$/},()=>({contents:source,loader:'js'}));b.onLoad({filter:/mcp-qa-finite-initial-custody-profile\.mjs$/},()=>({contents:productionExpiry?custody:custody.replace(DECLARATION,String(approval)).replace(/const approvedRenewals=Object\.freeze\([^\n]*\);/,'const approvedRenewals=Object.freeze([]);'),loader:'js'}));}}]});
  await captureRetentionBuild('bootstrap',built);
  const f={w,mode:'normal',requests:[],pointerReads:0,held:null,approval};
- const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings:{AFW_QA_VERSION:{id:UUID},AFW_MCP_CLOSURE_READ_TOKEN:'SYN-native-token'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'Check',useSQLite:true,uniqueKey:'bootstrap-c1'}},script:built.outputFiles[0].text,outboundService:async req=>{
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings:{AFW_QA_VERSION:{id:UUID},AFW_MCP_CLOSURE_READ_TOKEN:'SYN-native-token',AFW_QA_GITHUB_READ_TOKEN:'github_pat_SYNTHETIC_AF_0123456789'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'Check',useSQLite:true,uniqueKey:'bootstrap-c1'}},script:built.outputFiles[0].text,outboundService:async req=>{
   f.requests.push({url:req.url,authorization:req.headers.get('authorization')});assert.equal(req.method,'GET');
   if(f.mode==='held')await new Promise(resolve=>{f.held=resolve;});
   let value;
@@ -49,7 +49,7 @@ ${retentionMethods("readPrivateQaFiniteBootstrap({ctx:this.ctx,env:this.env},par
     value={success:true,errors:[],messages:[],result:p};
    }
   }else{
-   assert(req.url.startsWith(GH));assert.equal(req.headers.get('authorization'),null);
+   assert(req.url.startsWith(GH));assert.equal(req.headers.get('authorization'),'Bearer github_pat_SYNTHETIC_AF_0123456789');
    value=await w.get(req.url.slice(GH.length));
    if(f.mode==='ref-drift'&&req.url.endsWith(w.refPath)&&f.requests.filter(x=>x.url===req.url).length%2===0)value.object.sha='0'.repeat(40);
    if(f.mode==='wrong-body'&&req.url.includes('/git/tags/'))value.message=value.message.replace('"index.mjs"','"wrong.mjs"');
@@ -65,7 +65,7 @@ test('actual workerd DO reader returns bounded bridge facts with direct/source a
  assert.equal(r.qaPublicationBridgeVerified,true);assert.equal(r.qaCodeProvenanceVerified,false);
  for(const k of ['sourceIdentityVerified','scopeVerified','authorizesEffects','operationalReadiness','completePackage','historicalRefNonmutationVerified'])assert.equal(r[k],false);
  assert.equal(r.repositoryWriterTrustAssumed,true);assert.equal(f.requests.length,14);
- assert.equal(f.requests.filter(x=>x.authorization).length,3);assert(f.requests.every(x=>!x.url.includes('/versions/')));
+ assert.equal(f.requests.filter(x=>x.authorization==='Bearer SYN-native-token').length,3);assert(f.requests.every(x=>!x.url.includes('/versions/')));
  assert.equal(JSON.stringify(r).includes('SYN-native-token'),false);
 });
 for(const mode of ['wrong-token','expired-token','wrong-qa','pointer-drift','ref-drift','wrong-body','unfinished','stale','cached'])test('native actual reader rejects '+mode,async t=>{

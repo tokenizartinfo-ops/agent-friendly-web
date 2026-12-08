@@ -121,7 +121,9 @@ function compareFinitePreEntryEvidence(input){
    qaRestorationDeploymentId:restorationDeploymentId,observedAt:new Date(receipt.observedAt).toISOString(),
    restoredAt:new Date(restoredAt).toISOString(),completePackage:false,authorizesDeployment:false,operationalReadiness:false});
   return {matched,witness:Object.freeze({versionId:candidateVersionId,activationDeploymentId,intentId:command.intentId,
-   context,wrapperSha256:command.wrapperSha256,queuedAt:queued,expiresAt:Math.min(timestamp(receipt.reader.expiresAt),timestamp(receipt.publisher.expiresAt))})};
+   context,wrapperSha256:command.wrapperSha256,queuedAt:queued,
+   ...(receipt.githubRead?.verified===true?{githubReadVerified:true}:{}),
+   expiresAt:Math.min(timestamp(receipt.reader.expiresAt),timestamp(receipt.publisher.expiresAt))})};
  }catch{fail();}
 }
 

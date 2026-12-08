@@ -4,6 +4,7 @@ import {isAbsolute,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assertQaLifecycleWindow,validateQaPreEntryCustodyCommand} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
 import {runQaClosedCustodyObservation} from '../lib/mcp-qa-cloud-clone.mjs';
+import {QA_GITHUB_READ_BINDING,readQaGithubCredential} from '../lib/mcp-qa-github-read.mjs';
 
 const fail=()=>{throw Error('Closed QA custody entry unavailable');};
 const receiptPath='afw-qa-closed-custody-result.json';
@@ -50,7 +51,7 @@ try{
   stage='r2_and_compiler';
   const readCredential=env.AFW_R2_BACKUPS_READ_URL;
   delete env.AFW_R2_BACKUPS_READ_URL;
-  if([env.AFW_QA_CLOSED_TOKEN,env.GITHUB_TOKEN,env.AFW_MCP_CLOSURE_READ_TOKEN,env.AFW_MCP_CLOSURE_PUBLISH_TOKEN]
+  if([env.AFW_QA_CLOSED_TOKEN,env.GITHUB_TOKEN,env.AFW_MCP_CLOSURE_READ_TOKEN,env.AFW_MCP_CLOSURE_PUBLISH_TOKEN,env[QA_GITHUB_READ_BINDING]]
    .some(value=>value!==undefined))fail();
   const {prepareQaClosedCustodyArtifact}=await import('./build-finite-native-package.mjs');
   const {releaseZipSha256,artifact}=await prepareQaClosedCustodyArtifact({cwd,sourceRevision:admission.sourceRevision},readCredential);
@@ -67,9 +68,11 @@ try{
   const prepared=await boundedJson(artifactPath,200000,true);
   if(prepared?.intentId!==admission.intentId||prepared.releaseZipSha256!==admission.releaseZipSha256)fail();
   stage='controller';
+  const githubReadCredential=readQaGithubCredential(env);
+  delete env[QA_GITHUB_READ_BINDING];
   const result=await runQaClosedCustodyObservation({admission,credential:env.AFW_QA_CLOSED_TOKEN,
    githubCredential:env.GITHUB_TOKEN,fetchImpl:fetch,now,artifact:prepared.artifact,
-   readerCredential:env.AFW_MCP_CLOSURE_READ_TOKEN,publisherCredential:env.AFW_MCP_CLOSURE_PUBLISH_TOKEN});
+   readerCredential:env.AFW_MCP_CLOSURE_READ_TOKEN,publisherCredential:env.AFW_MCP_CLOSURE_PUBLISH_TOKEN,githubReadCredential});
   stage='settlement';
   let valid=true;
   try{assertQaLifecycleWindow(admission,'cleanup');}catch{valid=false;}
