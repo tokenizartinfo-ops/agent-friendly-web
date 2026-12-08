@@ -80,6 +80,14 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
  const expectedExports=['IndependentClosure','PrivateQaBootstrap','PrivateQaNamedConfirmation','PrivateQaPreregistration','default'];
  const compiled=await build({absWorkingDir:cwd,entryPoints:[custodyProbeEntry],bundle:true,write:false,
   format:'esm',platform:'neutral',target:'es2022',external:['node:*','cloudflare:*',...assemblyInputs],
+  // The closed reader uses only lifetime bookkeeping from stage-work. The
+  // owner-preparation module has no registration side effects and its HTTP
+  // handlers and workflow YAML parser are outside this read-only bundle.
+  plugins:[{name:'closed-reader-imports',setup(builder){
+   builder.onResolve({filter:/^\.\/mcp-qa-finite-owner-preparation\.mjs$/},args=>
+    resolve(args.importer)===resolve(cwd,'lib/mcp-qa-finite-stage-work.mjs')
+     ?{path:resolve(args.resolveDir,args.path),sideEffects:false}:undefined);
+  }}],
   legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,keepNames:true,metafile:true});
  const outputs=Object.values(compiled.metafile.outputs);
  if(outputs.length!==1||compiled.outputFiles.length!==1||!compiled.metafile.inputs[custodyProbeEntry]||

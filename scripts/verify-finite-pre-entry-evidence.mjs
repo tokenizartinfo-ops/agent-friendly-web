@@ -123,6 +123,7 @@ function compareFinitePreEntryEvidence(input){
   return {matched,witness:Object.freeze({versionId:candidateVersionId,activationDeploymentId,intentId:command.intentId,
    context,wrapperSha256:command.wrapperSha256,queuedAt:queued,
    ...(receipt.githubRead?.verified===true?{githubReadVerified:true}:{}),
+   ...(receipt.historicalGrant?.cancellationVerified===true?{historicalGrantVerified:true}:{}),
    expiresAt:Math.min(timestamp(receipt.reader.expiresAt),timestamp(receipt.publisher.expiresAt))})};
  }catch{fail();}
 }

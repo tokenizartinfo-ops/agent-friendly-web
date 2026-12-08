@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import historical from '../scripts/mcp-qa-legacy-historical-context.json' with {type:'json'};
 import {createQaPreEntryCustodyContext,readQaPreEntryCustodyContext,renderQaPreEntryCustodyModule,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
 
 const window={sourceRevision:'b'.repeat(40),releaseZipSha256:'a'.repeat(64),startAt:1000,expiresAt:61000};
@@ -59,6 +60,16 @@ test('accepts a bounded runtime receipt only for the exact QA candidate and arch
  assert.equal(Object.isFrozen(actual),true);
  assert.equal(Object.isFrozen(actual.reader),true);
  assert.equal(Object.isFrozen(actual.publisher),true);
+});
+
+test('closed grant evidence requires the original withdrawal and its native cancellation',()=>{
+ const {binding,output}=custodyReceipt();
+ const grant={controlHash:historical.controlHash,cancellationVerified:true,revocationVerified:true};
+ const read=historicalGrant=>validateQaPreEntryCustodyReceipt({...binding,output:{...output,historicalGrant}});
+ assert.deepEqual(read(grant).historicalGrant,grant);
+ for(const mutation of [{controlHash:'a'.repeat(64)},{revocationVerified:false},{cancellationVerified:false},{grantId:'foreign'}]){
+  assert.throws(()=>read({...grant,...mutation}));
+ }
 });
 
 test('rejects a foreign archive, older run, different deployment and promoted evidence',()=>{

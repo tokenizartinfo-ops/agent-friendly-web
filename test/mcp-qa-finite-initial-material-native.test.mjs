@@ -143,6 +143,7 @@ ${retentionMethods("createPrivateQaFiniteInitialMaterial({ctx:this.ctx,env:this.
    let result;
    if(req.url===CF+'/tokens/verify')result={id:'9aa97ad1fc9afe3021cf69ea497d5190',status:'active',expires_on:new Date(approval+60000).toISOString(),not_before:null};
    else if(req.url===CF+'/workers/scripts/agent-friendly-web-independent-closure-qa/deployments?per_page=1')result=w.pointer;
+   else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/'+x.archive.id){assert.equal(req.method,'GET');result=structuredClone(x.archive);}
    else{assert.equal(req.url,CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/2607abae-cec3-4e35-89eb-8b8572262b54?include=modules');result=structuredClone(x.metadata);}
    value={success:true,errors:[],messages:[],result};
   }

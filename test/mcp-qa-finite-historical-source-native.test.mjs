@@ -6,6 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {restorationConfigurationHash,qaClosedConfigurationHash} from '../lib/mcp-restoration-configuration.mjs';
+import {historicalCanaryArchive} from './fixtures/finite-historical-canary-archive.mjs';
 import {QA_CLOUD_CLOSED_PINS as REAL_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),J=JSON.stringify;
 const ACCOUNT='85d0d5dadac3341a564f22ce885e9eec',APP='d6fc71552de7494a863aca20365a572d',VERSION='2607abae-cec3-4e35-89eb-8b8572262b54',QA='11111111-1111-4111-8111-111111111111';
@@ -30,10 +31,12 @@ function fixture(ids,nativeMetadata=false){
   cfg.exports={AfwOwnEventNode:cfg.exports.AfwOwnEventNode};
  }
  const receipt={baseVersionId:VERSION,artifactKey:sha(J([ACCOUNT,scope.workerName,hash])),sourceRevision:'a'.repeat(40),sourceTree:'b'.repeat(40),programHash:candidate.programHash,workerHash:hash,workerBytes:Buffer.byteLength(script),sourceCheck:'git-inputs-before-after-v1'};
- const closure={operation:'restore_canary',startAt:start+1000,expiresAt:end,candidate:{containerId:ids.candidate,applicationId:APP,programHash:candidate.programHash,sourceRevision:candidate.sourceRevision},live:{versionId:QA,deploymentId:QA,configurationHash:'c'.repeat(64)},closed:{versionId:VERSION,moduleHash:hash,moduleBytes:receipt.workerBytes,configurationHash:restorationConfigurationHash(cfg)},operator:{versionId:'22222222-2222-4222-8222-222222222222',deploymentId:'33333333-3333-4333-8333-333333333333',moduleHash:'d'.repeat(64),moduleBytes:100,configurationHash:'e'.repeat(64)}};
+ const archive=historicalCanaryArchive(cfg);
+ cfg.bindings.find(b=>b.name==='AFW_DOSSIER_EVENTS_POLICY').text=J({...events,grantId:'rollback-only'});
+ const closure={operation:'restore_canary',startAt:start+1000,expiresAt:end,candidate:{containerId:ids.candidate,applicationId:APP,programHash:candidate.programHash,sourceRevision:candidate.sourceRevision},live:{versionId:archive.id,deploymentId:QA,configurationHash:restorationConfigurationHash(archive)},closed:{versionId:VERSION,moduleHash:hash,moduleBytes:receipt.workerBytes,configurationHash:restorationConfigurationHash(cfg)},operator:{versionId:'22222222-2222-4222-8222-222222222222',deploymentId:'33333333-3333-4333-8333-333333333333',moduleHash:'d'.repeat(64),moduleBytes:100,configurationHash:'e'.repeat(64)}};
  const control={purpose:keys[0],planHash:sha(J(closure)),policy:J(closure),armedAt:start-1000,withdrawnAt:end+1000},prepared={purpose:keys[1],planHash:control.planHash,withdrawalHash:'f'.repeat(64),phase:'issued',issuedAt:start,completedAt:null,dispatchPolicyHash:'0'.repeat(64)},reduced={purpose:keys[2],planHash:control.planHash,withdrawalHash:prepared.withdrawalHash,phase:'complete',issuedAt:start+2000,completedAt:start+3000};
  const historical={purpose:'afw.qa-legacy-historical-context.v1',controlHash:sha(J(control)),closurePolicyHash:control.planHash,namedPolicyHash:'a'.repeat(64),namedBundleHash:'b'.repeat(64),dispatchPolicyHash:prepared.dispatchPolicyHash,withdrawalPolicyHash:prepared.withdrawalHash,trialIdHash:sha(candidate.trialId),grantIdHash:sha(events.grantId),eventIdHash:'c'.repeat(64),journalHashes:{restoration:null,retirement:null,preparedDispatch:sha(J(prepared)),reductionDispatch:sha(J(reduced))},artifactSourceRevision:receipt.sourceRevision,artifactSourceTree:receipt.sourceTree,artifactProgramHash:receipt.programHash,artifactWorkerHash:receipt.workerHash,evidence:{qaVersionId:QA,operatorVersionId:closure.operator.versionId,operatorModuleHash:closure.operator.moduleHash,operatorModuleBytes:100}};
- return {at,start,end,script,receipt,historical,cfg,events,original,candidate,rows:[[keys[0],control],[keys[1],prepared],[keys[2],reduced]],pin:{name:scope.workerName,id:VERSION,configurationHash:qaClosedConfigurationHash(cfg),bindingCount:29,flagCount:8,module:{name:'index.mjs',bytes:receipt.workerBytes,sha256:hash},deploymentId:QA},metadata:{id:VERSION,...cfg,modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(script).toString('base64')}],urls:[]}};
+ return {at,start,end,script,receipt,historical,archive,cfg,events,original,candidate,rows:[[keys[0],control],[keys[1],prepared],[keys[2],reduced]],pin:{name:scope.workerName,id:VERSION,configurationHash:qaClosedConfigurationHash(cfg),bindingCount:29,flagCount:8,module:{name:'index.mjs',bytes:receipt.workerBytes,sha256:hash},deploymentId:QA},metadata:{id:VERSION,...cfg,modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(script).toString('base64')}],urls:[]}};
 }
 async function seed(db,x){
  await db.exec('CREATE TABLE site_projects(id TEXT PRIMARY KEY,user_id TEXT NOT NULL); CREATE TABLE delegated_access_grants(id TEXT PRIMARY KEY,user_id TEXT,client_id TEXT,project_id TEXT,resource TEXT,scopes_json TEXT,created_at TEXT,expires_at TEXT,revoked_at TEXT,exchanged_at TEXT);');
@@ -45,7 +48,7 @@ async function seed(db,x){
  for(const [sequence,id,action,issued,expires]of [[1,'original','grant',x.at,x.at+10000],[2,'cancelled-old','grant',x.start,x.end],[3,'cancelled-old','revoke',x.start+4000,x.start+4000]])await db.prepare('INSERT INTO dossier_monitoring_consent_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').bind(sequence,id,'synthetic-project','owner','client',x.events.resource,1,action,'afw.dossier-monitoring.v1','request-'+sequence,issued,expires).run();
 }
 async function harness(actualPins=false,productionExpiry=null,commitmentFault=null,nativeMetadata=false){
- const base={modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings:{AFW_QA_VERSION:{id:QA},AFW_MCP_CLOSURE_READ_TOKEN:'synthetic-native-reader'},d1Databases:{RELEASE_DB:'history'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'History',useSQLite:true,uniqueKey:'history-b2'},AFW_RELEASE_EVENTS_NODE:{className:'Node',useSQLite:true,uniqueKey:'history-node-b2'}}};
+ const base={modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],bindings:{AFW_QA_VERSION:{id:QA},AFW_MCP_CLOSURE_READ_TOKEN:'synthetic-native-reader',AFW_MCP_CLOSURE_PUBLISH_TOKEN:'synthetic-native-publisher'},d1Databases:{RELEASE_DB:'history'},durableObjects:{AFW_INDEPENDENT_CLOSURE:{className:'History',useSQLite:true,uniqueKey:'history-b2'},AFW_RELEASE_EVENTS_NODE:{className:'Node',useSQLite:true,uniqueKey:'history-node-b2'}}};
  const mf=new Miniflare(convertV4MiniflareOptions({...base,script:'import{DurableObject}from"cloudflare:workers";export class History extends DurableObject{} export class Node extends DurableObject{} export default{fetch(){return new Response(null,{status:404})}};'}));
  try{
  const first=await mf.getBindings(),ns=first.AFW_RELEASE_EVENTS_NODE,ids={original:ns.idFromName('afw-own-event-one-occurrence-v1').toString(),candidate:ns.idFromName('afw-own-event-first-successor-v1').toString()},x=fixture(ids,nativeMetadata);x.ids=ids;
@@ -70,11 +73,13 @@ async function harness(actualPins=false,productionExpiry=null,commitmentFault=nu
   custodySource=custody.replace(renewals,'const approvedRenewals=Object.freeze('+J([profile])+');');
  }
  const entry=String.raw`import{DurableObject}from'cloudflare:workers';import{readPrivateQaFiniteHistoricalSource as read,qualifyFiniteInitialHistoricalBaseline as baseline}from'./lib/mcp-qa-finite-historical-source.mjs';import{createHash}from'node:crypto';import{createFiniteOwnerRequestLease}from'./lib/mcp-qa-finite-owner-preparation.mjs';import{observeFiniteOwnerStageWork}from'./lib/mcp-qa-finite-stage-work.mjs';
+ import {readFinitePreEntryCustody} from './lib/mcp-qa-finite-initial-custody-probe.mjs';
  export class Node extends DurableObject{}
 ${retentionImports}
  export class History extends DurableObject{
 ${retentionMethods("read({ctx:this.ctx,env:this.env},parent.lease)")}
 
+ async closedObservation(){return readFinitePreEntryCustody({ctx:this.ctx,env:this.env});}
  async seed(rows){for(const[k,v]of rows)await this.ctx.storage.put(k,v);return true;}
  async snapshot(){return[...await this.ctx.storage.list()];}
  async qualifyBaseline(metadata){
@@ -86,7 +91,7 @@ ${retentionMethods("read({ctx:this.ctx,env:this.env},parent.lease)")}
  const controller=new AbortController(),parent=createFiniteOwnerRequestLease(new Request('https://fixture.invalid/',{signal:controller.signal}));let signalTimer;
  if(mode==='abort')signalTimer=setTimeout(()=>controller.abort(),5);
  const lease=mode==='expired'?{signal:controller.signal,assertCurrent(){throw Error('expired');}}:parent.lease;
- try{const result=await read({ctx:this.ctx,env:this.env},lease);return{ok:true,keys:Object.keys(result).sort(),artifactBytes:new TextEncoder().encode(result.artifact.script).length,artifactHash:createHash('sha256').update(result.artifact.script).digest('hex'),escapedBytes:JSON.stringify(result.artifact).length,history:result.history,metadataProof:result.metadataProof,legacy:result.legacy,claims:[result.sourceIdentityVerified,result.scopeVerified,result.authorizesEffects,result.operationalReadiness]};}catch(e){return{ok:false,message:e.message};}finally{clearTimeout(signalTimer);parent.finish();}
+ try{const result=await read({ctx:this.ctx,env:this.env},lease);return{ok:true,keys:Object.keys(result).sort(),closedFlag:result.configuration.bindings.find(b=>b.name==='AFW_DOSSIER_EVENTS_ENABLED').text,closedGrant:JSON.parse(result.configuration.bindings.find(b=>b.name==='AFW_DOSSIER_EVENTS_POLICY').text).grantId,policyGrant:JSON.parse(result.bindings.eventsPolicy).grantId,artifactBytes:new TextEncoder().encode(result.artifact.script).length,artifactHash:createHash('sha256').update(result.artifact.script).digest('hex'),escapedBytes:JSON.stringify(result.artifact).length,history:result.history,metadataProof:result.metadataProof,legacy:result.legacy,claims:[result.sourceIdentityVerified,result.scopeVerified,result.authorizesEffects,result.operationalReadiness]};}catch(e){return{ok:false,message:e.message};}finally{clearTimeout(signalTimer);parent.finish();}
  }
  async retention(){
  // Test-only held continuation AFTER the REAL native transaction settles. This ctx
@@ -103,10 +108,23 @@ ${retentionMethods("read({ctx:this.ctx,env:this.env},parent.lease)")}
  await captureRetentionBuild('historical-source',built);
  const f={x,mf,requests:[],mode:'normal',delay:0,versionReads:0,fixtureApproval};
  await mf.setOptions(convertV4MiniflareOptions({...base,script:built.outputFiles[0].text,outboundService:async req=>{
- const u=new URL(req.url);f.requests.push(u.pathname);assert.equal(req.method,'GET');assert.equal(req.headers.get('Authorization'),'Bearer synthetic-native-reader');
+ const u=new URL(req.url);f.requests.push(u.pathname);assert.equal(req.method,'GET');const publisher=req.headers.get('Authorization')==='Bearer synthetic-native-publisher';
+ if(publisher)assert.equal(u.pathname,'/client/v4/accounts/'+ACCOUNT+'/tokens/verify');else assert.equal(req.headers.get('Authorization'),'Bearer synthetic-native-reader');
  if(f.delay)await new Promise(r=>setTimeout(r,f.delay));
  let result;
- if(u.pathname.endsWith('/tokens/verify'))result={id:f.mode==='wrong-token'?'9db7901af95faf07e6f7ef378045328e':readerId,status:'active',expires_on:f.mode==='expired-token'?'2020-01-01T00:00:00Z':new Date(tokenExpiry).toISOString(),not_before:null};
+ if(u.pathname.endsWith('/tokens/verify'))result={id:f.mode==='wrong-token'?'9db7901af95faf07e6f7ef378045328e':publisher?'2'.repeat(32):readerId,status:'active',expires_on:f.mode==='expired-token'?'2020-01-01T00:00:00Z':new Date(tokenExpiry).toISOString(),not_before:null};
+ else if(u.pathname.endsWith('/instances/afw-mcp-closure-d56b5e850d24cc23058a024d73bae4c830a91c1fb9659f2e96282854ccae2c04')){
+  result={status:'complete',step_count:6,steps:[{name:'one'},{name:'two'},{name:'three'},{name:'four'},{name:'five'},
+   {name:'restore-own-closed-canary-1',start:'2026-10-30T16:41:01.564Z',end:'2026-10-30T16:41:01.675Z',success:true}],
+   output:{status:'blocked',dispatchStatus:'uncertain',nativeWithdrawalVerified:false,operationalReadiness:false,mayRetry:false}};
+ }
+ else if(u.pathname.endsWith('/versions/'+x.archive.id)){
+  assert.equal(u.search,'');result=structuredClone(x.archive);f.archiveReads=(f.archiveReads??0)+1;
+  if(f.mode==='archive-id')result.id=VERSION;
+  if(f.mode==='archive-drift'&&f.archiveReads%2===0)result.bindings.find(b=>b.name==='AFW_DOSSIER_EVENTS_POLICY').text=J({...x.events,grantId:'other'});
+  if(f.mode==='archive-mirror')result.env={};
+  if(f.mode==='archive-secret')result.bindings.find(b=>b.type==='secret_text').text='SYN-private-test';
+ }
  else{assert.equal(u.pathname,'/client/v4/accounts/'+ACCOUNT+'/workers/workers/'+x.pin.name+'/versions/'+VERSION);assert.equal(u.search,'?include=modules');result=structuredClone(x.metadata);f.versionReads++;
  if(f.mode==='defaults'||f.mode==='drift'&&f.versionReads%2===0){for(const e of Object.values(result.exports))e.state='created';result.exports.default.cache={enabled:false};result.cache_options={enabled:false,cross_version_cache:false};}
  if(f.mode==='transfer')result.exports.AfwOwnEventNode={...result.exports.AfwOwnEventNode,state:'expecting-transfer',transfer_from:'foreign'};
@@ -125,9 +143,17 @@ test('B2-AB actual native historical reader, private CF boundary is synthetic',a
  const f=await harness();try{
  assert.ok(f.fixtureApproval>PRODUCTION_CEILING);assert.ok(f.fixtureApproval>Date.now());
  const before=await f.stub.snapshot(),dbBefore=(await f.db.prepare('SELECT * FROM dossier_node_process_closures ORDER BY grant_id').all()).results;
- await t.test('real positive path preserves Q distinct from historical artifact and returns actual cancellation rows',async()=>{const r=await f.stub.read();assert.equal(r.ok,true,J(r));assert.equal(r.artifactBytes,Buffer.byteLength(f.x.script));assert.ok(r.escapedBytes>2097152,'escaped private script is not a wire cap');assert.equal(r.history.originalAdmission.sourceRevision,'2'.repeat(40));assert.equal(r.history.cancellations[0].sourceRevision,'5'.repeat(40));assert.equal(r.history.cancellations[0].grantId,'cancelled-old');assert.deepEqual(r.claims,[false,false,false,false]);assert.deepEqual(r.metadataProof.normalizations,[]);assert.equal(r.legacy.preparedDispatch,JSON.stringify(f.x.rows[1][1]));});
+ await t.test('real positive path preserves Q distinct from historical artifact and returns actual cancellation rows',async()=>{const r=await f.stub.read();assert.equal(r.ok,true,J(r));assert.equal(r.artifactBytes,Buffer.byteLength(f.x.script));assert.ok(r.escapedBytes>2097152,'escaped private script is not a wire cap');assert.equal(r.history.originalAdmission.sourceRevision,'2'.repeat(40));assert.equal(r.history.cancellations[0].sourceRevision,'5'.repeat(40));assert.equal(r.history.cancellations[0].grantId,'cancelled-old');assert.equal(r.closedFlag,'false');assert.equal(r.closedGrant,'rollback-only');assert.equal(r.policyGrant,r.history.cancellations[0].grantId);assert.equal(f.archiveReads,2);assert.deepEqual(r.claims,[false,false,false,false]);assert.deepEqual(r.metadataProof.normalizations,[]);assert.equal(r.legacy.preparedDispatch,JSON.stringify(f.x.rows[1][1]));});
+ await t.test('closed custody returns only a withdrawal commitment and matching cancellation',async()=>{
+  const result=await f.stub.closedObservation();
+  assert.equal(result.status,'observed',J(result));
+  assert.deepEqual(result.historicalGrant,{controlHash:f.x.historical.controlHash,cancellationVerified:true,revocationVerified:true});
+  f.mode='archive-id';const denied=await f.stub.closedObservation();f.mode='normal';
+  assert.equal(denied.status,'unavailable');assert.equal(denied.diagnostic.stage,'historical_reconciliation');
+  assert.equal(denied.historicalGrant,undefined);
+ });
  await t.test('documented defaults normalize with independent raw fingerprint',async()=>{f.mode='defaults';const r=await f.stub.read();assert.equal(r.ok,true,J(r));assert.notEqual(r.metadataProof.rawConfigurationHash,r.metadataProof.normalizedConfigurationHash);assert.deepEqual(r.metadataProof.normalizations,['cache_options','exports.AfwNodeControl.state','exports.AfwOwnEventNode.state','exports.default.cache','exports.default.state']);f.mode='normal';});
- for(const mode of ['wrong-token','expired-token','transfer','cache-on','secret-value','unknown','corrupt-code','missing-slot','redirect','drift'])await t.test('deny '+mode,async()=>{f.mode=mode;f.versionReads=0;const r=await f.stub.read();assert.equal(r.ok,false);assert.match(r.message,/^Finite historical source unavailable:/);assert.equal(r.message.includes('NEVER-HASH'),false);f.mode='normal';});
+ for(const mode of ['archive-id','archive-mirror','archive-secret','archive-drift','wrong-token','expired-token','transfer','cache-on','secret-value','unknown','corrupt-code','missing-slot','redirect','drift'])await t.test('deny '+mode,async()=>{f.mode=mode;f.versionReads=0;f.archiveReads=0;const r=await f.stub.read();assert.equal(r.ok,false);assert.match(r.message,/^Finite historical source unavailable:/);assert.equal(r.message.includes('NEVER-HASH'),false);f.mode='normal';});
  await t.test('extra foreign closure is not filtered away',async()=>{await f.db.prepare('INSERT INTO delegated_access_grants SELECT ?,user_id,client_id,project_id,resource,scopes_json,created_at,expires_at,revoked_at,exchanged_at FROM delegated_access_grants WHERE id=?').bind('foreign','cancelled-old').run();await f.db.prepare('INSERT INTO dossier_node_process_closures VALUES(?,?,?,?,?,?,?)').bind('foreign',null,'a'.repeat(64),'b'.repeat(64),'c'.repeat(40),'cloudflare/debian-trixie',Date.now()-1000).run();assert.equal((await f.stub.read()).ok,false);await f.db.exec('DROP TRIGGER dossier_node_process_close_no_delete');await f.db.prepare('DELETE FROM dossier_node_process_closures WHERE grant_id=?').bind('foreign').run();});
 
  await t.test('actual D1 rejects foreign scope, malformed chronology and nonlatest monitor',async()=>{

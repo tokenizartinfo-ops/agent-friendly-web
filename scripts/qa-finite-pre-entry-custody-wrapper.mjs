@@ -11,7 +11,7 @@ const slot='afw-own-successor-closure-v1';
 const policies=['AFW_QA_HTTP_POLICY','AFW_QA_PREREGISTRATION','AFW_QA_CHALLENGE_IDENTITY','AFW_MCP_CLOSURE_POLICY','AFW_MCP_READER_PROBE_POLICY','AFW_MCP_PUBLISHER_PROBE_POLICY','AFW_MCP_CLOSURE_DISPATCH_POLICY'];
 const fail=()=>{throw Error('Closed pre-entry custody unavailable');};
 const stages=new Set(['read_scope','actor_context',
- 'reader_http','reader_headers','reader_identity','publisher_http','publisher_headers','publisher_identity','historical_guard']);
+ 'reader_http','reader_headers','reader_identity','publisher_http','publisher_headers','publisher_identity','historical_guard','historical_reconciliation']);
 function blocked(diagnostic){
  const stage=diagnostic?.stage;
  const status=diagnostic?.httpStatus;
@@ -49,7 +49,7 @@ function observation(r,g,priorPreparation,githubRead){
  return receipt({purpose,status:'observed',observationId:g.context.id,sourceRevision:g.context.sourceRevision,
   releaseZipSha256:g.context.releaseZipSha256,qaVersionId:g.versionId,observedAt:g.check(),reader:r.reader,publisher:r.publisher,guardVerified:true,
   scopeVerified:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,priorPreparation,
-  ...(githubRead?{githubRead}:{})},g);
+  ...(githubRead?{githubRead}:{}),...(r.historicalGrant?{historicalGrant:r.historicalGrant}:{})},g);
 }
 export class IndependentClosure extends BaselineClosure{
  async readPreEntryCustody(...args){
