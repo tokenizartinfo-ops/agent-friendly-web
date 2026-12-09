@@ -25,6 +25,11 @@ import {AFW_FIXED_WORKFLOWS} from '../../lib/mcp-fixed-terminal-workflows.mjs';
 import {qaClosedConfigurationHash} from '../../lib/mcp-restoration-configuration.mjs';
 import {finitePublicProfileTemplate,finiteWranglerProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),J=JSON.stringify;
+function canaryProviderVersion(version){
+ const bindings=version.bindings.map(b=>b.type==='d1'?{...b,database_id:b.id}:b).sort((a,b)=>a.name.localeCompare(b.name));
+ return {...version,containers:version.containers.map(({class_name})=>({class_name})),bindings,
+  env:Object.fromEntries(bindings.map(({name,...binding})=>[name,binding]))};
+}
 const M='c'.repeat(40),TREE='d'.repeat(40),COMMAND=9001;
 export async function initialEntryHarness(mode='normal',{negativeProfile=false,ownerCleanup=false,cleanupCheckpoint=false,budgetCompileOnly=false,budgetQualification=false}={}){
  if(budgetCompileOnly)assert((process.env.AFW_BUDGET_INSPECTION==='compile-only'||budgetQualification&&process.env.AFW_BUDGET_GROUP==='positive')&&mode==='first-connection-publication'&&ownerCleanup&&cleanupCheckpoint&&!negativeProfile,'SYN compile-only inspection route');
@@ -145,7 +150,7 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
   b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
- if(mode==='lost-http-ack'){
+ if(['lost-http-ack','unexpected-container-name'].includes(mode)){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
    import {archiveInterruptedInitialEntry} from './lib/mcp-qa-finite-initial-history.mjs';
    export class Initial extends FiniteClosure{
@@ -377,9 +382,7 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
     if(firstConnection){assert(!f.providerRegistry.versions[f.uploaded.id],'synthetic publication requires a new version');f.providerRegistry.versions[f.uploaded.id]=structuredClone(f.uploaded);}
     result={id:mode==='ack-baseline'?x.pin.id:mode==='ack-qa'?UUID:mode==='ack-latest'?'latest':mode==='ack-invalid'?'not-a-uuid':f.uploaded.id};
     if(mode==='provider-version-envelope'){
-     f.uploaded.bindings=f.uploaded.bindings
-      .map(b=>b.type==='d1'?{...b,database_id:b.id}:b).sort((a,b)=>a.name.localeCompare(b.name));
-     f.uploaded.env=Object.fromEntries(f.uploaded.bindings.map(({name,...binding})=>[name,binding]));
+     f.uploaded=canaryProviderVersion(f.uploaded);
      result={...Object.fromEntries(Object.entries(f.uploaded).filter(([key])=>key!=='modules')),
       number:174,created_on:'2026-12-08T23:17:31.200062Z',exports_reconciliation:{updated:['AfwOwnEventNode']}};
     }
@@ -395,6 +398,8 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
     if(f.ownerFault==='module')result.modules[0].content_base64='AAAA';
     if(f.ownerFault==='configuration')result.bindings.find(b=>b.name==='ACCESS_AUD').text='SYN drift';if(f.ownerFault==='original-open')result.bindings.find(b=>b.name==='AFW_DELEGATED_OAUTH_ENABLED').text='true';
     if(mode==='wrong-uploaded-module'||f.alarmMode==='candidate-module'&&f.gateReached||f.alarmMode==='activation-completion-module'&&f.activations.length)result.modules[0].content_base64=Buffer.from(x.script).toString('base64');
+    if(mode==='unexpected-container-name')result.containers[0].name='unexpected-container';
+    if(mode==='unlinked-container')delete result.exports.AfwOwnEventNode.container;
     if(mode==='qa-uploaded-module')result.modules[0].content_base64=Buffer.from('export default{};').toString('base64');
     if(mode==='literal-secret'||f.alarmMode==='candidate-secret'&&f.gateReached)result.bindings.find(b=>b.type==='secret_text').text='SYNTHETIC_SHOULD_NEVER_PERSIST';
     if(mode==='new-resource'||f.alarmMode==='candidate-resource'&&f.gateReached)result.bindings.find(b=>b.name==='AFW_FINITE_TRIAL_CONTROL').namespace_id='f'.repeat(32);
@@ -443,6 +448,8 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
      if(fault==='activation-version')result.deployments[0].versions[0].version_id='55555555-5555-4555-8555-555555555555';
     }
    }
+   if(firstConnection&&req.method==='GET'&&req.url.startsWith(CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/')&&
+      Object.hasOwn(f.providerRegistry.versions,result?.id??''))result=canaryProviderVersion(result);
    value={success:true,errors:[],messages:[],result};
   }
   return respond(value,{headers:{date:new Date(Date.now()+f.nowOffset).toUTCString(),'x-ratelimit-remaining':'60'}});
