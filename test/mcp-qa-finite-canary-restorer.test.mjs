@@ -15,6 +15,19 @@ test('finite restore uses retained proof and exact closed bytes once; lost POST 
   const r=await api.createPrivateQaFiniteCanaryRestorer(f.options).reconcile(f.input);assert.equal(r.versionId,f.identity.plan.deployments.canaryClosed.versionId);assert.equal(f.posts,1);
  }
 });
+test('finite restore verifies the newly published canary representation through its original pin',async()=>{
+ for(const drift of [false,true]){
+  const f=await finiteRestorationFixture(),live=f.old.state.live;
+  live.containers=live.containers.map(({class_name})=>({class_name}));
+  live.bindings=live.bindings.map(b=>b.type==='d1'?{...b,database_id:b.id}:b).reverse();
+  live.env=Object.fromEntries(live.bindings.map(({name,...binding})=>[name,binding]));
+  if(drift)live.env.DB.database_id='99999999-9999-4999-8999-999999999999';
+  const restore=api.createPrivateQaFiniteCanaryRestorer(f.options);
+  if(drift)await assert.rejects(()=>restore.execute(f.input));
+  else assert.equal((await restore.execute(f.input)).versionId,f.identity.plan.deployments.canaryClosed.versionId);
+  assert.equal(f.posts,drift?0:1);
+ }
+});
 for(const mode of ['running','nominal','extra','pointer','module','closedflag','proof']){
  test('finite restore rejects '+mode+' before POST',async()=>{
   const f=await finiteRestorationFixture();

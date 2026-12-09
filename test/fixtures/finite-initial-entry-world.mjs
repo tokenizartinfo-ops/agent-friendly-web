@@ -448,7 +448,9 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
      if(fault==='activation-version')result.deployments[0].versions[0].version_id='55555555-5555-4555-8555-555555555555';
     }
    }
-   if(firstConnection&&req.method==='GET'&&req.url.startsWith(CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/')&&
+   // The recovered registry also retains the exact historical rollback version.
+   if(firstConnection&&req.method==='GET'&&result?.id!==x.pin.id&&
+      req.url.startsWith(CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/')&&
       Object.hasOwn(f.providerRegistry.versions,result?.id??''))result=canaryProviderVersion(result);
    value={success:true,errors:[],messages:[],result};
   }
