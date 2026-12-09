@@ -64,7 +64,8 @@ test('T1 fixed descriptions preserve literal wire and secret baseline inheritanc
  const configuration=syntheticPreparation('closed_ui',{clientId:'SYNTHETIC_CLIENT',project:{projectId:'SYNTHETIC_PROJECT'},access:{audience:'SYNTHETIC_AUD',teamDomain:'synthetic.cloudflareaccess.com'},window:{expiresAt:1000000}}),baselineVersionId='22222222-2222-4222-8222-222222222222',bytes=new Uint8Array([1,2,3]);
  const upload=engine.describeUpload({configuration,baselineVersionId,bytes});
  assert.equal(upload.method,'POST');assert.equal(upload.path,'https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workers/workers/agent-friendly-web-delegated-canary/versions?deploy=false');
- assert.deepEqual(upload.body,{...configuration,containers:configuration.containers.map(({class_name})=>({class_name})),bindings:configuration.bindings.map(value=>value.type==='secret_text'?{name:value.name,type:'inherit',version_id:baselineVersionId}:value),modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:'AQID'}]});
+ assert.deepEqual(upload.body,{...configuration,bindings:configuration.bindings.map(value=>value.type==='secret_text'?{name:value.name,type:'inherit',version_id:baselineVersionId}:value),modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:'AQID'}]});
+ assert.deepEqual(upload.body.containers,[{class_name:'AfwOwnEventNode',name:'agent-friendly-web-delegated-canary-afwowneventnode'}]);
  assert.deepEqual(engine.describeActivation({versionId:baselineVersionId}),{method:'POST',path:'https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workers/scripts/agent-friendly-web-delegated-canary/deployments',body:{strategy:'percentage',versions:[{version_id:baselineVersionId,percentage:100}]}});
  const activation=engine.describeActivation({versionId:baselineVersionId}),original=globalThis.fetch;
  try{
@@ -74,6 +75,24 @@ test('T1 fixed descriptions preserve literal wire and secret baseline inheritanc
   assert.deepEqual(requests,[upload,activation],'description and effective native request are identical');
  }finally{globalThis.fetch=original;}
 
+});
+test('T1 rollback verifies the recorded upload in either supported wire form',async()=>{
+ const {createHash}=await import('node:crypto');
+ const {createFiniteFixedPolicyEngine,hashFiniteCanaryPolicyRequest}=await import('../lib/mcp-qa-finite-fixed-policy-engine.mjs');
+ const {qualifyPrivateQaFiniteOriginalPolicyUpload}=await import('../lib/mcp-qa-finite-original-restoration.mjs');
+ const {restorationConfigurationHash}=await import('../lib/mcp-restoration-configuration.mjs');
+ const configuration=syntheticPreparation('closed_ui',{clientId:'SYNTHETIC_CLIENT',project:{projectId:'SYNTHETIC_PROJECT'},access:{audience:'SYNTHETIC_AUD',teamDomain:'synthetic.cloudflareaccess.com'},window:{expiresAt:1000000}});
+ const baselineVersionId='22222222-2222-4222-8222-222222222222',baselineDeploymentId='33333333-3333-4333-8333-333333333333';
+ const versionId='44444444-4444-4444-8444-444444444444',bytes=new Uint8Array([1,2,3]);
+ const ctx={},env={},check=()=>{};
+ const engine=createFiniteFixedPolicyEngine({ctx,env},check);
+ const upload=engine.describeUpload({configuration,baselineVersionId,bytes});
+ const legacy={...upload,body:{...upload.body,containers:[{class_name:'AfwOwnEventNode'}]}};
+ const metadata={...configuration,id:versionId,urls:[],modules:upload.body.modules};
+ const pin={versionId,module:{name:'index.mjs',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')},configurationHash:restorationConfigurationHash(configuration)};
+ const verify=requestHash=>qualifyPrivateQaFiniteOriginalPolicyUpload({ctx,env,policy:{pin,upload:{configuration,baselineVersionId,baselineDeploymentId,requestHash}},metadata,check});
+ for(const body of [upload,legacy])assert.doesNotThrow(()=>verify(hashFiniteCanaryPolicyRequest(body,baselineVersionId,baselineDeploymentId)));
+ assert.throws(()=>verify('f'.repeat(64)));
 });
 test('T1 engine holder drift is absorbing before another provider effect',async()=>{
  const {createFiniteFixedPolicyEngine}=await import('../lib/mcp-qa-finite-fixed-policy-engine.mjs'),original=globalThis.fetch;
