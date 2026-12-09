@@ -9,7 +9,7 @@ test('B2a actual native winner uploads actual M once with exact JSON deploy=fals
  assert.equal(r.result.status,'material_recorded');assert.equal(f.uploads.length,1,'surviving native winner must perform real inactive upload');
  const {data}=f.uploads[0];assert.deepEqual(Object.keys(data).sort(),['bindings','compatibility_date','compatibility_flags','containers','exports','main_module','modules','usage_model'].sort());
  const bytes=Buffer.from(data.modules[0].content_base64,'base64');assert.equal(sha(bytes),f.resident.module.sha256);assert.notEqual(sha(bytes),f.x.pin.module.sha256);
- assert.deepEqual(data.containers,[{class_name:'AfwOwnEventNode'}]);assert.deepEqual(Object.keys(data.exports).sort(),['AfwNodeControl','AfwOwnEventNode','default']);
+ assert.deepEqual(data.containers,[{class_name:'AfwOwnEventNode',name:'agent-friendly-web-delegated-canary-afwowneventnode'}]);assert.deepEqual(Object.keys(data.exports).sort(),['AfwNodeControl','AfwOwnEventNode','default']);
  assert.equal(data.exports.AfwOwnEventNode.storage,'sqlite');assert.equal(data.exports.AfwOwnEventNode.container,'agent-friendly-web-delegated-canary-afwowneventnode');
  for(const b of data.bindings){assert.notEqual(b.type,'secret_text');if(b.type==='inherit')assert.deepEqual(b,{name:b.name,type:'inherit',version_id:b.name==='AFW_DOSSIER_FINITE_CALLBACK_SECRET'?'7d4ec845-c1d0-4006-824d-d69e98c84221':'2607abae-cec3-4e35-89eb-8b8572262b54'});if(b.name.endsWith('_ENABLED'))assert.equal(b.text,'false');}
  assert.equal(data.bindings.filter(b=>b.name==='AFW_DOSSIER_FINITE_CALLBACK_SECRET'&&b.type==='inherit').length,1);
@@ -66,7 +66,7 @@ for(const fault of ['reader-wrong-id','reader-inactive','reader-expired','reader
 test('B2a baseline mismatch never adopts pointer or dispatches upload',()=>using('baseline-drift',async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,0);assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
-for(const fault of ['lost-http-ack','ack-baseline','ack-qa','ack-latest','ack-invalid','wrong-uploaded-module','qa-uploaded-module','literal-secret','new-resource','new-class','new-migration','enabled-cache','pointer-drift','unexpected-container-name','unlinked-container'])test('B2a '+fault+' preserves unknown/orphan without receipt, second POST or activation',()=>using(fault,async f=>{
+for(const fault of ['lost-http-ack','ack-baseline','ack-qa','ack-latest','ack-invalid','wrong-uploaded-module','qa-uploaded-module','literal-secret','new-resource','new-class','new-migration','enabled-cache','pointer-drift','unexpected-container-name','missing-container-name','unlinked-container'])test('B2a '+fault+' preserves unknown/orphan without receipt, second POST or activation',()=>using(fault,async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,1);const rows=await f.stub.snapshot();
  assert.equal(has(rows,'send'),true);assert.equal(has(rows,'receipt'),false);assert.equal(JSON.stringify(rows).includes('SYNTHETIC_SHOULD_NEVER_PERSIST'),false);
  assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,1);
@@ -94,10 +94,10 @@ test('B2a a closed signing donor without the exact callback binding cannot autho
  assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
 
-test('B2a verifies class-only Cloudflare Container metadata and the reordered binding mirror before arming',()=>using('provider-version-envelope',async f=>{
+test('B2a verifies the named Cloudflare Container and the reordered binding mirror before arming',()=>using('provider-version-envelope',async f=>{
  await f.stub.configure('normal');
  const result=await f.workflow(f.refs);
- assert.deepEqual(f.uploaded.containers,[{class_name:'AfwOwnEventNode'}]);
+ assert.deepEqual(f.uploaded.containers,[{class_name:'AfwOwnEventNode',name:'agent-friendly-web-delegated-canary-afwowneventnode'}]);
  assert.equal(result.result.status,'material_recorded',JSON.stringify(result.result));
  assert.equal(f.uploads.length,1);
  const rows=await f.stub.snapshot();

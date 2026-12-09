@@ -46,7 +46,7 @@ test('failed sibling retains the actual unfinished D1 read until it settles',()=
  assert.deepEqual(await f.stub.snapshot(),rows);
 },'gate-retention'));
 
-for(const fault of ['active-container','schedule','ineligible','candidate-module','candidate-resource','candidate-secret'])test('pre-effect primary '+fault+' blocks without activation',()=>using(async f=>{
+for(const fault of ['active-container','schedule','ineligible','candidate-module','candidate-resource','candidate-secret','candidate-container-name'])test('pre-effect primary '+fault+' blocks without activation',()=>using(async f=>{
  f.alarmMode=fault;
  const r=await f.stub.invoke(f.refs),rows=await f.stub.snapshot();
  assert.equal(r.status,'admin_pending',fault);
