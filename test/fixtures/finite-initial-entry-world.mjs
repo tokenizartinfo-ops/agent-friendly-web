@@ -150,7 +150,7 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
   b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
- if(['lost-http-ack','unexpected-container-name'].includes(mode)){
+ if(['lost-http-ack','unexpected-container-name','archive-unissued-activation'].includes(mode)){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
    import {archiveInterruptedInitialEntry} from './lib/mcp-qa-finite-initial-history.mjs';
    export class Initial extends FiniteClosure{
