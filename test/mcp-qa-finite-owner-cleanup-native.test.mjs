@@ -22,7 +22,9 @@ async function capture(f,label,facts){
  {const {persistBudgetEvidence}=await import('./fixtures/finite-budget-evidence.mjs');const evidence=await persistBudgetEvidence({path:'output/owner-cleanup/'+label+'.json',full:result,testRevision:process.env.GITHUB_SHA??null,caseName:label,counts:{}});console.info('R2 native result',evidence.summary);}return {result,native,receipt,state};
 }
 function assertClosed(f,facts,capture){
- assert(facts.dbNow>=f.plan.C0);assert.equal(capture.state.status,'complete');assert.equal(facts.alarm,null);assert.equal(f.restores.length,1);
+ assert(facts.dbNow>=f.plan.C0);
+ assert.equal(capture.state.status,'complete',JSON.stringify({signal:facts.signal,failures:facts.failures,restores:f.restores.length}));
+ assert.equal(facts.alarm,null);assert.equal(f.restores.length,1);
  assert.equal(f.providerRegistry.pointer.versions[0].version_id,f.plan.baselineVersionId);assert(capture.receipt);assert.equal(capture.receipt.businessAccessClosed,true);assert.equal(capture.receipt.globalNativeDrainVerified,false);assert.equal(capture.receipt.sdkNamespaceEmptyVerified,false);
  assert(capture.native.fence?.fenced_at);assert(!capture.native.grant||capture.native.grant.revoked_at);if(capture.native.notices.some(e=>e.action==='grant'))assert.equal(capture.native.notices.at(-1).action,'revoke');
  assert.equal(f.kvSemanticProof.bothAliases,true);

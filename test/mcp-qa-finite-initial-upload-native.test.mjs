@@ -66,7 +66,7 @@ for(const fault of ['reader-wrong-id','reader-inactive','reader-expired','reader
 test('B2a baseline mismatch never adopts pointer or dispatches upload',()=>using('baseline-drift',async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,0);assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
-for(const fault of ['lost-http-ack','ack-baseline','ack-qa','ack-latest','ack-invalid','wrong-uploaded-module','qa-uploaded-module','literal-secret','new-resource','new-class','new-migration','enabled-cache','pointer-drift'])test('B2a '+fault+' preserves unknown/orphan without receipt, second POST or activation',()=>using(fault,async f=>{
+for(const fault of ['lost-http-ack','ack-baseline','ack-qa','ack-latest','ack-invalid','wrong-uploaded-module','qa-uploaded-module','literal-secret','new-resource','new-class','new-migration','enabled-cache','pointer-drift','unexpected-container-name','unlinked-container'])test('B2a '+fault+' preserves unknown/orphan without receipt, second POST or activation',()=>using(fault,async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,1);const rows=await f.stub.snapshot();
  assert.equal(has(rows,'send'),true);assert.equal(has(rows,'receipt'),false);assert.equal(JSON.stringify(rows).includes('SYNTHETIC_SHOULD_NEVER_PERSIST'),false);
  assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,1);
@@ -94,10 +94,11 @@ test('B2a a closed signing donor without the exact callback binding cannot autho
  assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
 
-test('B2a uses the Cloudflare version response and verifies its reordered binding mirror before arming',()=>using('provider-version-envelope',async f=>{
+test('B2a verifies class-only Cloudflare Container metadata and the reordered binding mirror before arming',()=>using('provider-version-envelope',async f=>{
  await f.stub.configure('normal');
  const result=await f.workflow(f.refs);
- assert.equal(result.result.status,'material_recorded');
+ assert.deepEqual(f.uploaded.containers,[{class_name:'AfwOwnEventNode'}]);
+ assert.equal(result.result.status,'material_recorded',JSON.stringify(result.result));
  assert.equal(f.uploads.length,1);
  const rows=await f.stub.snapshot();
  assert.ok(has(rows,'ack'));
@@ -106,7 +107,7 @@ test('B2a uses the Cloudflare version response and verifies its reordered bindin
 }));
 
 
-test('B2a preserves an accepted inactive upload after a missing acknowledgement',()=>using('lost-http-ack',async f=>{
+for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preserves the exact inactive upload journal after '+mode,()=>using(mode,async f=>{
  await f.stub.configure('normal');
  assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
  assert.equal(f.uploads.length,1);
@@ -116,13 +117,21 @@ test('B2a preserves an accepted inactive upload after a missing acknowledgement'
  const archive='afw.finite-initial-history.v1:'+entry.entryHash+':';
  const backup=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':backup'))[1]);
  const send=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':send'))[1]);
- assert.equal(has([...rows],'ack'),false);
+ const uploadAck=uploadRows([...rows]).find(([key])=>key.endsWith(':ack'));
+ assert.equal(Boolean(uploadAck),mode==='unexpected-container-name');
  const before=[...rows];
  const acceptedUpload={materialHash:backup.materialHash,backupHash:backup.recordHash,sendHash:send.recordHash,versionId:f.uploaded.id};
+ if(uploadAck)acceptedUpload.ackHash=JSON.parse(uploadAck[1]).recordHash;
  const fingerprint=sha(['afw.finite-interrupted-records.v1',entry.entryHash,claim.claimHash].join('\n'));
  const options={previousEntry,fingerprint,acceptedUpload,
   successor:{I0:entry.I0+1080001,commandId:entry.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
  assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...acceptedUpload,sendHash:'0'.repeat(64)}}),false);
+ if(uploadAck){
+  const {ackHash,...missingAck}=acceptedUpload;
+  assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:missingAck}),false);
+  assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...missingAck,ackHash:'0'.repeat(64)}}),false);
+  assert.notEqual(ackHash,'0'.repeat(64));
+ }
  assert.deepEqual([...(await f.stub.snapshot())],before);
  assert.equal(await f.stub.archiveInactiveUpload(options),true);
  const archived=new Map(await f.stub.snapshot());
@@ -131,5 +140,5 @@ test('B2a preserves an accepted inactive upload after a missing acknowledgement'
   assert.equal(archived.get(archive+key.slice(prefix.length)),rows.get(key));
  }
  assert.deepEqual(uploadRows([...archived]),uploadRows(before));
- assert.equal(JSON.parse(archived.get(archive+'inactive-upload')).versionId,f.uploaded.id);
+ assert.deepEqual(JSON.parse(archived.get(archive+'inactive-upload')),acceptedUpload);
 }));

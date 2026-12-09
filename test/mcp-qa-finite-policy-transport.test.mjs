@@ -75,6 +75,23 @@ test('read_version_current_candidate_and_historical_rollback',async t=>{
  assert.deepEqual(await f.read(drift,f.historical,true,false,QA_CLOUD_CLOSED_PINS.canary.id),{accepted:false});
  assert.deepEqual(f.counts(),{writes:0,gets:4});
 });
+test('read_version_accepts_the_staged_provider_representation_without_accepting_drift',async t=>{
+ const f=await versionRoleHarness(t),candidate=structuredClone(f.candidate);
+ candidate.containers=candidate.containers.map(({class_name})=>({class_name}));
+ candidate.bindings=candidate.bindings.map(b=>b.type==='d1'?{...b,database_id:b.id}:b).reverse();
+ candidate.env=Object.fromEntries(candidate.bindings.map(({name,...binding})=>[name,binding]));
+ assert.deepEqual(await f.read(candidate,f.candidate),{accepted:true});
+ for(const change of [
+  v=>{v.env.DB.database_id='99999999-9999-4999-8999-999999999999';},
+  v=>{delete v.exports.AfwOwnEventNode.container;},
+  v=>{v.containers[0].name='different-container';},
+  v=>{v.bindings.find(b=>b.name==='ACCESS_AUD').text='different-synthetic-audience';v.env.ACCESS_AUD.text='different-synthetic-audience';}
+ ]){
+  const drift=structuredClone(candidate);change(drift);
+  assert.deepEqual(await f.read(drift,f.candidate),{accepted:false});
+ }
+ assert.deepEqual(f.counts(),{writes:0,gets:5});
+});
 test('wrong_role_denied_before_mutation',async t=>{
  const f=await versionRoleHarness(t);
  for(const closed of [false,true]){
