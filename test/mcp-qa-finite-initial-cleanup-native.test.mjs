@@ -191,8 +191,11 @@ test('Unit2a unresolved issuer prefix refuses initial alarm without inventing au
  const before=await f.stub.snapshot();assert.equal((await f.stub.initialAlarm()).status,'admin_pending');assert.deepEqual(await f.stub.snapshot(),before);assert.equal(f.uploads.length,0);
 }));
 
-test('expired unissued activation archives the original arm and leaves the upload receipt intact',()=>using(async f=>{
- f.gateMode='operator-pointer';
+for(const sent of [false,true])test(sent
+ ?'expired unacknowledged activation preserves its exact send and closed arm'
+ :'expired unissued activation archives the original arm and leaves the upload receipt intact',()=>using(async f=>{
+ if(sent)f.alarmMode='activation-http-rejected';
+ else f.gateMode='operator-pointer';
  assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
  const armed=new Map(await f.stub.snapshot());
  const plan=JSON.parse(armed.get(P+'plan'));
@@ -206,7 +209,8 @@ test('expired unissued activation archives the original arm and leaves the uploa
  const upload='afw.finite-initial-upload.v1:'+plan.entryHash+':';
  const closedArm={
   planHash:plan.recordHash,stateHash:JSON.parse(prior.get(P+'state')).recordHash,
-  armHash:JSON.parse(prior.get(P+'arm-ack')).recordHash
+  armHash:JSON.parse(prior.get(P+'arm-ack')).recordHash,
+  ...sent?{activationSendHash:JSON.parse(prior.get(P+'activation-send')).recordHash}:{}
  };
  const acceptedUpload={
   versionId:plan.candidateVersionId,materialHash:plan.materialHash,backupHash:plan.manifestHash,
@@ -218,13 +222,23 @@ test('expired unissued activation archives the original arm and leaves the uploa
   successor:{commandId:plan.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0:plan.C1+1}};
  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:{...closedArm,stateHash:'0'.repeat(64)}}}),false);
  assert.deepEqual(new Map(await f.stub.snapshot()),prior);
- await f.stub.seed([[P+'activation-send','an unresolved send']]);
- assert.equal(await f.stub.archiveInactiveUpload(input),false);
- await f.stub.mutateCleanup('activation-send','delete');
+ if(sent){
+  const uncertain={...closedArm};
+  delete uncertain.activationSendHash;
+  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:uncertain}}),false);
+  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:{...closedArm,activationSendHash:'0'.repeat(64)}}}),false);
+  await f.stub.seed([[P+'activation-ack','unexpected later ACK']]);
+  assert.equal(await f.stub.archiveInactiveUpload(input),false);
+  await f.stub.mutateCleanup('activation-ack','delete');
+ }else{
+  await f.stub.seed([[P+'activation-send','an unresolved send']]);
+  assert.equal(await f.stub.archiveInactiveUpload(input),false);
+  await f.stub.mutateCleanup('activation-send','delete');
+ }
  assert.deepEqual(new Map(await f.stub.snapshot()),prior);
- assert.equal(await f.stub.archiveInactiveUpload(input),true,'only exact expired unissued journal qualifies');
+ assert.equal(await f.stub.archiveInactiveUpload(input),true,'only the exact expired journal qualifies');
  const archived=new Map(await f.stub.snapshot()),history='afw.finite-initial-history.v1:'+plan.entryHash+':';
- for(const key of ['plan','state','arm-ack']){
+ for(const key of ['plan','state','arm-ack',...sent?['activation-send']:[]]){
   assert.equal(archived.get(history+'cleanup-'+key),prior.get(P+key));
   assert.equal(archived.has(P+key),false);
  }

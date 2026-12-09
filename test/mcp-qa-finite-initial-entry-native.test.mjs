@@ -69,6 +69,20 @@ test('B1 carries only private admission stage and HTTP status through the Workfl
  assert.equal((await f.stub.snapshot()).some(([key])=>key===KEY),false);
  assert.equal(f.activations.length,0);
 }));
+test('B1 preserves a rejected deployment HTTP status after arming cleanup',()=>using('normal',async f=>{
+ await f.stub.configure('normal');
+ f.alarmMode='activation-http-rejected';
+ const {result}=await f.workflow(f.refs);
+ assert.deepEqual(result,{status:'admin_pending',mayRetry:false,operationalReadiness:false,diagnosticStage:'actor_activation_deployment',httpStatus:403,providerErrorCode:10000});
+ const rows=await f.stub.snapshot(),prefix='afw.finite-initial-cleanup.v1:';
+ const arm=JSON.parse(rows.find(([key])=>key===prefix+'arm-ack')[1]);
+ const send=JSON.parse(rows.find(([key])=>key===prefix+'activation-send')[1]);
+ assert.equal(await f.stub.alarmInfo(),arm.alarmAt);
+ assert(send.issuedAt>=arm.acknowledgedAt);
+ assert(!rows.some(([key])=>key===prefix+'activation-ack'||key===prefix+'activation-completion'));
+ assert.equal(f.activations.length,0);
+ assert.equal(f.pointerMode,'baseline');
+}));
 test('B1 identifies AFW on every GitHub read required to arm the closure',()=>using('github-user-agent',async f=>{
  await f.stub.configure('normal');
  const reply=await f.workflow(f.refs);
