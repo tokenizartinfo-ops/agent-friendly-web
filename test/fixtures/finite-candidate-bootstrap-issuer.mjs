@@ -47,7 +47,7 @@ function completedSetup({instanceId,params,material,at}){
  return {instance,canary:{deployments:[{id:receipt.deploymentId,strategy:'percentage',versions:[{version_id:receipt.versionId,percentage:100}]}]}};
 }
 function zip(name,value){
- const p=spawnSync('python3',['-I','-B','-c','import sys,zipfile,io; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr(sys.argv[1],sys.stdin.buffer.read()); z.close(); sys.stdout.buffer.write(b.getvalue())',name],
+ const p=spawnSync(process.platform==='win32'?'python':'python3',['-I','-B','-c','import sys,zipfile,io; b=io.BytesIO(); z=zipfile.ZipFile(b,"w"); z.writestr(sys.argv[1],sys.stdin.buffer.read()); z.close(); sys.stdout.buffer.write(b.getvalue())',name],
   {input:JSON.stringify(value),maxBuffer:1048576,timeout:5000});
  if(p.status!==0)throw Error('SYN artifact assembly failed');return p.stdout;
 }

@@ -585,6 +585,35 @@ for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expi
 test('first QA publisher CLI leaves only independently verified own candidate published',async()=>{
  const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.equal(r.publicationReadback.resourceBacking.receiver.closed,true);assert.equal(r.publicationReadback.resourceBacking.namedConfirmation.empty,true);assert.ok(r.reads.nominal<=128);assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
 });
+for (const fault of [{role:'baseline',status:503,count:1},{role:'candidate',status:404,count:1}]) {
+ test('first QA publisher retries only the transient '+fault.role+' version read',async()=>{
+  const x=await admittedCandidateFixture(true);
+  try {
+   x.state.versionReadFault=fault;
+   const r=await x.run();
+   assert.equal(r.status,'verified',JSON.stringify(r));
+   assert.equal(x.state.versionReadAttempts,2);
+   assert.deepEqual(r.publicationVersionReadFailures,[{role:fault.role,attempt:1,stage:'http',httpStatus:fault.status,retryAfter:false}]);
+   assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});
+  } finally { await x.close(); }
+ });
+}
+for (const fault of [{status:403,count:1,attempts:1},{status:503,count:2,attempts:2}]) {
+ test('first QA publisher holds an inactive candidate after a rejected version read '+fault.status,async()=>{
+  const x=await admittedCandidateFixture(true);
+  try {
+   x.state.versionReadFault={...fault,role:'candidate'};
+   const r=await x.run();
+   assert.equal(r.stage,'inactive_readback',JSON.stringify(r));
+   assert.equal(x.state.versionReadAttempts,fault.attempts);
+   assert.deepEqual(r.publicationVersionReadFailures,Array.from({length:fault.attempts},(_,i)=>
+    ({role:'candidate',attempt:i+1,stage:'http',httpStatus:fault.status,retryAfter:false})));
+   assert.deepEqual(x.posts,{upload:1,activate:0,restore:0});
+   assert.equal(r.finalClosedVerified,true);
+   assert.equal(r.mayRetry,false);
+  } finally { await x.close(); }
+ });
+}
 test('first QA publisher CLI admits the pinned incident for the unused Event Subscriptions path',async()=>{
  const x=await admittedCandidateFixture(true);
  try{

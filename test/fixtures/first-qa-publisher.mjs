@@ -74,7 +74,7 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
   }}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  const event=structuredClone(base.w.event);event.comment.body='/afw-qa-candidate-publish v1 '+staging.sourceRevision+' '+evidence.draft.releaseLayout.archiveSha256+' '+evidence.draftRun.id+' '+evidence.custodyRun.id;await writeFile(base.eventPath,JSON.stringify(event));base.w.map.set('/issues/comments/'+event.comment.id,event.comment);base.w.run.path='.github/workflows/afw-qa-first-candidate-publisher.yml';
- const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0,incidents:[]};let message=null,activationPrior=null,restorationPrior=null;
+ const posts={upload:0,activate:0,restore:0},state={mode:'normal',mainReads:0,incidents:[],versionReadFault:null,versionReadAttempts:0};let message=null,activationPrior=null,restorationPrior=null;
  const pointer=()=>({id:f.deployment,strategy:'percentage',versions:[{version_id:f.version,percentage:100}],annotations:message?{'workers/message':message}:{}});
  const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});
  globalThis.fetch=async(url,init)=>{
@@ -111,6 +111,13 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    if(state.mode==='witness-other-history-db')v.bindings.find(b=>b.name==='RELEASE_DB').database_id=q.id;
    if(state.mode==='witness-foreign-history-namespace')v.bindings.find(b=>b.name==='AFW_RELEASE_EVENTS_NODE').script_name='foreign-worker';
    return response(v);
+  }
+  const fault=state.versionReadFault;
+  if(fault&&init.method==='GET'&&f.claims.size===1&&!posts.activate&&
+     (fault.role==='baseline'&&!posts.upload&&p.endsWith('/versions/'+q.id)||
+      fault.role==='candidate'&&posts.upload===1&&p.endsWith('/versions/'+candidate))){
+   state.versionReadAttempts++;
+   if(state.versionReadAttempts<=fault.count)return response(null,fault.status);
   }
   if(init.method==='POST'){
    f.requests.push({url:u,init});const body=JSON.parse(init.body);
