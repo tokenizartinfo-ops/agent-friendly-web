@@ -361,6 +361,7 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
    else if(req.url===CF+'/workers/scripts/agent-friendly-web-delegated-canary/deployments'){
     assert.equal(req.method,'POST');const body=await req.text(),data=JSON.parse(body);
     if(data.annotations?.['workers/message']?.startsWith('afw-finite-initial-activate-')){
+     if(f.alarmMode==='activation-http-rejected')return respond({success:false,errors:[{code:10000,message:'SYN provider diagnostic'}],messages:[],result:null},{status:403,headers:{date:new Date(Date.now()+f.nowOffset).toUTCString()}});
      f.activations.push({body,data});f.activationAnnotation=data.annotations['workers/message'];
      result={id:'66666666-6666-4666-8666-666666666666',...data};if(firstConnection)f.providerRegistry.pointer=structuredClone(result);f.pointerMode=f.alarmMode==='activation-pointer-drift'?'foreign':'candidate';
      if(f.alarmMode==='activation-ack-bad')result.versions[0].percentage=99;
