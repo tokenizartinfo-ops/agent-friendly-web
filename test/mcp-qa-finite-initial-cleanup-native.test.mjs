@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
 const P='afw.finite-initial-cleanup.v1:';
 async function using(fn,mode='normal'){const f=await initialEntryHarness(mode);try{await f.stub.configure('normal');await fn(f);}finally{await f.stub.restoreMethods();await f.mf.dispose();await f.cleanup();}}
@@ -189,3 +190,46 @@ test('Unit2a unresolved issuer prefix refuses initial alarm without inventing au
  await f.stub.seed([['afw.finite-preparation-issuer.v1:'+'a'.repeat(64)+':reservation','{}']]);
  const before=await f.stub.snapshot();assert.equal((await f.stub.initialAlarm()).status,'admin_pending');assert.deepEqual(await f.stub.snapshot(),before);assert.equal(f.uploads.length,0);
 }));
+
+test('expired unissued activation archives the original arm and leaves the upload receipt intact',()=>using(async f=>{
+ f.gateMode='operator-pointer';
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ const armed=new Map(await f.stub.snapshot());
+ const plan=JSON.parse(armed.get(P+'plan'));
+ f.alarmMode='schedule';
+ for(const at of [plan.C0+1,plan.C0+60001,plan.C0+120001]){
+  assert.equal((await f.alarmAt(at)).status,'admin_pending');
+ }
+ assert.equal(await f.stub.alarmInfo(),null);
+ const prior=new Map(await f.stub.snapshot()),initial='afw.finite-initial-preparation.v1:';
+ const previousEntry=prior.get(initial+'entry'),claim=JSON.parse(prior.get(initial+'once'));
+ const upload='afw.finite-initial-upload.v1:'+plan.entryHash+':';
+ const closedArm={
+  planHash:plan.recordHash,stateHash:JSON.parse(prior.get(P+'state')).recordHash,
+  armHash:JSON.parse(prior.get(P+'arm-ack')).recordHash
+ };
+ const acceptedUpload={
+  versionId:plan.candidateVersionId,materialHash:plan.materialHash,backupHash:plan.manifestHash,
+  sendHash:JSON.parse(prior.get(upload+'send')).recordHash,ackHash:JSON.parse(prior.get(upload+'ack')).recordHash,
+  receiptHash:JSON.parse(prior.get(upload+'receipt')).recordHash,closedArm
+ };
+ const fingerprint=createHash('sha256').update(['afw.finite-interrupted-records.v1',plan.entryHash,claim.claimHash].join('\n')).digest('hex');
+ const input={previousEntry,acceptedUpload,fingerprint,
+  successor:{commandId:plan.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0:plan.C1+1}};
+ assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:{...closedArm,stateHash:'0'.repeat(64)}}}),false);
+ assert.deepEqual(new Map(await f.stub.snapshot()),prior);
+ await f.stub.seed([[P+'activation-send','an unresolved send']]);
+ assert.equal(await f.stub.archiveInactiveUpload(input),false);
+ await f.stub.mutateCleanup('activation-send','delete');
+ assert.deepEqual(new Map(await f.stub.snapshot()),prior);
+ assert.equal(await f.stub.archiveInactiveUpload(input),true,'only exact expired unissued journal qualifies');
+ const archived=new Map(await f.stub.snapshot()),history='afw.finite-initial-history.v1:'+plan.entryHash+':';
+ for(const key of ['plan','state','arm-ack']){
+  assert.equal(archived.get(history+'cleanup-'+key),prior.get(P+key));
+  assert.equal(archived.has(P+key),false);
+ }
+ assert.equal(archived.get(history+'entry'),previousEntry);
+ assert.equal(archived.get(upload+'receipt'),prior.get(upload+'receipt'));
+ assert.equal(f.activations.length,0);
+ assert.equal(f.restores.length,0);
+},'archive-unissued-activation'));

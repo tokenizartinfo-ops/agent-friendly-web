@@ -25,6 +25,7 @@ for(const fault of ['guard','inventory','schema','qa','history','custody'])test(
  if(['qa','history','custody'].includes(fault))f.gateMode=fault;
  const r=await f.stub.invoke(f.refs),rows=await f.stub.snapshot();
  assert.equal(r.status,'admin_pending',fault);
+ assert.equal(r.diagnosticStage,'actor_activation_'+fault);
  assert.equal(f.uploads.length,1);assert.equal(f.restores.length,0);assert.equal(f.activations.length,0);
  assert.ok(rows.some(([k])=>k==='afw.finite-initial-cleanup.v1:arm-ack'),fault+' reached durable arm');
  assert.equal(rows.some(([k])=>k==='afw.finite-initial-cleanup.v1:activation-send'),false);
