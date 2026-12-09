@@ -585,6 +585,22 @@ for(const mode of ['receipt-drift','claim-lost','artifact-digest','artifact-expi
 test('first QA publisher CLI leaves only independently verified own candidate published',async()=>{
  const x=await admittedCandidateFixture(true);try{const r=await x.run();assert.equal(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,true);assert.equal(r.finalClosedVerified,false);assert.equal(r.publicationReadback.status,'qa_candidate_published');assert.equal(r.publicationReadback.resourceBacking.receiver.closed,true);assert.equal(r.publicationReadback.resourceBacking.namedConfirmation.empty,true);assert.ok(r.reads.nominal<=128);assert.deepEqual(x.posts,{upload:1,activate:1,restore:0});assert.equal(x.f.claims.size,1);assert.equal(r.operationalReadiness,false);}finally{await x.close();}
 });
+test('first QA publisher records a rejected upload without exposing provider text or replaying it',async()=>{
+ const x=await admittedCandidateFixture(true);
+ try {
+  x.state.mode='upload-denied';
+  const result=await x.run();
+  assert.equal(result.status,'blocked');
+  assert.equal(result.stage,'upload');
+  assert.equal(result.outcomes.upload,'denied');
+  assert.deepEqual(result.posts,{upload:1,activate:0,restore:0});
+  assert.deepEqual(x.posts,result.posts);
+  assert.equal(result.finalClosedVerified,true);
+  assert.equal(result.mayRetry,false);
+  assert.deepEqual(result.effectHttp?.upload,{httpStatus:400,errorCodes:[10013]});
+  assert.doesNotMatch(JSON.stringify(result),/SYN provider detail excluded/);
+ } finally { await x.close(); }
+});
 for (const fault of [{role:'baseline',status:503,count:1},{role:'candidate',status:404,count:1}]) {
  test('first QA publisher retries only the transient '+fault.role+' version read',async()=>{
   const x=await admittedCandidateFixture(true);
