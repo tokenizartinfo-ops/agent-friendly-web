@@ -145,6 +145,17 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
   b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
+ if(mode==='lost-http-ack'){
+  entry=entry.replace('export class Initial extends FiniteClosure{',`
+   import {archiveInterruptedInitialEntry} from './lib/mcp-qa-finite-initial-history.mjs';
+   export class Initial extends FiniteClosure{
+    async archiveInactiveUpload(input){
+     try{
+      await this.ctx.storage.transaction(tx=>archiveInterruptedInitialEntry({...input,tx,check(){}}));
+      return true;
+     }catch{return false;}
+    }`);
+ }
  const built=await build({metafile:true,stdin:{contents:budget?await budget.entry(entry):entry,resolveDir:process.cwd()},bundle:true,write:false,platform:'neutral',mainFields:['module','main'],format:'esm',target:'es2022',external:['node:*','cloudflare:*'],plugins:[budget?budget.plugin(plugin):budgetCompileOnly?{name:'compile-only-record-actual-prepared-inputs',setup(builder){const recorder={...builder,onLoad(options,loader){builder.onLoad(options,async args=>{const result=await loader(args);if(result?.contents!==undefined)compileInputs.set(args.path,String(result.contents));return result;});}};plugin.setup(recorder);}}:plugin],define:{'globalThis.__AFW_FINITE_CANDIDATE_RESIDENCY__':J(resident),'globalThis.__AFW_QA_SOURCE_REVISION__':J(M),'globalThis.__AFW_FINITE_SOURCE_TREE__':J(TREE),'globalThis.__AFW_NODE_PROGRAM__':J(program),'globalThis.__AFW_FINITE_BOOTSTRAP_SOURCE__':J(w.expected)}});
  if(budgetCompileOnly){assert.equal(mf,null);assert.equal(persist,null);assert.equal(pair,null);return {purpose:'afw.finite-budget-compile-only-inputs.syn.v1',...budget?{budget:{M:firstCandidate.budget,QA:budget.records()}}:{},M:firstCandidate,QA:{script:built.outputFiles[0].text,metafile:built.metafile,entry},preparedSources:[...compileInputs],virtualSources:{'<stdin>':entry,'<define:globalThis.__AFW_FINITE_CANDIDATE_RESIDENCY__>':J(resident),'<define:globalThis.__AFW_QA_SOURCE_REVISION__>':J(M),'<define:globalThis.__AFW_NODE_SOURCE_REVISION__>':J(M),'<define:globalThis.__AFW_FINITE_ENTRYPOINT_PROFILE__>':J('finite_trial_event'),'<define:globalThis.__AFW_FINITE_SOURCE_TREE__>':J(TREE),'<define:globalThis.__AFW_NODE_PROGRAM__>':J(program),'<define:globalThis.__AFW_FINITE_BOOTSTRAP_SOURCE__>':J(w.expected)},modeledNamespaceIds:compileIds,compatibility:{QA:{date:base.compatibilityDate,flags:base.compatibilityFlags},M:finiteWranglerProfileTemplate('canaryLive')},nativeExecutionProduced:false,nativeCheckpointProduced:false,I0Opened:false};}
  if(mode.startsWith('phase-context-sdk'))console.info('D02 fixture QA compiler',JSON.stringify({bytes:built.outputFiles[0].contents.length,sha256:sha(built.outputFiles[0].contents),inputs:Object.keys(built.metafile.inputs).length}));
@@ -365,6 +376,13 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
     const body=await req.text(),data=JSON.parse(body);f.uploads.push({body,data});f.uploaded={...data,id:firstConnection&&f.uploads.length>1?(f.uploads.length===2?'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa':'cccccccc-cccc-4ccc-8ccc-cccccccccccc'):'55555555-5555-4555-8555-555555555555',urls:[],containers:data.containers.map(c=>({...c,name:'agent-friendly-web-delegated-canary-afwowneventnode'})),bindings:data.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b)};
     if(firstConnection){assert(!f.providerRegistry.versions[f.uploaded.id],'synthetic publication requires a new version');f.providerRegistry.versions[f.uploaded.id]=structuredClone(f.uploaded);}
     result={id:mode==='ack-baseline'?x.pin.id:mode==='ack-qa'?UUID:mode==='ack-latest'?'latest':mode==='ack-invalid'?'not-a-uuid':f.uploaded.id};
+    if(mode==='provider-version-envelope'){
+     f.uploaded.bindings=f.uploaded.bindings
+      .map(b=>b.type==='d1'?{...b,database_id:b.id}:b).sort((a,b)=>a.name.localeCompare(b.name));
+     f.uploaded.env=Object.fromEntries(f.uploaded.bindings.map(({name,...binding})=>[name,binding]));
+     result={...Object.fromEntries(Object.entries(f.uploaded).filter(([key])=>key!=='modules')),
+      number:174,created_on:'2026-12-08T23:17:31.200062Z',exports_reconciliation:{updated:['AfwOwnEventNode']}};
+    }
     if(mode==='lost-http-ack')throw Error('SYN provider ACK lost after version creation');
     if(mode==='held-http'){f.held='fetch';await new Promise(resolve=>{f.release=resolve;});}
     if(mode==='held-body'){
