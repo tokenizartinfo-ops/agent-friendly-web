@@ -93,3 +93,43 @@ test('B2a a closed signing donor without the exact callback binding cannot autho
  assert.equal(f.uploads.length,0);
  assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
+
+test('B2a uses the Cloudflare version response and verifies its reordered binding mirror before arming',()=>using('provider-version-envelope',async f=>{
+ await f.stub.configure('normal');
+ const result=await f.workflow(f.refs);
+ assert.equal(result.result.status,'material_recorded');
+ assert.equal(f.uploads.length,1);
+ const rows=await f.stub.snapshot();
+ assert.ok(has(rows,'ack'));
+ assert.ok(has(rows,'receipt'));
+ assert.ok(rows.some(([key])=>key.endsWith(':arm-ack')));
+}));
+
+
+test('B2a preserves an accepted inactive upload after a missing acknowledgement',()=>using('lost-http-ack',async f=>{
+ await f.stub.configure('normal');
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ assert.equal(f.uploads.length,1);
+ const prefix='afw.finite-initial-preparation.v1:',rows=new Map(await f.stub.snapshot());
+ const previousEntry=rows.get(prefix+'entry'),entry=JSON.parse(previousEntry),claim=JSON.parse(rows.get(prefix+'once'));
+ const materialKey=[...rows.keys()].find(key=>key.startsWith(prefix+'material:'));
+ const archive='afw.finite-initial-history.v1:'+entry.entryHash+':';
+ const backup=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':backup'))[1]);
+ const send=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':send'))[1]);
+ assert.equal(has([...rows],'ack'),false);
+ const before=[...rows];
+ const acceptedUpload={materialHash:backup.materialHash,backupHash:backup.recordHash,sendHash:send.recordHash,versionId:f.uploaded.id};
+ const fingerprint=sha(['afw.finite-interrupted-records.v1',entry.entryHash,claim.claimHash].join('\n'));
+ const options={previousEntry,fingerprint,acceptedUpload,
+  successor:{I0:entry.I0+1080001,commandId:entry.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
+ assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...acceptedUpload,sendHash:'0'.repeat(64)}}),false);
+ assert.deepEqual([...(await f.stub.snapshot())],before);
+ assert.equal(await f.stub.archiveInactiveUpload(options),true);
+ const archived=new Map(await f.stub.snapshot());
+ for(const key of [prefix+'once',prefix+'selector',prefix+'ack',materialKey]){
+  assert.equal(archived.has(key),false);
+  assert.equal(archived.get(archive+key.slice(prefix.length)),rows.get(key));
+ }
+ assert.deepEqual(uploadRows([...archived]),uploadRows(before));
+ assert.equal(JSON.parse(archived.get(archive+'inactive-upload')).versionId,f.uploaded.id);
+}));
