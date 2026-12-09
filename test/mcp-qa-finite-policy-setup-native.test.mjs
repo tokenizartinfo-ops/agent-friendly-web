@@ -69,6 +69,7 @@ test('Task4 actual native wrapper DO store and two-effect engine installs only a
  const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
  for(const request of f.requests){
   const effect=request.url.includes('/versions?')?'upload':'activation',send=JSON.parse(rows.find(([k,v])=>k.endsWith(':send')&&JSON.parse(v).effect===effect)[1]);
+  if(effect==='upload')assert.deepEqual(request.body.containers,[{class_name:'AfwOwnEventNode',name:'agent-friendly-web-delegated-canary-afwowneventnode'}]);
   const {createHash}=await import('node:crypto');
   const expected=createHash('sha256').update('afw.finite-policy-request.v1\n'+canonical({method:request.method,path:request.url,baselineVersionId:context.baseline.versionId,baselineDeploymentId:context.baseline.deploymentId,body:request.body})).digest('hex');
   assert.equal(send.requestHash,expected);assert(send.deadline-send.issuedAt<=5000);assert(send.deadline<=f.state.T0+200+30000);assert(send.deadline<=f.state.T0+50000);
@@ -83,7 +84,7 @@ for(const mode of ['actual_facts_unavailable','owner_incomplete','seed_incomplet
   const f=await policyFixture(t,mode);assert.equal((await f.run()).status,'admin_pending');assert.equal(f.posts(),0);assert.equal((await f.rows()).filter(([k])=>k.endsWith(':send')).length,0);
  });
 }
-for(const mode of ['lost_ack','late_upload','provider404','wrong_bytes','wrong_full','foreign_after_upload']){
+for(const mode of ['lost_ack','late_upload','provider404','wrong_bytes','wrong_full','missing_container_name','foreign_after_upload']){
  test('Task4 native upload '+mode+' preserves issued state without activation or resend',async t=>{
   const f=await policyFixture(t,mode);assert.equal((await f.run()).status,'admin_pending');assert.equal(f.posts(),1);
   assert.equal((await f.run(true)).status,'admin_pending');assert.equal(f.posts(),1);

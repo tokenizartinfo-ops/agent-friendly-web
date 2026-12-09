@@ -7,8 +7,8 @@ const bundles=new Map();
 export async function policyFixture(t,mode='normal'){
  const actualFacts=mode==='actual_facts_unavailable';
  if(!bundles.has(actualFacts))bundles.set(actualFacts,(await build({entryPoints:['test/fixtures/finite-policy-setup-worker.mjs'],bundle:true,write:false,format:'esm',platform:'neutral',mainFields:['module','main'],external:['node:*','cloudflare:*'],plugins:[{name:'SYNTHETIC-fixed-qualification',setup(b){
-  if(!actualFacts)b.onLoad({filter:/mcp-qa-finite-owner-preparation\.mjs$/},args=>({contents:readFileSync(args.path,'utf8').replace('export async function readFiniteOwnerSetupFacts','async function unusedActualSetupFacts')+"\nexport {syntheticFacts as readFiniteOwnerSetupFacts} from '"+process.cwd()+"/test/fixtures/finite-policy-setup-worker.mjs';",resolveDir:process.cwd()+'/lib',loader:'js'}));
-  b.onLoad({filter:/mcp-qa-finite-policy-setup-source\.mjs$/},args=>({contents:readFileSync(args.path,'utf8').replace('export async function readPrivateQaFinitePolicyEntry','async function unusedActualEntry')+"\nexport {syntheticEntry as readPrivateQaFinitePolicyEntry} from '"+process.cwd()+"/test/fixtures/finite-policy-setup-worker.mjs';",resolveDir:process.cwd()+'/lib',loader:'js'}));
+  if(!actualFacts)b.onLoad({filter:/mcp-qa-finite-owner-preparation\.mjs$/},args=>({contents:readFileSync(args.path,'utf8').replace('export async function readFiniteOwnerSetupFacts','async function unusedActualSetupFacts')+"\nexport {syntheticFacts as readFiniteOwnerSetupFacts} from '../test/fixtures/finite-policy-setup-worker.mjs';",resolveDir:process.cwd()+'/lib',loader:'js'}));
+  b.onLoad({filter:/mcp-qa-finite-policy-setup-source\.mjs$/},args=>({contents:readFileSync(args.path,'utf8').replace('export async function readPrivateQaFinitePolicyEntry','async function unusedActualEntry')+"\nexport {syntheticEntry as readPrivateQaFinitePolicyEntry} from '../test/fixtures/finite-policy-setup-worker.mjs';",resolveDir:process.cwd()+'/lib',loader:'js'}));
  }}]})).outputFiles[0].text);
  let state,pointer,versionId,deploymentId,permissionDb,posts=0;const requests=[],versions=new Map(),reads=[];
  const envelope=result=>Response.json({success:true,errors:[],messages:[],result});
@@ -45,10 +45,11 @@ export async function policyFixture(t,mode='normal'){
    return envelope({deployments:[observed]});
   }
   const id=url.pathname.split('/').at(-1),uploaded=versions.get(id),pin=id===state.rollback.versionId?state.rollback:state.baseline;
-  const config=uploaded?{...uploaded,bindings:uploaded.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b),containers:uploaded.containers.map(b=>({...b,name:'agent-friendly-web-delegated-canary-afwowneventnode'}))}:pin.configuration;
+  const config=uploaded?{...uploaded,bindings:uploaded.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b)}:pin.configuration;
   const modules=uploaded?uploaded.modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(state.script).toString('base64')}];
   if(uploaded&&mode==='wrong_bytes')modules[0].content_base64=Buffer.from('SYNTHETIC WRONG BYTES').toString('base64');
   if(uploaded&&mode==='wrong_full')config.bindings=config.bindings.map(b=>b.name==='AFW_OAUTH_PILOT_CLIENT_ID'?{...b,text:'FOREIGN_SYNTHETIC_CLIENT'}:b);
+  if(uploaded&&mode==='missing_container_name')config.containers=uploaded.containers.map(({class_name})=>({class_name}));
   return envelope({...config,id,urls:[],modules});
  }}));
  t.after(()=>mf.dispose());
