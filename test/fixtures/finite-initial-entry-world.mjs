@@ -27,7 +27,7 @@ import {finitePublicProfileTemplate,finiteWranglerProfileTemplate} from '../../l
 const sha=x=>createHash('sha256').update(x).digest('hex'),J=JSON.stringify;
 function canaryProviderVersion(version){
  const bindings=version.bindings.map(b=>b.type==='d1'?{...b,database_id:b.id}:b).sort((a,b)=>a.name.localeCompare(b.name));
- return {...version,containers:version.containers.map(({class_name})=>({class_name})),bindings,
+ return {...version,bindings,
   env:Object.fromEntries(bindings.map(({name,...binding})=>[name,binding]))};
 }
 const M='c'.repeat(40),TREE='d'.repeat(40),COMMAND=9001;
@@ -379,7 +379,7 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
    }else result={deployments:[{id:mode==='baseline-drift'||mode==='pointer-drift'&&f.uploads.length||(f.gateMode==='canary-pointer'&&f.gateReached||f.gateMode==='final-pointer'&&f.pointerReads>=5)?'99999999-9999-4999-8999-999999999999':x.pin.deploymentId,strategy:'percentage',versions:[{version_id:x.pin.id,percentage:100}]}]};}
    else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions?deploy=false'){
     assert.equal(req.method,'POST');assert.equal(req.headers.get('authorization'),'Bearer synthetic-native-publisher');assert.match(req.headers.get('content-type'),/^application\/json/);
-    const body=await req.text(),data=JSON.parse(body);f.uploads.push({body,data});f.uploaded={...data,id:firstConnection&&f.uploads.length>1?(f.uploads.length===2?'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa':'cccccccc-cccc-4ccc-8ccc-cccccccccccc'):'55555555-5555-4555-8555-555555555555',urls:[],containers:data.containers.map(c=>({...c,name:'agent-friendly-web-delegated-canary-afwowneventnode'})),bindings:data.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b)};
+    const body=await req.text(),data=JSON.parse(body);f.uploads.push({body,data});f.uploaded={...data,id:firstConnection&&f.uploads.length>1?(f.uploads.length===2?'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa':'cccccccc-cccc-4ccc-8ccc-cccccccccccc'):'55555555-5555-4555-8555-555555555555',urls:[],bindings:data.bindings.map(b=>b.type==='inherit'?{name:b.name,type:'secret_text'}:b)};
     if(firstConnection){assert(!f.providerRegistry.versions[f.uploaded.id],'synthetic publication requires a new version');f.providerRegistry.versions[f.uploaded.id]=structuredClone(f.uploaded);}
     result={id:mode==='ack-baseline'?x.pin.id:mode==='ack-qa'?UUID:mode==='ack-latest'?'latest':mode==='ack-invalid'?'not-a-uuid':f.uploaded.id};
     if(mode==='provider-version-envelope'){
@@ -400,6 +400,7 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
     if(f.ownerFault==='configuration')result.bindings.find(b=>b.name==='ACCESS_AUD').text='SYN drift';if(f.ownerFault==='original-open')result.bindings.find(b=>b.name==='AFW_DELEGATED_OAUTH_ENABLED').text='true';
     if(mode==='wrong-uploaded-module'||f.alarmMode==='candidate-module'&&f.gateReached||f.alarmMode==='activation-completion-module'&&f.activations.length)result.modules[0].content_base64=Buffer.from(x.script).toString('base64');
     if(mode==='unexpected-container-name')result.containers[0].name='unexpected-container';
+    if(mode==='missing-container-name'||f.alarmMode==='candidate-container-name'&&f.gateReached)delete result.containers[0].name;
     if(mode==='unlinked-container')delete result.exports.AfwOwnEventNode.container;
     if(mode==='qa-uploaded-module')result.modules[0].content_base64=Buffer.from('export default{};').toString('base64');
     if(mode==='literal-secret'||f.alarmMode==='candidate-secret'&&f.gateReached)result.bindings.find(b=>b.type==='secret_text').text='SYNTHETIC_SHOULD_NEVER_PERSIST';
@@ -439,10 +440,11 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
    // Registry artifacts and native POST results remain their genuine originals.
    if(firstConnection&&f.connectionReadbackFault&&f.uploads.length>1){
     const fault=f.connectionReadbackFault,stage=f.activations.length===1?'upload':'activation',pointer=req.url===CF+'/workers/scripts/agent-friendly-web-delegated-canary/deployments?per_page=1',candidate=req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?include=modules';
-    if(fault.startsWith(stage+'-')&&(pointer&&['upload-pointer','activation-pointer','activation-percentage','activation-version'].includes(fault)||candidate&&['upload-module','upload-config','activation-config','activation-secret'].includes(fault))){
+    if(fault.startsWith(stage+'-')&&(pointer&&['upload-pointer','activation-pointer','activation-percentage','activation-version'].includes(fault)||candidate&&['upload-module','upload-config','upload-container-name','activation-config','activation-secret'].includes(fault))){
      f.connectionReadbackHits=(f.connectionReadbackHits??0)+1;
      if(fault.endsWith('-module'))result.modules[0].content_base64='AAAA';
      if(fault.endsWith('-config'))result.bindings.find(binding=>binding.name==='ACCESS_AUD').text='SYN readback mismatch';
+     if(fault==='upload-container-name')delete result.containers[0].name;
      if(fault==='activation-secret')result.bindings.find(binding=>binding.type==='secret_text').text='SYN negative secret metadata';
      if(fault.endsWith('-pointer'))result.deployments[0].id='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
      if(fault==='activation-percentage')result.deployments[0].versions[0].percentage=99;
