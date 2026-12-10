@@ -127,6 +127,11 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
     if(state.mode==='upload-denied')return Response.json({
      success:false,errors:[{code:10013,message:'SYN provider detail excluded'}],messages:[],
     },{status:400,headers:{date:new Date(f.wall).toUTCString()}});
+    if(state.uploadValidationError){
+     const {message,ray}=state.uploadValidationError;
+     return Response.json({success:false,errors:[{code:10021,message}],messages:[]},
+      {status:400,headers:{date:new Date(f.wall).toUTCString(),'cf-ray':ray}});
+    }
     f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone((b.version_id===witnessId?witness:baseline).bindings.find(x=>x.name===b.name)):b)};
     if(state.mode==='module')f.versions[candidate].modules[0].content_base64=Buffer.from('drift').toString('base64');
     if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
