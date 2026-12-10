@@ -601,6 +601,25 @@ test('first QA publisher records a rejected upload without exposing provider tex
   assert.doesNotMatch(JSON.stringify(result),/SYN provider detail excluded/);
  } finally { await x.close(); }
 });
+for(const item of [
+ {message:'Script startup exceeded CPU time limit',ray:'8aa55033400b0001-EZE',reason:'startup_cpu_limit'},
+ {message:'Script startup exceeded memory limit',ray:'8aa55033400b0002-EZE',reason:'startup_memory_limit'},
+ {message:'Uncaught SyntaxError: unexpected token',ray:'8aa55033400b0003-EZE',reason:'syntax_error'},
+ {message:'Unrecognized validation detail',ray:'SYN malformed trace',reason:'unclassified',omitRay:true},
+])test('first QA publisher classifies 10021 without exposing response text: '+item.reason,async()=>{
+ const x=await admittedCandidateFixture(true);
+ try{
+  x.state.uploadValidationError={message:item.message+'\nSYN private provider detail',ray:item.ray};
+  const result=await x.run();
+  assert.equal(result.stage,'upload');
+  assert.deepEqual(result.effectHttp.upload,{httpStatus:400,errorCodes:[10021],
+   validation:{reason:item.reason,rayId:item.omitRay?null:item.ray}});
+  assert.deepEqual(result.posts,{upload:1,activate:0,restore:0});
+  assert.equal(result.finalClosedVerified,true);
+  assert.equal(result.mayRetry,false);
+  assert.doesNotMatch(JSON.stringify(result),/SYN private provider detail|SYN malformed trace/);
+ }finally{await x.close();}
+});
 for (const fault of [{role:'baseline',status:503,count:1},{role:'candidate',status:404,count:1}]) {
  test('first QA publisher retries only the transient '+fault.role+' version read',async()=>{
   const x=await admittedCandidateFixture(true);
