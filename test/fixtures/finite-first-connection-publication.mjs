@@ -94,7 +94,7 @@ export async function exerciseEnrollmentWriter(f,scenario){
 // First-connection SOURCE lab: no seeded connection facts or source alias.
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
-import {gzipSync} from 'node:zlib';
+import {encodeFiniteCandidateGzip} from '../../lib/mcp-qa-finite-candidate-codec.mjs';
 import {readFile} from 'node:fs/promises';
 import {buildMcpNodeProgram} from '../../scripts/build-mcp-node-program.mjs';
 import {finiteWranglerProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
@@ -105,7 +105,7 @@ export async function compileFirstConnectionCandidate(revision,tree,{negativePro
  const options={bundle:true,write:false,metafile:true,platform:'neutral',mainFields:['module','main'],format:'esm',target:'es2022',external:['node:*','cloudflare:*'],legalComments:'none',define};
  const budget=budgetQualification?createBudgetCompiler('M'):null;
  const m=await build({...options,minifyWhitespace:true,entryPoints:['worker/mcp-own/finite.mjs'],...budget?{plugins:[budget.plugin()]}:{}});
- const bytes=m.outputFiles[0].contents,compressed=gzipSync(bytes,{level:9,mtime:0});
+ const bytes=m.outputFiles[0].contents,compressed=Buffer.from(encodeFiniteCandidateGzip(bytes));
  const resident={purpose:'afw.finite-candidate-residency.v1',encoding:'gzip-base64.v1',sourceRevision:revision,sourceTree:tree,sourceCheck:'git-inputs-before-after-v1',programHash:node.programHash,module:{name:'index.mjs',sha256:digest(bytes),bytes:bytes.length},compressedSha256:digest(compressed),compressedBytes:compressed.length,content:Buffer.from(compressed).toString('base64')};
  // Negative-only, separately hashed ordinary-entry/SQL spy. The positive M
  // uses m.outputFiles unchanged, not this instrumented wrapper.

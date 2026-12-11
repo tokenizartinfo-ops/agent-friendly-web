@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFiniteR2Archive,storeFiniteR2Bundle,storeFiniteR2Candidate} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {createHash} from 'node:crypto';
-import {gzipSync} from 'node:zlib';
+import {encodeFiniteCandidateGzip} from '../lib/mcp-qa-finite-candidate-codec.mjs';
 import {execFile} from 'node:child_process';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
@@ -148,7 +148,7 @@ export async function compileFiniteNativeStaging(input){
    const decoder='lib/mcp-qa-finite-candidate-residency.mjs';
    if(role==='canaryLive'){
     if(compiled.metafile.inputs[decoder])fail();
-    const compressed=gzipSync(bytes,{level:9,mtime:0});
+    const compressed=Buffer.from(encodeFiniteCandidateGzip(bytes));
     if(compressed.length>2098176)fail();
     candidateResidency=Object.freeze({purpose:'afw.finite-candidate-residency.v1',encoding:'gzip-base64.v1',sourceRevision,sourceTree:before.tree,sourceCheck:'git-inputs-before-after-v1',programHash:node.programHash,module:Object.freeze({name:'index.mjs',sha256:hash(bytes),bytes:bytes.length}),compressedSha256:hash(compressed),compressedBytes:compressed.length,content:compressed.toString('base64')});
    }else if(!compiled.metafile.inputs[decoder]||!Buffer.from(bytes).includes(Buffer.from(candidateResidency.content)))fail();

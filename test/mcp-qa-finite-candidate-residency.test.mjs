@@ -7,6 +7,7 @@ import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {compileFiniteNativeStaging} from '../scripts/build-finite-native-package.mjs';
 import {buildMcpNodeProgram} from '../scripts/build-mcp-node-program.mjs';
+import {encodeFiniteCandidateGzip} from '../lib/mcp-qa-finite-candidate-codec.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const M=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const compiled=compileFiniteNativeStaging({cwd:process.cwd(),sourceRevision:M});
@@ -16,17 +17,13 @@ async function bundle(envelope,program,tree,native=false){
  const contents=native?
   `import {readPrivateQaFiniteCandidate} from './${decoder}';
   import {createHash} from 'node:crypto';
-  import {gzipSync,gunzipSync} from 'node:zlib';
   export default {
    fetch(request){
     if(new URL(request.url).pathname==='/closed')return new Response(null,{status:404});
     let x;
     try{x=readPrivateQaFiniteCandidate();}
     catch{return Response.json({status:'candidate_unavailable'},{status:503});}
-    const probe=gzipSync(new Uint8Array(4096)),unbounded=gunzipSync(probe).length;
-    let boundedRejected=false;
-    try{gunzipSync(probe,{maxOutputLength:16});}catch{boundedRejected=true;}
-    return Response.json({nativeInflate:{unbounded,boundedRejected},module:x.module,
+    return Response.json({module:x.module,
      sourceRevision:x.sourceRevision,sourceTree:x.sourceTree,sourceCheck:x.sourceCheck,
      programHash:x.programHash,decodedHash:createHash('sha256').update(x.bytes).digest('hex')});
    }
@@ -50,7 +47,7 @@ test('real compiler creates QA-only exact candidate residency without hash cycle
  assert.deepEqual(Object.keys(e.module).sort(),['bytes','name','sha256']);
  assert.deepEqual(e.module,{name:'index.mjs',sha256:sha(c),bytes:c.length});
  assert.equal(e.sourceRevision,M);assert.equal(e.sourceTree,r.sourceTree);assert.equal(e.programHash,n.programHash);assert.equal(e.sourceCheck,'git-inputs-before-after-v1');
- const zipped=Buffer.from(e.content,'base64');assert.equal(zipped.length,e.compressedBytes);assert.equal(sha(zipped),e.compressedSha256);assert.deepEqual(gunzipSync(zipped),c);assert.deepEqual(gzipSync(c,{level:9,mtime:0}),zipped);
+ const zipped=Buffer.from(e.content,'base64');assert.equal(zipped.length,e.compressedBytes);assert.equal(sha(zipped),e.compressedSha256);assert.deepEqual(gunzipSync(zipped),c);assert.deepEqual(Buffer.from(encodeFiniteCandidateGzip(c)),zipped);
  for(const role of ['qaLive','canaryLive']){
   const graph=r.metafiles[role],paths=Object.keys(graph.inputs),imports=[...Object.values(graph.inputs),...Object.values(graph.outputs)].flatMap(v=>v.imports??[]).map(v=>v.path);
   assert.equal(paths.some(p=>/bootstrap-issuer|build-finite-native-package|node_modules\/esbuild/.test(p)),false,'issuer/compiler/esbuild forbidden in runtime graph');
@@ -82,6 +79,12 @@ test('fixed decoder rejects malformed encoding, metadata, limits and gzip ambigu
   trailing:x=>{Object.assign(x,zipped(Buffer.concat([Buffer.from(x.content,'base64'),Buffer.from([0])])));},
   concatenated:x=>{Object.assign(x,zipped(Buffer.concat([Buffer.from(x.content,'base64'),gzipSync(Buffer.alloc(0),{level:9,mtime:0})])));},
   alternateCompression:x=>{Object.assign(x,zipped(gzipSync(r.files['canaryLive/index.mjs'],{level:1,mtime:0})));},
+  alternatePlatform:x=>{
+   const bytes=Buffer.from(x.content,'base64');
+   bytes[9]=bytes[9]===3?10:3;
+   assert.deepEqual(gunzipSync(bytes),r.files['canaryLive/index.mjs']);
+   Object.assign(x,zipped(bytes));
+  },
  };
  for(const [name,mutate] of Object.entries(cases))await t.test(name,async()=>{
   const x=structuredClone(e);mutate(x);
@@ -90,10 +93,11 @@ test('fixed decoder rejects malformed encoding, metadata, limits and gzip ambigu
  });
  const absent=await reader(null,n.program,r.sourceTree);assert.throws(()=>absent.readPrivateQaFiniteCandidate(),/unavailable/);
 });
-test('real workerd executes decoder with actual emitted candidate and exposes metadata only in test fixture',async()=>{
+test('workerd validates compiler gzip without a native zlib implementation',async()=>{
  const r=await compiled,n=await node,script=await bundle(r.candidateResidency,n.program,r.sourceTree,true);
+ assert.doesNotMatch(script,/node:zlib/);
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat']}));
- try{const response=await mf.dispatchFetch('https://fixture.invalid');assert.equal(response.status,200);const x=await response.json();assert.deepEqual(x.nativeInflate,{unbounded:4096,boundedRejected:true});assert.deepEqual(x.module,r.candidateResidency.module);assert.equal(x.decodedHash,sha(r.files['canaryLive/index.mjs']));assert.equal(x.programHash,n.programHash);assert.equal(x.sourceRevision,M);assert.equal(x.sourceTree,r.sourceTree);assert.equal(x.bytes,undefined);assert.equal(x.script,undefined);assert.equal(x.content,undefined);}finally{await mf.dispose();}
+ try{const response=await mf.dispatchFetch('https://fixture.invalid');assert.equal(response.status,200);const x=await response.json();assert.deepEqual(x.module,r.candidateResidency.module);assert.equal(x.decodedHash,sha(r.files['canaryLive/index.mjs']));assert.equal(x.programHash,n.programHash);assert.equal(x.sourceRevision,M);assert.equal(x.sourceTree,r.sourceTree);assert.equal(x.bytes,undefined);assert.equal(x.script,undefined);assert.equal(x.content,undefined);}finally{await mf.dispose();}
 });
 
 test('workerd starts closed and rejects invalid compressed data on private read',async t=>{
