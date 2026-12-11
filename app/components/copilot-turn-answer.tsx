@@ -17,9 +17,9 @@ export function CopilotTurnAnswer({ field, draft, locale, onApply }: { field: st
   const form = privateUiCopy(locale).intake;
   const options: string[][] = field === 'goals' ? form.goals : field === 'contentSources' ? form.content : field === 'control' ? form.controls : field === 'languages' ? ['es', 'en', 'pt', 'it', 'fr'].map((code, index) => [code, form.languages[index]]) : [];
   const copy = {
-    es: { answer: 'Tu respuesta', review: 'Revisar respuesta', apply: 'Confirmar y guardar', error: 'No pude aplicar esta respuesta. Revisala; si no lo sabés, podemos dejarlo pendiente.' },
-    en: { answer: 'Your answer', review: 'Review answer', apply: 'Confirm and save', error: 'I could not apply this answer. Review it; we can leave it pending if you are unsure.' },
-    pt: { answer: 'Sua resposta', review: 'Revisar resposta', apply: 'Confirmar e salvar', error: 'Não consegui aplicar esta resposta. Revise; podemos deixá-la pendente se não souber.' },
+    es: { answer: 'Tu respuesta', review: 'Revisar respuesta', apply: 'Aplicar al borrador', error: 'No pude aplicar esta respuesta. Revisala; si no lo sabés, podemos dejarlo pendiente.' },
+    en: { answer: 'Your answer', review: 'Review answer', apply: 'Apply to draft', error: 'I could not apply this answer. Review it; we can leave it pending if you are unsure.' },
+    pt: { answer: 'Sua resposta', review: 'Revisar resposta', apply: 'Aplicar ao rascunho', error: 'Não consegui aplicar esta resposta. Revise; podemos deixá-la pendente se não souber.' },
   }[locale];
   function review() {
     try {
@@ -34,7 +34,9 @@ export function CopilotTurnAnswer({ field, draft, locale, onApply }: { field: st
   return <div className="assistant-guidance">
     {options.length ? <fieldset><legend>{copy.answer}</legend>{options.map(([code, label]) => <label key={code}><input type={field === 'control' ? 'radio' : 'checkbox'} name={`copilot-${field}`} checked={values.includes(code)} onChange={() => { setValues(current => field === 'control' ? [code] : current.includes(code) ? current.filter(value => value !== code) : [...current, code]); setPreview(null); }} />{label}</label>)}</fieldset> : <label>{copy.answer}<textarea rows={2} maxLength={1200} value={text} onChange={event => { setText(event.target.value); setPreview(null); }} /></label>}
     {error ? <p role="alert">{error}</p> : null}
-    <button type="button" className="secondary-action" onClick={review}>{copy.review}</button>
+    {field === 'control' && values[0] === 'unknown' ? <p role="status">
+      {locale === 'en' ? 'Choose “Leave this for later” to continue.' : locale === 'pt' ? 'Escolha “Deixar para depois” para continuar.' : 'Elegí «Dejarlo para después» para seguir.'}
+    </p> : <button type="button" className="secondary-action" onClick={review}>{copy.review}</button>}
     {preview?.length ? <div><p>{dossierValueLabel(field, preview[0].after, locale)}</p><button type="button" className="primary-action" onClick={() => { try { onApply(applyIntakeDraft(draft, preview)); setPreview(null); } catch { setError(copy.error); setPreview(null); } }}>{copy.apply}</button></div> : null}
   </div>;
 }
