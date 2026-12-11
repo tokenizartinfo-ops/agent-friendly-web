@@ -116,6 +116,16 @@ function assertPublicationOrderDataSensitivity(trace,rows,requests,actual){
  return {kind:'assertion discrimination on DATA copies only',nativeFailureInjected:false,checked};
 }
 
+test('compact provider receipt at owner connection matches the active deployment',{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
+ f.compactDeployment='both';
+ const owner=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
+ const token=await f.firstConnectionToken(owner,{expiresAt:Math.floor((Date.now()+120000)/1000)});
+ const response=await approveFirstConnection(f,{token});
+ try{assert.equal(response.status,200);assert.equal(f.activations.length,2);}
+ finally{await response.body?.cancel();}
+});
+
 test('T3 same initial bytes produce connection and downstream',{timeout:120000},async t=>{
  const f=await fixture(t),before=await readFirstConnectionProbe(f);assert.equal(f.firstConnectionBuild.negativeMutation,null,'positive principal is unmutated');assert.equal(f.firstConnectionBuild.M.sha256,f.resident.module.sha256,'positive initial M matches the exact current compiler input');assert.equal(f.firstConnectionBuild.M.bytes,f.resident.module.bytes);assert(f.firstConnectionBuild.M.bytes<=2097152);await f.stub.firstConnectionConfigure('normal');
  const owner=(await plain(f.stub.capsuleFacts())).material.ownerSelection,originalToken=await f.firstConnectionToken(owner,{expiresAt:Math.floor((Date.now()+120000)/1000)}),choiceHeaders={'Cf-Access-Jwt-Assertion':originalToken};
