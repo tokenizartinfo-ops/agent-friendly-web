@@ -24,6 +24,11 @@ test("public MCP catalogs are deterministic and bounded", () => {
     "afw://methodology/v1",
     "afw://okf/v0.2",
     "afw://readiness/v1",
+    "afw://guides/v1",
+    "afw://guides/v1/audit-site",
+    "afw://guides/v1/create-site",
+    "afw://guides/v1/verify-evidence",
+    "afw://guides/v1/create-site/af1-af2",
   ]);
 });
 

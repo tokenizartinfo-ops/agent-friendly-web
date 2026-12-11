@@ -47,8 +47,20 @@
     { "uri": "afw://capabilities/v1", "mime_type": "application/json" },
     { "uri": "afw://methodology/v1", "mime_type": "application/json" },
     { "uri": "afw://okf/v0.2", "mime_type": "application/json" },
-    { "uri": "afw://readiness/v1", "mime_type": "application/json" }
+    { "uri": "afw://readiness/v1", "mime_type": "application/json" },
+    { "uri": "afw://guides/v1", "mime_type": "application/json" },
+    { "uri": "afw://guides/v1/audit-site", "mime_type": "application/json" },
+    { "uri": "afw://guides/v1/create-site", "mime_type": "application/json" },
+    { "uri": "afw://guides/v1/verify-evidence", "mime_type": "application/json" },
+    { "uri": "afw://guides/v1/create-site/af1-af2", "mime_type": "application/json" }
   ],
+  "guide_index": {
+    "uri": "afw://guides/v1",
+    "contract": "agent-friendly-web.mcp-guide.v1",
+    "schema": "https://agentfriendlyweb.dev/schemas/mcp-guide.v1.json",
+    "max_index_bytes": 1200,
+    "max_resource_bytes": 2500
+  },
   "result_schema": "https://agentfriendlyweb.dev/schemas/mcp-result.v1.json",
   "human_documentation": "https://agentfriendlyweb.dev/mcp-readonly",
   "canonical_card": "https://agentfriendlyweb.dev/.well-known/mcp/server-card.json",
