@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setup} from './fixtures/finite-transport-native.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 test('actual consumed owner approval without original native cleanup capsule remains pending and has no SEND/POST',async t=>{
  const f=await setup(t),screen=await f.screen(),r=await f.publish(screen);
  assert.deepEqual(r,{status:'admin_pending',mayRetry:false,operationalReadiness:false});assert.equal(f.posts(),0);

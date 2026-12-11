@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FINITE_PREPARATION_CLEANUP_PREFIX as P,sealFinitePreparationCleanupRecord as seal,encodeFinitePreparationCleanupRecord as encode,decodeFinitePreparationCleanupRecord as decode} from '../lib/mcp-qa-finite-preparation-cleanup-records.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 const I0=1000000,C0=I0+900000,C1=C0+180000,h='a'.repeat(64),m='b'.repeat(40),v='11111111-1111-4111-8111-111111111111';
 function input(){return {capsuleHash:h,planHash:h,armAckHash:h,activationCompletionHash:h,entryHash:h,materialHash:h,sourceRevision:m,sourceTree:m,qaVersionId:v,initialInstanceId:'afw-finite-initial-'+h,actorId:h,preconnectionId:h,I0,C0,C1,readerId:'9aa97ad1fc9afe3021cf69ea497d5190',publisherId:'05718105dcdfc92e55cc3624172c2740',readerExpiresAt:C1,publisherExpiresAt:C1,manifestHash:h,baselineVersionId:QA_CLOUD_CLOSED_PINS.canary.id,baselineDeploymentId:QA_CLOUD_CLOSED_PINS.canary.deploymentId,ownerSourceHash:h,preconnectionHash:h,stageApprovalHash:h,configurationApprovalHash:h,issuedAt:I0+400000,deadline:I0+405000};}
 test('bounded immutable canonical domain-separated DATA exports only Enrollment/Ack',()=>{

@@ -1,4 +1,4 @@
-import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 Error.stackTraceLimit=0;
 import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';

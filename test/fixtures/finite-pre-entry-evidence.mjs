@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import historical from '../../scripts/mcp-finite-r2-historical-inputs.json' with {type:'json'};
 import canaryHistory from '../../scripts/mcp-qa-legacy-historical-context.json' with {type:'json'};
-import {QA_CLOUD_CLOSED_PINS as pins} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS as pins} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {createQaPreEntryCustodyContext} from '../../lib/mcp-qa-finite-pre-entry-context.mjs';
 const repo={id:1347578006,full_name:'tokenizartinfo-ops/agent-friendly-web'};
 const owner={id:290715446,login:'tokenizartinfo-ops',type:'User'};

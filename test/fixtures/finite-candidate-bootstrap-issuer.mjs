@@ -11,7 +11,7 @@ import {seedFile} from './finite-seed-primary.mjs';
 import {bootstrapWorld,GH,CF} from './finite-bootstrap-world.mjs';
 import {finiteR2TestUrl} from './finite-package-resolver.mjs';
 import {HISTORICAL_CLOSED_BINDINGS} from '../../lib/mcp-qa-finite-closed-bindings.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 export function candidateSeedFixtureBindings(version){
  const rows=version.bindings.map(b=>({
@@ -79,7 +79,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
    b.onLoad({filter:/build-finite-native-package\.mjs$/},()=>({contents:'export async function compileFiniteNativeStaging(){const s='+JSON.stringify(staging)+';s.files["qaLive/index.mjs"]=Buffer.from('+JSON.stringify([...staging.files['qaLive/index.mjs']])+');return s;}',loader:'js'}));
    if(closedVersion)b.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(candidateSeedFixtureBindings(closedVersion)),loader:'js'}));
-   b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));
    b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(credentialReceipt),loader:'json'}));
    for(const [file,needle,replacement]of [
     ['mcp-qa-finite-package.mjs',"fileURLToPath(new URL('../scripts/verify-qa-finite-archive.py',import.meta.url))",JSON.stringify(resolve('scripts/verify-qa-finite-archive.py'))],

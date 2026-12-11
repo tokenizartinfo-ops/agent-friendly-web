@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {finiteFields as fields,finiteHash as hash,finiteData,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
-import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {inspectQaPreEntryCustodyCommand} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
 import {createQaPreEntryCustodyContext,readQaPreEntryCustodyWorkflowParams,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
 import historical from './mcp-finite-r2-historical-inputs.json' with {type:'json'};
