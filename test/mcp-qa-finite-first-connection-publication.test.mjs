@@ -69,10 +69,16 @@ test('T1 fixed descriptions preserve literal wire and secret baseline inheritanc
  assert.deepEqual(engine.describeActivation({versionId:baselineVersionId}),{method:'POST',path:'https://api.cloudflare.com/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workers/scripts/agent-friendly-web-delegated-canary/deployments',body:{strategy:'percentage',versions:[{version_id:baselineVersionId,percentage:100}]}});
  const activation=engine.describeActivation({versionId:baselineVersionId}),original=globalThis.fetch;
  try{
-  const requests=[];globalThis.fetch=async(path,options)=>{requests.push({method:options.method,path,body:JSON.parse(options.body)});return Response.json({success:true,errors:[],messages:[],result:{id:'33333333-3333-4333-8333-333333333333'}});};
-  const native=createFiniteFixedPolicyEngine({ctx:{},env:{AFW_MCP_CLOSURE_PUBLISH_TOKEN:'SYNTHETIC_PUBLISHER_000000000000'}},()=>{}),lease={signal:new AbortController().signal,assertCurrent(){}};
-  await native.upload({configuration,baselineVersionId,bytes},lease);await native.activate({versionId:baselineVersionId},lease);
-  assert.deepEqual(requests,[upload,activation],'description and effective native request are identical');
+  const requests=[],id='33333333-3333-4333-8333-333333333333';
+  globalThis.fetch=async(path,options)=>{
+   const read=options.method==='GET';
+   requests.push({method:options.method,path,...read?{}:{body:JSON.parse(options.body)}});
+   if(read){assert.equal(options.body,undefined);assert.equal(options.headers.Authorization,'Bearer SYNTHETIC_READER_000000000000');}
+   return Response.json({success:true,errors:[],messages:[],result:read?{deployments:[{id,...activation.body}]}:{id}});
+  };
+  const native=createFiniteFixedPolicyEngine({ctx:{},env:{AFW_MCP_CLOSURE_READ_TOKEN:'SYNTHETIC_READER_000000000000',AFW_MCP_CLOSURE_PUBLISH_TOKEN:'SYNTHETIC_PUBLISHER_000000000000'}},()=>{}),lease={signal:new AbortController().signal,assertCurrent(){}};
+  await native.upload({configuration,baselineVersionId,bytes},lease);assert.deepEqual(await native.activate({versionId:baselineVersionId},lease),{id,...activation.body});
+  assert.deepEqual(requests,[upload,activation,{method:'GET',path:activation.path+'?per_page=1'}],'both writes match the plan and the compact receipt requires one private read');
  }finally{globalThis.fetch=original;}
 
 });
