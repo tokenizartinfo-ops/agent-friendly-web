@@ -8,6 +8,7 @@ import { dossierFieldLabels, dossierValueLabel } from '../../lib/dossier-field-l
 import { readCopilotResponseKind } from '../../lib/copilot-ui-response.mjs';
 import { defaultCopilotSelection } from '../../lib/copilot-review-selection.mjs';
 import { appendVoiceSegment } from '../../lib/intake-copilot-audio.mjs';
+import { copilotCue } from '../../lib/copilot-field-guidance.mjs';
 import { planCopilotNextTurn } from '../../lib/copilot-next-turn.mjs';
 import { previewCopilotNarrative } from '../../lib/copilot-narrative-draft.mjs';
 import { validateCopilotWorkingDraft, requestCopilotWorkingDraft } from '../../lib/copilot-working-draft.mjs';
@@ -81,6 +82,15 @@ export function IntakeIntelligentCopilot({ projectId, dossierRevision, locale, d
   const [fieldHistory, setFieldHistory] = useState<Record<string, { revision: number; savedAt: string; source?: string }>>({});
   const nextTurn = planCopilotNextTurn(draft, result, session.deferred, { revision: dossierRevision });
   const nextTurnField = nextTurn && 'field' in nextTurn && typeof nextTurn.field === 'string' ? nextTurn.field : '';
+  const reviewing = nextTurn.kind === 'review' || nextTurn.kind === 'clarify';
+  const showSuggestion = reviewing && nextTurnField !== 'goals';
+  const cue = copilotCue(nextTurn.kind, nextTurnField, draft.goals, locale);
+  function deferTurn() {
+    if (!nextTurnField) return;
+    setSession(current => ({ ...current, deferred: [...new Set([...current.deferred, nextTurnField])] }));
+    setSelected([]);
+    setChanges(null);
+  }
   useEffect(() => {
     if (!projectId) return;
     const controller = new AbortController();
@@ -322,18 +332,27 @@ export function IntakeIntelligentCopilot({ projectId, dossierRevision, locale, d
     </details>
     <div className="assistant-review-panel" aria-live="polite">
       {status ? <p role="status">{status}</p> : null}
+      {nextTurn ? <p role="status" className="assistant-guidance">{cue || nextTurnCopy[locale][nextTurn.kind as keyof typeof nextTurnCopy.es].replace('{field}', nextTurnField ? label(nextTurnField) : '')}{nextTurn.kind === 'clarify' && nextTurnField && fieldHistory[nextTurnField] ? ` ${fieldHistory[nextTurnField].source === 'copilot_reviewed' ? locale === 'en' ? 'You previously reviewed a copilot suggestion for this field; that does not verify the website.' : locale === 'pt' ? 'Você já revisou uma sugestão do copilot para este campo; isso não verifica o site.' : 'Antes revisaste una propuesta del copilot para este dato; eso no verifica el sitio.' : locale === 'en' ? 'The dossier records a previous change to this field; let us check it together.' : locale === 'pt' ? 'O dossiê registra uma alteração anterior neste campo; vamos conferi-la juntos.' : 'El expediente registra un cambio anterior en este dato; revisémoslo juntos.'}` : ''}</p> : null}
+      {nextTurn.kind === 'summary' && session.deferred.length > 0 ? <p>{locale === 'en' ? 'Still pending' : locale === 'pt' ? 'Pendências' : 'Queda pendiente'} · {session.deferred.map(label).join(', ')}</p> : null}
       {nextTurn.kind === 'summary' ? <div className="assistant-guidance"><p>{label('organization')}: {String(draft.organization || '—')}</p><p>{label('goals')}: {dossierValueLabel('goals', draft.goals || [], locale)}</p><p>{label('contentSources')}: {dossierValueLabel('contentSources', draft.contentSources || [], locale)}</p>{'actionId' in nextTurn && nextTurn.actionId === 'review_scope' ? <button type="button" className="primary-action" onClick={onReviewDelivery}>{locale === 'en' ? 'Review delivery and verification' : locale === 'pt' ? 'Revisar entrega e verificação' : 'Revisar entrega y comprobación'}</button> : null}</div> : null}
       {nextTurn.kind === 'ask' && nextTurnField ? <CopilotTurnAnswer key={nextTurnField} field={nextTurnField} draft={draft} locale={locale} onApply={onApply} /> : null}
-      {nextTurnField ? <button type="button" className="secondary-action" onClick={() => { if (nextTurn.kind === 'review' || nextTurn.kind === 'clarify') decide(nextTurnField, 'discarded'); else setSession(current => ({ ...current, deferred: [...new Set([...current.deferred, nextTurnField])] })); setChanges(null); }}>{locale === 'en' ? 'Leave this for later' : locale === 'pt' ? 'Deixar para depois' : 'Dejarlo para después'}</button> : null}
-      {session.deferred.length ? <button type="button" className="secondary-action" onClick={() => setSession(current => ({ ...current, deferred: [] }))}>{locale === 'en' ? 'Return to pending questions' : locale === 'pt' ? 'Retomar perguntas pendentes' : 'Retomar preguntas pendientes'}</button> : null}
-        {nextTurn ? <p role="status" className="assistant-guidance">{nextTurnCopy[locale][nextTurn.kind as keyof typeof nextTurnCopy.es].replace('{field}', nextTurnField ? label(nextTurnField) : '')}{nextTurn.kind === 'clarify' && nextTurnField && fieldHistory[nextTurnField] ? ` ${fieldHistory[nextTurnField].source === 'copilot_reviewed' ? locale === 'en' ? 'You previously reviewed a copilot suggestion for this field; that does not verify the website.' : locale === 'pt' ? 'Você já revisou uma sugestão do copilot para este campo; isso não verifica o site.' : 'Antes revisaste una propuesta del copilot para este dato; eso no verifica el sitio.' : locale === 'en' ? 'The dossier records a previous change to this field; let us check it together.' : locale === 'pt' ? 'O dossiê registra uma alteração anterior neste campo; vamos conferi-la juntos.' : 'El expediente registra un cambio anterior en este dato; revisémoslo juntos.'}` : ''}</p> : null}
-      {result ? <><p>{result.suggestions.length || result.goalGuidance ? result.warning : t.empty}</p>{nextTurnField === 'goals' && goalProposal && result.goalGuidance ? <div className="assistant-guidance"><p>{goalGuidanceCopy[locale].intro}</p><p><em>{t.source}: {result.goalGuidance.sourceExcerpt}</em></p><p>{goalGuidanceCopy[locale][result.goalGuidance.mode]}</p><p>{label('goals')}: {dossierValueLabel('goals', goalProposal.value, locale)}</p><button type="button" className="secondary-action" onClick={() => { try { reviewEpoch.current = requestEpoch.current; setChanges(previewIntakeDraft(draft, { suggestions: [goalProposal] }, ['goals'])); setStatus(''); } catch { setChanges(null); setStatus(t.stale); } }}>{reviewGoalCopy}</button></div> : null}{result.suggestions.length ? <><p>{t.evidence}</p><p>{selectionCopy[locale]}</p></> : null}
+      {nextTurnField ? <button type="button" className="secondary-action" onClick={deferTurn}>
+        {locale === 'en' ? 'Leave this for later' : locale === 'pt' ? 'Deixar para depois' : 'Dejarlo para después'}
+      </button> : null}
+      {reviewing ? <button type="button" className="secondary-action" onClick={() => {
+        decide(nextTurnField, 'discarded'); setChanges(null);
+      }}>
+        {locale === 'en' ? 'Discard this suggestion' : locale === 'pt' ? 'Descartar esta sugestão' : 'Descartar esta propuesta'}
+      </button> : null}
+      {session.deferred.length ? <button type="button" className="secondary-action" onClick={() => { setChanges(null); setSelected([]); setSession(current => ({ ...current, deferred: [] })); }}>{locale === 'en' ? 'Return to pending questions' : locale === 'pt' ? 'Retomar perguntas pendentes' : 'Retomar preguntas pendientes'}</button> : null}
+      {result && !result.suggestions.length && !result.goalGuidance ? <p>{t.empty}</p> : null}
+      {result && reviewing ? <><p>{result.warning}</p>{nextTurnField === 'goals' && goalProposal && result.goalGuidance ? <div className="assistant-guidance"><p>{goalGuidanceCopy[locale].intro}</p><p><em>{t.source}: {result.goalGuidance.sourceExcerpt}</em></p><p>{goalGuidanceCopy[locale][result.goalGuidance.mode]}</p><p>{label('goals')}: {dossierValueLabel('goals', goalProposal.value, locale)}</p><button type="button" className="secondary-action" onClick={() => { try { reviewEpoch.current = requestEpoch.current; setChanges(previewIntakeDraft(draft, { suggestions: [goalProposal] }, ['goals'])); setStatus(''); } catch { setChanges(null); setStatus(t.stale); } }}>{reviewGoalCopy}</button></div> : null}{showSuggestion ? <><p>{selectionCopy[locale]}</p>
         <div className="assistant-suggestion-list">{result.suggestions.filter(item => item.field === nextTurnField).map(item => <label key={item.field}>
           <input type="checkbox" checked={selected.includes(item.field)} onChange={() => { setSelected(current => current.includes(item.field) ? current.filter(value => value !== item.field) : [...current, item.field]); setChanges(null); }} />
           <span><strong>{label(item.field)}</strong><small>{dossierValueLabel(item.field, item.value, locale)}</small><em>{t.source}: {item.sourceExcerpt}</em></span>
         </label>)}</div>
-        <button type="button" className="secondary-action" disabled={!selected.some(field => field === nextTurnField)} onClick={() => { try { reviewEpoch.current = requestEpoch.current; setChanges(previewIntakeDraft(draft, result, selected.filter(field => field === nextTurnField))); setStatus(''); } catch { setChanges(null); setStatus(t.stale); } }}>{t.review}</button>
-        {changes ? <div><ul>{changes.map((change: { field: string; after: string | string[] }) => <li key={change.field}>{label(change.field)}: {dossierValueLabel(change.field, change.after, locale)}</li>)}</ul>
+        <button type="button" className="secondary-action" disabled={!selected.some(field => field === nextTurnField)} onClick={() => { try { reviewEpoch.current = requestEpoch.current; setChanges(previewIntakeDraft(draft, result, selected.filter(field => field === nextTurnField))); setStatus(''); } catch { setChanges(null); setStatus(t.stale); } }}>{t.review}</button></> : null}
+        {changes && changes.every((change: { field: string }) => change.field === nextTurnField) ? <div><ul>{changes.map((change: { field: string; after: string | string[] }) => <li key={change.field}>{label(change.field)}: {dossierValueLabel(change.field, change.after, locale)}</li>)}</ul>
           <button type="button" className="primary-action" disabled={!changes.length} onClick={() => { try { onApply(applyCopilotReview(draft, changes, reviewEpoch.current, requestEpoch.current), Object.fromEntries(changes.map((change: { field: string; after: string | string[] }) => [change.field, change.after]))); changes.forEach((change: { field: string }) => decide(change.field, 'applied_to_draft')); setChanges(null); setStatus(t.applied); } catch { setChanges(null); setStatus(t.stale); } }}>{t.apply}</button></div> : null}
       </> : null}
     </div>
