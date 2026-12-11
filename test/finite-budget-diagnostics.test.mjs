@@ -420,7 +420,7 @@ async function coldSourceExpressions(kind, controls=''){
  const ts=(await import('typescript')).default;
  const {transformBudgetPreparedSource}=await import('./fixtures/finite-budget-world.mjs');
  const [file,pin]=kind==='initial'
-  ?['lib/mcp-qa-finite-initial-cleanup.mjs','c0f760290c98d45bea635a3d0a6e2226e82b12f678106508ebd02736f63a9241']
+  ?['lib/mcp-qa-finite-initial-cleanup.mjs','7b8bca5151414428973e2127e8a1866195ee3dc5ef0d7ca6556172d7118fa366']
   :['lib/mcp-qa-finite-owner-cleanup-journal.mjs','e40290e120266cd57bceb6faa5ea3c871ddd8aa00c9d02e98094aaf11dd4c888'];
  const raw=await readFile(file,'utf8');
  assert.equal(createHash('sha256').update(raw).digest('hex'),pin);

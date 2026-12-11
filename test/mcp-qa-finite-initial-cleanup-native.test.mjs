@@ -120,6 +120,28 @@ test('initial winner durably records actual activation after one fixed POST',()=
  const replay=await f.stub.invoke(f.refs);try{assert.equal(replay.status,'admin_pending');}finally{replay[Symbol.dispose]?.();}assert.equal(f.activations.length,1);
  }finally{r[Symbol.dispose]?.();}
 }));
+test('compact deployment ACK requires matching independent readback for activation and restore',()=>using(async f=>{
+ f.compactDeployment='both';
+ assert.equal((await f.stub.invoke(f.refs)).status,'material_recorded');
+ const rows=await f.stub.snapshot(),plan=record(rows,'plan');
+ assert.equal(record(rows,'activation-ack').deploymentId,'66666666-6666-4666-8666-666666666666');
+ assert.equal(f.activationPointerReads,3);
+ assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
+ assert.equal(record(await f.stub.snapshot(),'restore-ack').deploymentId,'77777777-7777-4777-8777-777777777777');
+ assert.equal(f.activations.length,1);assert.equal(f.restores.length,1);
+}));
+for(const mode of ['drift','partial'])test('compact deployment ACK rejects '+mode+' without replay',()=>using(async f=>{
+ f.compactDeployment=mode;
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ const rows=await f.stub.snapshot();
+ assert.equal(record(rows,'activation-ack'),null);assert.equal(record(rows,'activation-completion'),null);
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.activations.length,1);
+}));
+test('compact deployment ACK never adopts another restoration',()=>using(async f=>{
+ const plan=await prepared(f);await f.future();f.compactDeployment='restore-drift';
+ assert.equal((await f.alarmAt(plan.C0+1)).status,'admin_pending');
+ assert.equal(record(await f.stub.snapshot(),'restore-ack'),null);assert.equal(f.restores.length,1);
+}));
 test('lost activation acknowledgement remains uncertain and never reposts',()=>using(async f=>{
  f.alarmMode='activation-ack-lost';assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
  const rows=await f.stub.snapshot();assert.ok(record(rows,'activation-send'));assert.equal(record(rows,'activation-ack'),null);assert.equal(f.activations.length,1);
@@ -191,13 +213,20 @@ test('Unit2a unresolved issuer prefix refuses initial alarm without inventing au
  const before=await f.stub.snapshot();assert.equal((await f.stub.initialAlarm()).status,'admin_pending');assert.deepEqual(await f.stub.snapshot(),before);assert.equal(f.uploads.length,0);
 }));
 
-for(const sent of [false,true])test(sent
+for(const sent of [false,true,'recovered'])test(sent==='recovered'
+ ?'expired applied deployment without ACK preserves the original send after independent recovery'
+ :sent
  ?'expired unacknowledged activation preserves its exact send and closed arm'
  :'expired unissued activation archives the original arm and leaves the upload receipt intact',()=>using(async f=>{
- if(sent)f.alarmMode='activation-http-rejected';
+ if(sent==='recovered')f.alarmMode='activation-ack-lost';
+ else if(sent)f.alarmMode='activation-http-rejected';
  else f.gateMode='operator-pointer';
  assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
  const armed=new Map(await f.stub.snapshot());
+ if(sent==='recovered'){
+  assert.equal(f.activations.length,1);assert.equal(f.pointerMode,'candidate');
+  assert.equal(armed.has(P+'activation-ack'),false);f.pointerMode='baseline';
+ }
  const plan=JSON.parse(armed.get(P+'plan'));
  f.alarmMode='schedule';
  for(const at of [plan.C0+1,plan.C0+60001,plan.C0+120001]){
@@ -244,6 +273,6 @@ for(const sent of [false,true])test(sent
  }
  assert.equal(archived.get(history+'entry'),previousEntry);
  assert.equal(archived.get(upload+'receipt'),prior.get(upload+'receipt'));
- assert.equal(f.activations.length,0);
+ assert.equal(f.activations.length,sent==='recovered'?1:0);
  assert.equal(f.restores.length,0);
 },'archive-unissued-activation'));

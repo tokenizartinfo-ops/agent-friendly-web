@@ -364,11 +364,16 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
      if(f.alarmMode==='activation-http-rejected')return respond({success:false,errors:[{code:10000,message:'SYN provider diagnostic'}],messages:[],result:null},{status:403,headers:{date:new Date(Date.now()+f.nowOffset).toUTCString()}});
      f.activations.push({body,data});f.activationAnnotation=data.annotations['workers/message'];
      result={id:'66666666-6666-4666-8666-666666666666',...data};if(firstConnection)f.providerRegistry.pointer=structuredClone(result);f.pointerMode=f.alarmMode==='activation-pointer-drift'?'foreign':'candidate';
+     if(f.compactDeployment==='both')result={id:result.id};
+     if(f.compactDeployment==='drift')result={id:'88888888-8888-4888-8888-888888888888'};
+     if(f.compactDeployment==='partial')result={id:result.id,strategy:'percentage'};
      if(f.alarmMode==='activation-ack-bad')result.versions[0].percentage=99;
      if(f.alarmMode==='activation-held'){f.held='activation';await new Promise(resolve=>{f.release=resolve;});}
      if(f.alarmMode==='activation-ack-lost')throw Error('SYN activation applied ACK lost');
     }else{
      f.restores.push({body,data});result={id:'77777777-7777-4777-8777-777777777777',...data};f.restored=result;f.pointerMode='restored';
+if(f.compactDeployment==='both')result={id:result.id};
+     if(f.compactDeployment==='restore-drift')result={id:'99999999-9999-4999-8999-999999999999'};
      if(f.alarmMode==='restore-ack-lost')throw Error('SYN restore applied ACK lost');
     }
    }
