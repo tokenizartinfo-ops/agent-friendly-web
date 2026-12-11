@@ -1,5 +1,7 @@
 import { ArrowDown, ArrowRight, ClipboardList, FileText, FolderOpen, Route, ScanSearch } from './client-icons';
 import { COMIC_HOME_COPY, HOME_VALUE_COPY, SERVICE_JOURNEY_COPY } from '../../lib/home-copy.mjs';
+import { SITE_DESIGN_ANCHOR } from '../../lib/site-design.mjs';
+import { SITE_DESIGN_COPY } from '../../lib/site-design-copy.mjs';
 import { localizedPath } from '../../lib/site-i18n.mjs';
 
 type Locale = 'es' | 'en' | 'pt';
@@ -76,6 +78,9 @@ export function HomeServiceJourney({ locale = 'es' }: { locale?: Locale }) {
       <div className="home-service-start">
         <a href={localizedPath('dossier', locale)} aria-describedby="home-entry-access">{copy.action} <ArrowRight size={18} aria-hidden="true" /></a>
         <p id="home-entry-access">{copy.access}</p>
+        <a className="underline underline-offset-4" href={localizedPath('assistant', locale, { hash: SITE_DESIGN_ANCHOR })}>
+          {SITE_DESIGN_COPY[locale].entry} <ArrowRight size={16} aria-hidden="true" />
+        </a>
         <a href="#auditar">{copy.audit} <ArrowDown size={16} aria-hidden="true" /></a>
       </div>
       <details><summary>{copy.futureTitle}</summary><p>{copy.future}</p></details>
