@@ -26,7 +26,7 @@ test('atomic control prepare preserves original obligation and mutually links bo
 });
 test('independent QA exposes exactly the committed restore scope without changing the alarm',async()=>{
  const {readPrivateQaFiniteIndependentRestoreScope:read}=await import('../lib/mcp-qa-finite-coupled-finalization.mjs');
- const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-closed-pins.mjs'),fixture=finiteFixture();
+ const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-runtime-pins.mjs'),fixture=finiteFixture();
  const {id,configurationHash,module}=QA_CLOUD_CLOSED_PINS.qaClosed;
  fixture.plan.deployments.qaClosed={...fixture.plan.deployments.qaClosed,versionId:id,configurationHash,module};
  const {f,handoff,control}=await prepared(fixture);
@@ -271,7 +271,7 @@ async function terminalFixture(kind='original',fixture){
  const {sealFiniteOwnerCleanupRecord:ownerSeal,encodeFiniteOwnerCleanupRecord:ownerEncode}=await import('../lib/mcp-qa-finite-owner-cleanup-records.mjs');
  const {sealFiniteOwnerIssuerProvenanceRecord:sdkSeal,encodeFiniteOwnerIssuerProvenanceRecord:sdkEncode}=await import('../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs');
  const {finiteHash}=await import('../lib/mcp-finite-evidence.mjs');
- const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-closed-pins.mjs');
+ const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-runtime-pins.mjs');
  const {id:versionId,deploymentId:originalDep}=QA_CLOUD_CLOSED_PINS.canary;
  const now=f.now(),prefix='afw.finite-owner-cleanup.v1:'+closure.prepId+':',sdkPrefix='afw.finite-owner-issuer-provenance.v1:'+closure.prepId+':';
  const id=ownerSeal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash:closure.initialPlanHash,capsuleHash:closure.capsuleHash,
@@ -351,7 +351,7 @@ test('the earlier business window cannot claim QA restore for the later original
  assert.equal(f.rows.has('afw.qa-finite-trial.v1:'+f.plan.intentId+':effect:qa_restore'),false);
 });
 async function qaClosureFixture({foreignTarget=false}={}){
- const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-closed-pins.mjs'),fixture=finiteFixture();
+ const {QA_CLOUD_CLOSED_PINS}=await import('../lib/mcp-qa-cloud-runtime-pins.mjs'),fixture=finiteFixture();
  const {id,configurationHash,module}=QA_CLOUD_CLOSED_PINS.qaClosed;
  fixture.plan.deployments.qaClosed={...fixture.plan.deployments.qaClosed,versionId:id,configurationHash:foreignTarget?'8'.repeat(64):configurationHash,module};
  const x=await terminalFixture('original',fixture),{f,request,closure}=x;

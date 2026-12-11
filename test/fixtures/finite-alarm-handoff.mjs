@@ -1,5 +1,5 @@
 import {sealFiniteInitialCleanupRecord as seal,encodeFiniteInitialCleanupRecord as encode} from '../../lib/mcp-qa-finite-initial-cleanup-records.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {finiteLauncherInstanceId} from '../../lib/mcp-qa-finite-launch-records.mjs';
 import {finiteCleanupPolicyHash} from '../../lib/mcp-finite-cleanup-policy.mjs';
 import {finitePrivateQaSetupInstanceId} from '../../lib/mcp-qa-finite-adoption.mjs';

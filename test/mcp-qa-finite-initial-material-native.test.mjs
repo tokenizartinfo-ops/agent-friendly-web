@@ -8,7 +8,7 @@ import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {bootstrapWorld,qualifySyntheticBootstrapCandidate,UUID,GH,CF} from './fixtures/finite-bootstrap-world.mjs';
 import {initialHistoryFixture,seedInitialHistory} from './fixtures/finite-initial-history-world.mjs';
-import {QA_CLOUD_CLOSED_PINS as realPins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS as realPins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {finiteData,finiteFields} from '../lib/mcp-finite-evidence.mjs';
 import {initialCanonical,initialHash,validateFiniteInitialOriginalContext,encodeFiniteInitialMaterialRecord,decodeFiniteInitialMaterialRecord} from '../lib/mcp-qa-finite-initial-material-records.mjs';
 import {finitePublicProfileTemplate} from '../lib/mcp-qa-finite-profile.mjs';
@@ -127,7 +127,7 @@ ${retentionMethods("createPrivateQaFiniteInitialMaterial({ctx:this.ctx,env:this.
   b.onLoad({filter:/mcp-qa-finite-initial-custody-profile\.mjs$/},()=>({contents:syntheticCustody,loader:'js'}));
   b.onLoad({filter:/mcp-confirmation-frozen-artifact\.json$/},()=>({contents:J(x.receipt),loader:'json'}));
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
-  b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin})+';',loader:'js'}));
+  b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin})+';',loader:'js'}));
  }};
  const built=await build({metafile:true,stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,platform:'neutral',format:'esm',target:'es2022',external:['node:*','cloudflare:*'],plugins:[plugin],define:{'globalThis.__AFW_FINITE_CANDIDATE_RESIDENCY__':J(resident),'globalThis.__AFW_QA_SOURCE_REVISION__':J(M),'globalThis.__AFW_FINITE_SOURCE_TREE__':J(TREE),'globalThis.__AFW_NODE_PROGRAM__':J(program),'globalThis.__AFW_FINITE_BOOTSTRAP_SOURCE__':J(w.expected)}});
  await captureRetentionBuild('initial-material',built);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {finiteHash as hash} from '../lib/mcp-finite-evidence.mjs';
-import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import archive from '../scripts/mcp-finite-r2-historical-inputs.json' with {type:'json'};
 
 const api=await import('../lib/mcp-qa-finite-http.mjs');

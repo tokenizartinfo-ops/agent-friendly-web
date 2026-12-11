@@ -4,7 +4,7 @@ import {restorationFixture} from './canary-restoration.mjs';
 import {inertNamedConfirmationPolicy} from './inert-named-confirmation-policy.mjs';
 import {activationConfigurationHash} from '../../lib/mcp-activation-observer.mjs';
 import {restorationConfigurationHash} from '../../lib/mcp-successor-canary-restorer.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {RELEASE_TARGET} from '../../lib/mcp-release-operator-policy.mjs';
 export const packetHash=s=>createHash('sha256').update(s).digest('hex');
 /** Synthetic coherence fixture. Its short script is NOT frozen artifact315.
