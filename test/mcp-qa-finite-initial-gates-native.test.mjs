@@ -12,7 +12,8 @@ test('same original initial actor observes preliminary gates before activation',
  const r=await f.stub.invoke(f.refs);
  assert.equal(r.status,'material_recorded',JSON.stringify(r));
  assert.equal(r.authorizesEffects,false);assert.equal(r.completePackage,false);
- assert.ok(has(f,'/instances/afw-mcp-closure-d56b5e850d24cc23058a024d73bae4c830a91c1fb9659f2e96282854ccae2c04'));
+ assert.ok(f.requests.some(url=>url.endsWith('/workflows/afw-own-qa-private-bootstrap/instances?per_page=100')));
+ assert.equal(has(f,'/instances/afw-mcp-closure-'),false);
  assert.ok(has(f,'/workflows?per_page=100&page=1'));
  assert.equal(f.requests.filter(x=>x.includes('independent-closure-qa/deployments?per_page=1')).length>=4,true);
  assert.equal(f.uploads.length,1);assert.equal(f.restores.length,0);

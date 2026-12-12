@@ -126,7 +126,16 @@ async function fixture(mode='normal'){
     {status:404,headers:{date:new Date().toUTCString()}});
   }
   if(req.url.endsWith('/tokens/verify'))result={id:mode==='wrong-holder'?'0'.repeat(32):req.headers.get('authorization')==='Bearer synthetic-native-reader'?readerId:publisherId,status:'active',expires_on:new Date(expiresAt).toISOString(),not_before:null};
-  else {assert.match(req.url,/\/workflows\/afw-own-qa-private-bootstrap\/instances\/afw-mcp-closure-/);result={status:'complete',step_count:6,output:{status:'blocked',dispatchStatus:'uncertain',nativeWithdrawalVerified:false,operationalReadiness:false,mayRetry:false},steps:[{name:'one'},{name:'restore-own-closed-canary-1',start:'2026-10-30T16:41:01.564Z',end:'2026-10-30T16:41:01.675Z',success:true},{name:'two'},{name:'three'},{name:'four'},{name:'five'}]};}
+  else{
+   const name='afw-own-qa-private-bootstrap',workflow='06b6c3eb-ce59-4594-8b9e-2636977d56da';
+   if(req.url.endsWith('/'+name+'/instances?per_page=100')){
+    const row={id:'afw-qa-custody-'+id,workflow_id:workflow,status:'running'};
+    return Response.json({success:true,errors:[],messages:[],result:[row],result_info:{count:1,total_count:1,per_page:100}},
+     {headers:{date:new Date().toUTCString()}});
+   }
+   assert.ok(req.url.endsWith('/workflows/'+name));
+   result={id:workflow,name,script_name:'agent-friendly-web-independent-closure-qa',class_name:'PrivateQaBootstrap'};
+  }
   return Response.json({success:true,errors:[],messages:[],result},{headers:{date:new Date().toUTCString()}});
  }}));
  const b=await mf.getBindings(),stub=b.AFW_INDEPENDENT_CLOSURE.get(b.AFW_INDEPENDENT_CLOSURE.idFromName(slot));
@@ -147,7 +156,7 @@ hostTest('fixed native Workflow reaches actual custody actor without consuming E
   assert.equal(r.releaseZipSha256,'a'.repeat(64));
   assert.equal(r.qaVersionId,'11111111-1111-4111-8111-111111111111');
   assert(Number.isSafeInteger(r.observedAt)&&r.observedAt<=Date.now());
-  assert.equal(f.calls.length,3);assert.equal(await f.stub.snapshot(),before);assert.equal((await f.mf.dispatchFetch('https://synthetic.invalid/')).status,404);
+  assert.equal(f.calls.length,4);assert.equal(await f.stub.snapshot(),before);assert.equal((await f.mf.dispatchFetch('https://synthetic.invalid/')).status,404);
  }finally{await f.mf.dispose();}
 });
 hostTest('closed custody reports a correlated interrupted entry and preserves the stored records',async()=>{
@@ -242,7 +251,7 @@ for(const mode of ['receipt-window','receipt-source','receipt-archive','receipt-
   try{
    const before=await f.stub.snapshot();
    assert.equal((await f.run()).status,'blocked');
-   assert.equal(f.calls.length,3);
+   assert.equal(f.calls.length,4);
    assert.equal(await f.stub.snapshot(),before);
   }finally{await f.mf.dispose();}
  });

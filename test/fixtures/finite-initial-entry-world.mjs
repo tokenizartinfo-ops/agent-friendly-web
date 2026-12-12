@@ -314,6 +314,14 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
     result={items};
     return respond({success:true,errors:null,messages:null,result,result_info:{page:0,per_page:100,count:100,total_count:100}},{headers:{date:new Date(Date.now()+f.nowOffset).toUTCString()}});
    }
+   else if(req.url===CF+'/workflows/afw-own-qa-private-bootstrap/instances?per_page=100'){
+    assert.equal(req.method,'GET');assert.equal(req.headers.get('authorization'),'Bearer synthetic-native-reader');
+    const headers={date:new Date(Date.now()+f.nowOffset).toUTCString()};
+    if(f.oldGuardMode==='retention-401')await new Promise(resolve=>setTimeout(resolve,500));
+    if(['http-401','retention-401'].includes(f.oldGuardMode))return respond({success:false,errors:[],messages:[],result:null},{status:401,headers});
+    const row={id:f.refs.initialInstanceId,workflow_id:AFW_FIXED_WORKFLOWS[2].id,status:'running'};
+    return respond({success:true,errors:[],messages:[],result:[row],result_info:{count:1,total_count:1,per_page:100}},{headers});
+   }
    else if(req.url===CF+'/workflows/afw-own-qa-private-bootstrap/instances/afw-mcp-closure-d56b5e850d24cc23058a024d73bae4c830a91c1fb9659f2e96282854ccae2c04'){
     assert.equal(req.method,'GET');assert.equal(req.headers.get('authorization'),'Bearer synthetic-native-reader');
     if(f.oldGuardMode==='retention-401')await new Promise(resolve=>setTimeout(resolve,500));

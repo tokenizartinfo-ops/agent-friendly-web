@@ -59,7 +59,8 @@ export class IndependentClosure extends BaselineClosure{
    if(args.length!==2)fail();
    const g=guard(this.env,args[0],args[1],15000),ctx=this.ctx,env=this.env,storage=ctx.storage,actor=ctx.id;
    if(actor.toString()!==g.ns.idFromName(slot).toString())fail();
-   const value=await readFinitePreEntryCustody({ctx,env});
+   if(typeof g.context.id!=='string'||!/^[a-f0-9]{64}$/.test(g.context.id))fail();
+   const value=await readFinitePreEntryCustody({ctx,env},g.context.id);
    g.check();if(this.ctx!==ctx||this.env!==env||ctx.storage!==storage||ctx.id!==actor||actor.toString()!==g.ns.idFromName(slot).toString())fail();
    if(value?.status==='unavailable')return JSON.stringify(blocked(value.diagnostic));
    stage='prior_journal';
