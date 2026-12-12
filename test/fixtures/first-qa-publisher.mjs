@@ -1,3 +1,7 @@
+import {QA_CLOUD_CLOSED_PINS as runtime} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS as historical} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
+const fixturePins=(path,pins)=>path.endsWith('cloud-closed-pins.mjs')?
+ {...pins,qaClosed:{...pins.qaClosed,id:historical.qaClosed.id}}:pins;
 import {qaPublisherResourceWorld} from './qa-publisher-resource-world.mjs';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
@@ -13,7 +17,12 @@ export const SYN_CUSTODY_WRAPPER='export default {}; // synthetic custody wrappe
 const candidate='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',activation='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 export function firstQaPublisherBaselines({external=false}={}){
  const f=qaClosedHttpFixture(),moduleBytes=Buffer.from("throw new Error('ARCHIVE_MUST_NEVER_EXECUTE');\n"),q=f.pins.qaClosed;
- f.version=q.id;const baseline=f.versions[q.id];
+ const baseline=f.versions[q.id];
+ // The source in R2 and the deployable recovery version have identical
+ // bytes and configuration but distinct IDs. Never use the source for QA.
+ delete f.versions[q.id];
+ f.version=baseline.id=q.id=runtime.qaClosed.id;
+ f.versions[q.id]=baseline;
  Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
  const historyNames=['AFW_RELEASE_EVENTS_NODE','RELEASE_DB'];
  const canary=f.versions[f.pins.canary.id];
@@ -31,12 +40,13 @@ export function firstQaPublisherBaselines({external=false}={}){
  return f;
 }
 export async function firstQaPublisherStaticExpectations(pins,bindings){
- const b=await build({stdin:{contents:"export {finitePublicStaticExpectation} from './lib/mcp-qa-finite-profile.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'SYN-historical-expectations',setup(api){api.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));if(bindings)api.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(bindings),loader:'js'}));}}]});
+ const b=await build({stdin:{contents:"export {finitePublicStaticExpectation} from './lib/mcp-qa-finite-profile.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'SYN-historical-expectations',setup(api){api.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},({path})=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(fixturePins(path,pins)),loader:'js'}));if(bindings)api.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(bindings),loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
  return Object.fromEntries(['qaClosed','canaryClosed','operatorClosed'].map(r=>[r,api.finitePublicStaticExpectation(r)]));
 }
 export async function firstQaPublisherFixture(staging,archive,evidence){
  const resources=qaPublisherResourceWorld(),f=firstQaPublisherBaselines({external:true}),q=f.pins.qaClosed,baseline=f.versions[q.id];
+ baseline.number=49;
  baseline.migration_tag='afw-private-preregistry-v1';
  for(const [role,pin]of Object.entries({qa:f.pins.qaClosed,canary:f.pins.canary,operator:f.pins.operator}))Object.assign(evidence.custody.finalReadback.profiles[role],{configurationHash:pin.configurationHash,bindingCount:pin.bindingCount,closedFlagCount:pin.flagCount});
  for(const role of ['canary','operator'])evidence.custody.finalReadback.deployments[role].deploymentId=f.pins[role].deploymentId;
@@ -66,7 +76,7 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    b.onLoad({filter:/mcp-qa-first-publisher-preparation\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("import(new URL('../scripts/build-finite-native-package.mjs',import.meta.url).href)","import('../scripts/build-finite-native-package.mjs')"),loader:'js'}));
    b.onLoad({filter:/mcp-qa-first-publisher-resource-pins\.mjs$/},()=>({contents:'export const QA_PUBLISHER_RECEIVER_PIN='+JSON.stringify(resources.pin),loader:'js'}));
    b.onLoad({filter:/mcp-qa-first-publisher-resources\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("new URL('../scripts/read-finite-module-exports.mjs',import.meta.url).href",JSON.stringify(pathToFileURL(resolve('scripts/read-finite-module-exports.mjs')).href)),loader:'js'}));
-   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(f.pins),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},({path})=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(fixturePins(path,f.pins)),loader:'js'}));
    b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(base.credentialReceipt),loader:'json'}));
    for(const [file,needle,replacement]of [
     ['mcp-qa-finite-package.mjs',"fileURLToPath(new URL('../scripts/verify-qa-finite-archive.py',import.meta.url))",JSON.stringify(resolve('scripts/verify-qa-finite-archive.py'))],
@@ -132,7 +142,7 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
      return Response.json({success:false,errors:[{code:10021,message}],messages:[]},
       {status:400,headers:{date:new Date(f.wall).toUTCString(),'cf-ray':ray}});
     }
-    f.versions[candidate]={...body,id:candidate,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone((b.version_id===witnessId?witness:baseline).bindings.find(x=>x.name===b.name)):b)};
+    f.versions[candidate]={...body,id:candidate,number:142,urls:[],bindings:body.bindings.map(b=>b.type==='inherit'?structuredClone((b.version_id===witnessId?witness:baseline).bindings.find(x=>x.name===b.name)):b)};
     if(state.mode==='module')f.versions[candidate].modules[0].content_base64=Buffer.from('drift').toString('base64');
     if(state.mode==='upload-unknown')throw Error('SYN upload uncertain');return response({id:candidate});
    }

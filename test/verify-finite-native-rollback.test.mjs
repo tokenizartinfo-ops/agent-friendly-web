@@ -91,7 +91,10 @@ test('QA custody assembly binds all three module bytes to the source, pinned rol
  assert.equal(receipt.sourceTree,sourceTree);
  assert.equal(receipt.releaseZipSha256,inputs.releaseZipSha256);
  assert.equal(receipt.observationId,context.id);
- assert.equal(receipt.baselineVersionId,qaVersion);
+ const {QA_CLOUD_CLOSED_PINS:runtime}=await import('../lib/mcp-qa-cloud-runtime-pins.mjs');
+ assert.equal(receipt.baselineVersionId,runtime.qaClosed.id);
+ assert.equal(receipt.baselineVersionId,context.baselineVersionId);
+ assert.notEqual(receipt.baselineVersionId,qaVersion);
  assert.equal(receipt.authorizesDeployment,false);
  assert.deepEqual(receipt.modules,modules.map(({path,contents})=>({path,bytes:contents.length,sha256:digest(contents)})));
  const {assemblySha256,...body}=receipt;

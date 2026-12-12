@@ -1,3 +1,4 @@
+import {QA_CLOUD_CLOSED_PINS as archivedPins} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 import {build} from 'esbuild';
 import {readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -79,7 +80,7 @@ export async function candidateBootstrapIssuerFixture(staging,archive,evidence,p
    b.onResolve({filter:/\/read-finite-module-exports\.mjs$/},a=>({path:pathToFileURL(resolve(a.resolveDir,a.path)).href,external:true}));
    b.onLoad({filter:/build-finite-native-package\.mjs$/},()=>({contents:'export async function compileFiniteNativeStaging(){const s='+JSON.stringify(staging)+';s.files["qaLive/index.mjs"]=Buffer.from('+JSON.stringify([...staging.files['qaLive/index.mjs']])+');return s;}',loader:'js'}));
    if(closedVersion)b.onLoad({filter:/mcp-qa-finite-closed-bindings\.mjs$/},()=>({contents:'export const HISTORICAL_CLOSED_BINDINGS='+JSON.stringify(candidateSeedFixtureBindings(closedVersion)),loader:'js'}));
-   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins),loader:'js'}));
+   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},({path})=>({contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(path.endsWith('cloud-closed-pins.mjs')?{...pins,qaClosed:{...pins.qaClosed,id:archivedPins.qaClosed.id}}:pins),loader:'js'}));
    b.onLoad({filter:/mcp-qa-finite-custody-receipt\.json$/},()=>({contents:JSON.stringify(credentialReceipt),loader:'json'}));
    for(const [file,needle,replacement]of [
     ['mcp-qa-finite-package.mjs',"fileURLToPath(new URL('../scripts/verify-qa-finite-archive.py',import.meta.url))",JSON.stringify(resolve('scripts/verify-qa-finite-archive.py'))],

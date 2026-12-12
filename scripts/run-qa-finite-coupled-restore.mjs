@@ -7,7 +7,7 @@ import {readFiniteMaterialSeedForCoupledRestore} from '../lib/mcp-qa-finite-seed
 import {assertFiniteR2ArchiveCredential} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {finiteUuid} from '../lib/mcp-qa-finite-external-contract.mjs';
 import {validateFiniteCoupledNoticeEvidence} from '../lib/mcp-finite-notice-closure.mjs';
-import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-closed-pins.mjs';
+import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {finiteGhaCustody} from '../lib/mcp-qa-finite-custody.mjs';
 import {createPrivateQaFiniteCoupledGitHub,createPrivateQaFiniteCoupledRestoreHttp} from '../lib/mcp-qa-finite-http.mjs';
 

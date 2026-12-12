@@ -46,18 +46,18 @@ export async function seedWorld({sourceAuthority=true}={}){
  const expected=${JSON.stringify(m)},versions=${JSON.stringify(versions)};
  const fail=()=>{throw Error('synthetic source authority mismatch');};
  export function qualifyFiniteSourcePackage({manifest}){assert.deepEqual(manifest,expected);return expected.modules;}
- export function qualifyFiniteSourceRoleMetadata({manifest,role,metadata}){qualifyFiniteSourcePackage({manifest});const v=versions[role==='qaLive'?"11111111-1111-4111-8111-111111111111":"c570b60b-95dc-48e1-89f3-9c4651691dbc"];const config=role==='qaClosed'?v:Object.fromEntries(['compatibility_date','compatibility_flags','main_module','usage_model','containers','exports','bindings'].map(k=>[k,k==='exports'?expected.modules[role].module.exports:v[k]??(k==='containers'?[]:undefined)]));if(!['qaLive','qaClosed'].includes(role)||JSON.stringify(metadata)!==JSON.stringify(config))fail();return {publicStatic:expected.modules[role].publicStatic};}
+ export function qualifyFiniteSourceRoleMetadata({manifest,role,metadata}){qualifyFiniteSourcePackage({manifest});const v=versions[role==='qaLive'?"11111111-1111-4111-8111-111111111111":"eb3e7c6b-374a-4567-af5c-ffe0fe656702"];const config=role==='qaClosed'?v:Object.fromEntries(['compatibility_date','compatibility_flags','main_module','usage_model','containers','exports','bindings'].map(k=>[k,k==='exports'?expected.modules[role].module.exports:v[k]??(k==='containers'?[]:undefined)]));if(!['qaLive','qaClosed'].includes(role)||JSON.stringify(metadata)!==JSON.stringify(config))fail();return {publicStatic:expected.modules[role].publicStatic};}
  export function qualifyFiniteNativeSourceContext({ctx,env,intentId,sourceRevision,seed}){
   if(ctx.id.toString()!=='synthetic-actor'||env.AFW_INDEPENDENT_CLOSURE.idFromName('afw-own-successor-closure-v1').toString()!=='synthetic-actor'||env.AFW_QA_VERSION.id!==${JSON.stringify(liveId)}||env.SOURCE_TEMPLATE!==${JSON.stringify(m.sourceRevision)}||sourceRevision!==env.SOURCE_TEMPLATE||intentId!==${JSON.stringify(f.seed.intentId)})fail();
   if(seed){qualifyFiniteSourcePackage({manifest:seed.manifest});if(seed.qaPublication.qaLive.publicStatic.profileHash!==expected.modules.qaLive.publicStatic.profileHash||seed.qaPublication.qaLive.publicStatic.bindingsHash!==expected.modules.qaLive.publicStatic.bindingsHash)fail();}
  }
  export function readFiniteNativeCustody(){return {id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',tokenKind:'account',expiresAt:${f.T0+86400000}};}
  `;
- const authorityPath=resolve('lib/mcp-qa-finite-source-authority.mjs'),pinsPath=resolve('lib/mcp-qa-cloud-closed-pins.mjs');
+ const authorityPath=resolve('lib/mcp-qa-finite-source-authority.mjs'),pinsPath=resolve('lib/mcp-qa-cloud-runtime-pins.mjs');
  const bundle=await build({stdin:{contents:"export * from './lib/mcp-qa-finite-seed-issuer.mjs';export * from './lib/mcp-qa-finite-seed-http.mjs';export * from './lib/mcp-qa-finite-publication-bridge.mjs';export * from './lib/mcp-qa-cloud-lifecycle-admission.mjs';export * from './scripts/run-qa-finite-trial-finalizer.mjs';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node',external:['node:*'],banner:{js:"import {createRequire as __createRequire} from 'node:module'; const require = __createRequire(process.cwd()+'/package.json');"},plugins:[{name:'explicit-synthetic-source-authority',setup(b){
   b.onResolve({filter:/mcp-qa-finite-package\.mjs$/},()=>({path:pathToFileURL(resolve('test/fixtures/finite-package-resolver.mjs')).href,external:true}));
   b.onLoad({filter:/mcp-qa-finite-source-authority\.mjs$/},async args=>args.path===authorityPath&&sourceAuthority?{contents:syntheticAuthority,loader:'js'}:undefined);
-  b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},async args=>args.path===pinsPath&&sourceAuthority?{contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins)+';',loader:'js'}:undefined);
+  b.onLoad({filter:/mcp-qa-cloud-runtime-pins\.mjs$/},async args=>args.path===pinsPath&&sourceAuthority?{contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins)+';',loader:'js'}:undefined);
  }}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  const state={mode:'normal',tagPosts:0,refPosts:0,phase:'issuer',hook:null},calls=[],tags=new Map();

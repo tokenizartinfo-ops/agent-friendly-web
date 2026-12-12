@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {finiteFields as fields,finiteHash as hash,finiteData,finiteHex as hex,finiteTime as time} from '../lib/mcp-finite-evidence.mjs';
+import {QA_CLOUD_CLOSED_PINS as archived} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {inspectQaPreEntryCustodyCommand} from '../lib/mcp-qa-cloud-lifecycle-admission.mjs';
 import {createQaPreEntryCustodyContext,readQaPreEntryCustodyWorkflowParams,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
@@ -46,7 +47,7 @@ function verifyDraft(draft,source){
   'qaCandidateModuleSha256','qaCustodyProbeTemplateSha256','coldCustodyAssemblySha256','rollbackArchiveSha256','rollbackReceiptSha256',
   'qaRollbackVersionId','qaRollbackModuleSha256'
  ]);
- const qa=pins.qaClosed;
+ const qa=archived.qaClosed;
  requireState(pre,{purpose:'afw.finite-package-pre-entry.v1',sourceRevision,sourceTree,rollbackArchiveSha256:historical.archiveSha256,
   rollbackReceiptSha256:historical.receiptSha256,qaRollbackVersionId:qa.id,qaRollbackModuleSha256:qa.module.sha256});
  if(status!=='pending_native_qualification'||authorizesDeployment!==false||qualificationHash!==hash(pre)||
@@ -94,7 +95,7 @@ function compareFinitePreEntryEvidence(input){
   if(queued<runTiming.start||started<queued||ended<started||ended>=command.expiresAt)fail();
   requireState(custody,{purpose:'afw.qa-cloud-closed-custody-observation.v1',status:'verified',stage:'complete',cleanupFailureStage:null,
    sourceRevision,releaseZipSha256,intentId:command.intentId,commentId:command.commentId,runId:command.runId,
-   artifactBaseVersionId:pre.qaRollbackVersionId,artifactModuleHash:pre.qaRollbackModuleSha256,workflowInstanceId:instanceId,
+   artifactBaseVersionId:pins.qaClosed.id,artifactModuleHash:pre.qaRollbackModuleSha256,workflowInstanceId:instanceId,
    workflowStatus:'complete',candidateObserved:true,restorationAcknowledged:true,finalClosedVerified:true,nativeCustodyObservationVerified:true,
    providerChecked:true,claimAcknowledged:true,externalStartReady:true,externalInstanceObserved:true,forcedCredentialRestoration:true,
    uncertain:false,conflict:false,authorizesEffects:false,operationalReadiness:false,mayRetry:false,workflowCleanupFailure:false});
@@ -103,14 +104,14 @@ function compareFinitePreEntryEvidence(input){
   for(const role of ['reader','publisher'])requireState(custody.credentialPreflight?.[role],{httpStatus:200,verified:true});
   const {candidateVersionId,activationDeploymentId,restorationDeploymentId}=custody;
   if(![candidateVersionId,activationDeploymentId,restorationDeploymentId].every(uuid)||
-     candidateVersionId===pre.qaRollbackVersionId||activationDeploymentId===restorationDeploymentId)fail();
+     [pre.qaRollbackVersionId,pins.qaClosed.id].includes(candidateVersionId)||activationDeploymentId===restorationDeploymentId)fail();
   const validate=output=>validateQaPreEntryCustodyReceipt({output,context,qaVersionId:candidateVersionId,observedFrom:started,readAt:ended});
   const receipt=validate(primary.output);
   if(hash(receipt)!==hash(validate(custody.nativeResult)))fail();
   requireState(restoration,{id:restorationDeploymentId,strategy:'percentage'});
   requireState(restoration.annotations,{'workers/message':'AFW closed QA restoration '+command.intentId});
   if(!Array.isArray(restoration.versions)||restoration.versions.length!==1)fail();
-  requireState(restoration.versions[0],{version_id:pre.qaRollbackVersionId,percentage:100});
+  requireState(restoration.versions[0],{version_id:pins.qaClosed.id,percentage:100});
   const appliedAt=timestamp(restoration.created_on);
   const restoredAt=verifyRestoration(custody.finalReadback,restorationDeploymentId),observedAt=timestamp(custody.observedAt);
   // GitHub run timestamps have second resolution. The original recovery clock does not.

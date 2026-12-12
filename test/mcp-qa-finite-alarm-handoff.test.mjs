@@ -375,7 +375,14 @@ test('QA restoration preparation waits for the original receipt and alarm close,
  assert.equal(result.ownerReceiptHash,receipt.receiptHash);
  assert.equal(result.intentId,closure.intentId);
  assert.equal(result.restoreBefore,closure.initialC1);
- assert.equal(result.closedQa.versionId,result.backup.qaClosed.versionId);
+ const {QA_CLOUD_CLOSED_PINS:archive}=await import('../lib/mcp-qa-cloud-closed-pins.mjs');
+ const {QA_CLOUD_CLOSED_PINS:runtime}=await import('../lib/mcp-qa-cloud-runtime-pins.mjs');
+ assert.equal(result.closedQa.versionId,runtime.qaClosed.id);
+ assert.equal(result.backup.qaClosed.versionId,archive.qaClosed.id);
+ assert.notEqual(result.closedQa.versionId,result.backup.qaClosed.versionId);
+ assert.equal(result.closedQa.configurationHash,result.backup.qaClosed.configurationSha256);
+ assert.equal(result.closedQa.module.name,result.backup.qaClosed.moduleName);
+ assert.equal(result.closedQa.module.bytes,result.backup.qaClosed.moduleBytes);
  assert.equal(result.closedQa.module.sha256,result.backup.qaClosed.moduleSha256);
  assert.equal(result.authorizesEffects,false);
  assert.equal(result.operationalReadiness,false);

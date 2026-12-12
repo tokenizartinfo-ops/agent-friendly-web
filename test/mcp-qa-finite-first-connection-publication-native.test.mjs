@@ -231,8 +231,38 @@ async function failureCase(t,mode){
  const response=await approveFirstConnection(f);assert.notEqual(response.status,200,mode);await response.body?.cancel();
  const state=f.failedChoiceState??await plain(f.stub.firstConnectionState()),probe=await readFirstConnectionProbe(f);assert.equal(receipts(probe).length,0,mode);return {f,probe,state};
 }
+// Use the actual rows written by a signed request that failed before
+// any upload. No fake receipt and no synthetic permission is introduced.
+async function checkArchiveEvidence(f,probe){
+ const readSpentChoiceForArchive=await f.loadSynArchiveReader();
+ const all=new Map(probe.rows),root='afw.finite-initial-preparation.v1:',cleanup='afw.finite-initial-cleanup.v1:';
+ const capsule=JSON.parse(all.get(root+'capsule')),plan=JSON.parse(all.get(cleanup+'plan'));
+ const material=JSON.parse(all.get(root+'material:'+plan.materialHash));
+ const arm=JSON.parse(all.get(cleanup+'arm-ack')),completion=JSON.parse(all.get(cleanup+'activation-completion'));
+ const prefix='connection-preparation:'+capsule.preconnectionId+':';
+ const actor=JSON.parse(all.get(prefix+'source')).source.actorId;
+ const dest='afw.finite-initial-history.v1:'+capsule.entryHash+':';
+ const inspect=(rows,id=actor,p=plan)=>readSpentChoiceForArchive(
+  async(key,limit)=>new Map([...rows].filter(([k])=>k.startsWith(key)).slice(0,limit)),
+  async key=>rows.get(key),dest,capsule,p,material,id,arm,completion);
+ const copies=await inspect(all);
+ assert(copies.length===8||copies.length===9);
+ assert.equal(new Set(copies.map(([,to])=>to)).size,copies.length);
+ for(const [from,to,raw] of copies){
+  assert(to.startsWith(dest+'spent-'));assert.equal(raw,all.get(from));
+  const broken=new Map(all);broken.set(from,'invalid');
+  await assert.rejects(inspect(broken),from);
+ }
+ const justApproval=new Map(all);
+ for(const key of all.keys())if(key.startsWith('afw.finite-preparation-cleanup.v1:'))justApproval.delete(key);
+ assert.equal((await inspect(justApproval)).length,7);
+ await assert.rejects(inspect(all,actor+'x'));
+ await assert.rejects(inspect(all,actor,{...plan,baselineDeploymentId:'different'}));
+ await assert.rejects(inspect(new Map([...all,[prefix+'grant','foreign']])));
+ await assert.rejects(inspect(new Map([...all,['afw.finite-preparation-cleanup.v1:unknown','foreign']])));
+}
 for(const mode of ['enrollment-transaction-lost','enrollment-sync-lost'])test('T3 enrollment unknown cannot upload: '+mode,{timeout:120000},async t=>{
- const {f,probe,state}=await failureCase(t,mode);assert.equal(f.uploads.length,1);assert.equal(f.activations.length,1);assert(state.trace.some(v=>v.key==='afw.finite-preparation-cleanup.v1:enrollment'&&v.kind==='put-settled'));assert(probe.rows.some(([k])=>k==='afw.finite-preparation-cleanup.v1:enrollment'));assert.equal(effectRows(probe).length,0);const factual=await plain(f.stub.firstConnectionContext());assert.equal(factual.source?.phase,'closed_ui');assert.equal(factual.source.currentPublication.stage,null);const source=(await plain(f.stub.capsuleFacts())).material.ownerSelection,fresh=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':await f.enrollmentToken(source)}});assert.notEqual(fresh.status,200,'genuinely fresh signed choice cannot resume enrollment');await fresh.body?.cancel();assert.equal(f.uploads.length,1);assert.equal(effectRows(await readFirstConnectionProbe(f)).length,0);
+ const {f,probe,state}=await failureCase(t,mode);assert.equal(f.uploads.length,1);assert.equal(f.activations.length,1);assert(state.trace.some(v=>v.key==='afw.finite-preparation-cleanup.v1:enrollment'&&v.kind==='put-settled'));assert(probe.rows.some(([k])=>k==='afw.finite-preparation-cleanup.v1:enrollment'));assert.equal(effectRows(probe).length,0);await checkArchiveEvidence(f,probe);const factual=await plain(f.stub.firstConnectionContext());assert.equal(factual.source?.phase,'closed_ui');assert.equal(factual.source.currentPublication.stage,null);const source=(await plain(f.stub.capsuleFacts())).material.ownerSelection,fresh=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':await f.enrollmentToken(source)}});assert.notEqual(fresh.status,200,'genuinely fresh signed choice cannot resume enrollment');await fresh.body?.cancel();assert.equal(f.uploads.length,1);assert.equal(effectRows(await readFirstConnectionProbe(f)).length,0);
 });
 for(const mode of ['upload-send-transaction-lost','upload-lost','upload-malformed','upload-cached','upload-oversize'])test('T3 upload uncertainty cannot activate: '+mode,{timeout:120000},async t=>{
  const {f,probe,state}=await failureCase(t,mode);assert.equal(f.activations.length,1);assert(state.trace.some(v=>v.key?.endsWith(':send')&&v.kind==='put-settled'));assert(!effectRows(probe).some(([k,v])=>k.endsWith(':send')&&JSON.parse(v).effect==='activation'));const context=await plain(f.stub.firstConnectionContext()),publicProbe=await plain(f.stub.firstConnectionProbe());assert(publicProbe.observation.some(v=>v.kind==='public-partial-target'),'valid private partial pair reaches public denial predicate');assert.equal(context.status,'unavailable','public partial connection cannot appear closed_ui');assert.equal(f.uploads.length,mode==='upload-send-transaction-lost'?1:2);
