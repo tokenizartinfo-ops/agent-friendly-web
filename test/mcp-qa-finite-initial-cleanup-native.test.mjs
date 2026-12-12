@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
 import {hashFinitePreparationRecord as ownerHash,encodeFinitePreparationRecord as ownerBytes} from '../lib/mcp-qa-finite-preparation-records.mjs';
+import {readArchivedExpiredForm} from '../lib/mcp-qa-finite-restored-history.mjs';
 import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import {encodeFiniteInitialCleanupRecord as encodeCleanup,sealFiniteInitialCleanupRecord as sealCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 const P='afw.finite-initial-cleanup.v1:';
@@ -289,17 +290,56 @@ test('restored preparation archives only the verified expired capsule and preser
   assert.equal(new Map(await f.stub.snapshot()).has(archive+'once'),false);
   await f.stub.dropTestKey(key);
  }
+ // The next owner phase scans both prefixes globally. A foreign row
+ // must stop admission instead of being hidden or moved with the expired form.
+ for(const key of ['owner-ticket:'+'f'.repeat(64),'owner-project-ref:'+'e'.repeat(64),
+  'connection-approval:x','preparation:x','afw.finite-owner-selection.v1:x']){
+  await f.stub.seed([[key,'foreign']]);
+  assert.equal(await f.stub.archiveRestored(input),false,key);
+  assert.deepEqual(new Map(await f.stub.snapshot()),new Map([...prior,[key,'foreign']]));
+  await f.stub.dropTestKey(key);
+ }
  assert.equal(await f.stub.archiveRestored(input,true),false);
  assert.deepEqual(new Map(await f.stub.snapshot()),prior);
  assert.equal(await f.stub.archiveRestored(input),true);
  const after=new Map(await f.stub.snapshot());
+ const form=new Map([['connection-preparation:'+preconnectionId+':source','source'],
+  ['owner-ticket:'+ticketHash,'ticket'],['owner-project-ref:'+projectRef,'project']]);
  for(const [key,value] of prior){
-  if(key.startsWith(P)||key.startsWith(root)){
+  if(form.has(key)){
+   assert.equal(after.get(archive+'expired-form-'+form.get(key)),value);
+   assert.equal(after.has(key),false);
+  }else if(key.startsWith(P)||key.startsWith(root)){
    const suffix=key.startsWith(P)?'cleanup-'+key.slice(P.length):key.slice(root.length);
    assert.equal(after.get(archive+suffix),value);
    if(key!==root+'entry')assert.equal(after.has(key),false);
   }else assert.deepEqual(after.get(key),value);
  }
+ assert.deepEqual([...after.keys()].filter(k=>k.startsWith('owner-ticket:')||k.startsWith('owner-project-ref:')),[]);
+ // Reconstruct the previous release's layout. Derive the exact three moves
+ // from the closed journal. No call below may mutate storage or grant access.
+ const legacy=new Map(after);
+ for(const [key,label] of form){
+  legacy.delete(archive+'expired-form-'+label);
+  legacy.set(key,prior.get(key));
+ }
+ const recover=(data,opts={})=>readArchivedExpiredForm({proof,before:successor.I0,
+  read:async k=>data.get(k),
+  scan:async(prefix,limit)=>new Map([...data].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+  ...opts});
+ assert.deepEqual(await recover(legacy),[...form].map(([key,label])=>[key,archive+'expired-form-'+label,prior.get(key)]));
+ await assert.rejects(recover(legacy,{before:plan.C1}));
+ for(const k of Object.keys(proof))await assert.rejects(recover(legacy,{proof:{...proof,[k]:'other'}}));
+ for(const k of [archive+'cleanup-receipt',archive+'capsule',...form.keys()]){
+  const missing=new Map(legacy);
+  missing.delete(k);
+  await assert.rejects(recover(missing));
+ }
+ for(const key of ['owner-ticket:'+ticketHash+':use',archive+'expired-form-source',
+  'connection-preparation:'+preconnectionId+':record']){
+  await assert.rejects(recover(new Map([...legacy,[key,'unexpected']])));
+ }
+
  assert.equal(await f.stub.archiveRestored(input),false);
  assert.deepEqual(new Map(await f.stub.snapshot()),after);
  assert.equal(f.activations.length,1);assert.equal(f.restores.length,1);
