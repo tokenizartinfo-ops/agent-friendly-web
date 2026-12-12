@@ -86,7 +86,8 @@ export function extendFiniteOwnerIo(entry){
 export async function delayFiniteOwnerIo(f,req){
  if(!f.ioDelay||req.method!=='GET'||new URL(req.url).origin!=='https://api.cloudflare.com')return;
  // Optional network lag only for the newly uploaded, still inactive module.
- const reads=f.providerRegistry.requests;
+ // SDK-only fixtures have no publication registry.
+ const reads=f.inactiveModuleDelay?f.providerRegistry.requests:null;
  const delayed=f.inactiveModuleDelay&&new URL(req.url).pathname.includes('/agent-friendly-web-delegated-canary/versions/')&&
   reads.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/versions'))&&
   !reads.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
