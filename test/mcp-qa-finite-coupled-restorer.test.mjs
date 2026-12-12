@@ -219,3 +219,24 @@ test('final QA acceptance requires a verified review and withdrawal of the resto
  assert.equal(empty.writes,1);
  assert.throws(()=>verify(protectedResult,empty.intent));
 });
+
+// An unrelated deployment must never be overwritten to recover older QA secrets.
+test('coupled recovery permits only the adjacent AFW candidate to closed QA transition',()=>{
+ const build=()=>[
+  {id:active,strategy:'percentage',versions:[{version_id:live,percentage:100}],
+   annotations:{'workers/message':'AFW finite QA candidate '+'1'.repeat(64)}},
+  {id:restored,strategy:'percentage',versions:[{version_id:pins.qaClosed.id,percentage:100}],
+   annotations:{'workers/message':'AFW closed QA restoration '+'2'.repeat(64)}},
+ ];
+ const path=rows=>http.coupledQaRestorePath(rows,{versionId:live,deploymentId:active},pins.qaClosed.id);
+ assert.equal(path(build()),'/workers/scripts/agent-friendly-web-independent-closure-qa/deployments?force=true');
+ assert.throws(()=>http.coupledQaRestorePath(build(),{versionId:live,deploymentId:active},live));
+ for(const change of [
+  rows=>rows.pop(),rows=>rows.push(rows[1]),rows=>rows.reverse(),
+  rows=>{rows[0].id=restored;},rows=>{rows[1].id=active;},
+  rows=>{rows[0].versions[0].version_id=restored;},rows=>{rows[1].versions[0].version_id=live;},
+  rows=>{rows[0].versions[0].percentage=99;},rows=>{rows[1].versions.push(rows[0].versions[0]);},
+  rows=>{rows[0].annotations={};},rows=>{rows[1].annotations=rows[0].annotations;},
+  rows=>{rows[1].strategy='other';},
+ ]){const rows=build();change(rows);assert.throws(()=>path(rows));}
+});
