@@ -150,6 +150,21 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
+ if(mode==='archive-restored-preparation'){
+  entry=entry.replace('export class Initial extends FiniteClosure{',`
+   import {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';
+   export class Initial extends FiniteClosure{
+    async dropTestKey(key){await this.ctx.storage.delete(key);}
+    async archiveRestored(input,interrupt=false){
+     try{
+      await this.ctx.storage.transaction(async tx=>{
+       await archiveRestoredInitialEntry({...input,tx,check(){}});
+       if(interrupt)throw Error('SYN interrupted successor');
+      });
+      return true;
+     }catch{return false;}
+    }`);
+ }
  if(['lost-http-ack','unexpected-container-name','archive-unissued-activation'].includes(mode)){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
    import {archiveInterruptedInitialEntry} from './lib/mcp-qa-finite-initial-history.mjs';
