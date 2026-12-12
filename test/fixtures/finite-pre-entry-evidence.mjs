@@ -1,3 +1,4 @@
+import {QA_CLOUD_CLOSED_PINS as archived} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 import {createHash} from 'node:crypto';
 import historical from '../../scripts/mcp-finite-r2-historical-inputs.json' with {type:'json'};
 import canaryHistory from '../../scripts/mcp-qa-legacy-historical-context.json' with {type:'json'};
@@ -19,7 +20,7 @@ export function preEntryEvidenceFixture(options={}){
  const pre={purpose:'afw.finite-package-pre-entry.v1',sourceRevision,sourceTree,releaseZipSha256:zip,
   qaCandidateModuleSha256:options.qaModuleHash??'e'.repeat(64),qaCustodyProbeTemplateSha256:wrapperSha256,coldCustodyAssemblySha256:'f'.repeat(64),
   rollbackArchiveSha256:historical.archiveSha256,rollbackReceiptSha256:historical.receiptSha256,
-  qaRollbackVersionId:pins.qaClosed.id,qaRollbackModuleSha256:pins.qaClosed.module.sha256};
+  qaRollbackVersionId:archived.qaClosed.id,qaRollbackModuleSha256:pins.qaClosed.module.sha256};
  const comment={id:303,author_association:'OWNER',user:owner,issue_url:'https://api.github.com/repos/'+repo.full_name+'/issues/497',
   created_at:stamp(0),updated_at:stamp(0),body:'/afw-qa-pre-entry-custody v1 '+sourceRevision+' '+zip+' '+wrapperSha256};
  const intentId=digest(['afw.qa-pre-entry-custody-command.v1',repo.id,comment.id,sourceRevision,start,zip,wrapperSha256].join('\n'));
@@ -41,7 +42,7 @@ export function preEntryEvidenceFixture(options={}){
   comment,
   draft:{purpose:'afw.finite-native-private-draft.v1',sourceRevision,sourceTree,completePackage:false,operationalReadiness:false,
    historicalArchiveSha256:historical.archiveSha256,releaseLayout:{archiveSha256:zip,moduleCount:5,completePackage:false,operationalReadiness:false},
-   rollbackProfiles:{qaClosed:profiles.qa},preEntry:{...pre,qualificationHash:digest(JSON.stringify(pre)),status:'pending_native_qualification',authorizesDeployment:false}},
+   rollbackProfiles:{qaClosed:{...profiles.qa,versionId:archived.qaClosed.id}},preEntry:{...pre,qualificationHash:digest(JSON.stringify(pre)),status:'pending_native_qualification',authorizesDeployment:false}},
   custody:{purpose:'afw.qa-cloud-closed-custody-observation.v1',status:'verified',stage:'complete',cleanupFailureStage:null,
    observedAt:stamp(117000),intentId,
    sourceRevision,releaseZipSha256:zip,artifactBaseVersionId:pins.qaClosed.id,artifactModuleHash:pins.qaClosed.module.sha256,

@@ -4,7 +4,7 @@ import {build} from 'esbuild';
 import {qaClosedHttpFixture} from './fixtures/qa-closed-http.mjs';
 const CANDIDATE='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',ACTIVATE='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',RESTORE='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 async function fixture(){
- const f=qaClosedHttpFixture();f.version=f.pins.qaClosed.id;const at=f.wall,source='a'.repeat(40),now=()=>f.wall;
+ const f=qaClosedHttpFixture();f.version=f.pins.qaClosed.id;f.versions[f.version].number=41;const at=f.wall,source='a'.repeat(40),now=()=>f.wall;
  const built=await build({stdin:{contents:"export {validateQaLifecycleCommand,assertQaLifecycleWindow} from './lib/mcp-qa-cloud-lifecycle-admission.mjs';export {runQaClosedCloudClone} from './lib/mcp-qa-cloud-clone.mjs';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'test-compiled-pins',setup(b){b.onResolve({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({path:'pins',namespace:'test-pins'}));b.onLoad({filter:/.*/,namespace:'test-pins'},()=>({contents:'export const QA_CLOUD_CLOSED_PINS=Object.freeze('+JSON.stringify(f.pins)+');',loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
  const event={action:'created',repository:{id:1347578006,full_name:'tokenizartinfo-ops/agent-friendly-web'},issue:{number:497},sender:{id:290715446,login:'tokenizartinfo-ops',type:'User'},comment:{id:6550000100,body:'/afw-qa-deploy-observe-restore v1 '+source,created_at:new Date(at-1000).toISOString(),author_association:'OWNER',user:{id:290715446,login:'tokenizartinfo-ops',type:'User'}}};
@@ -26,7 +26,10 @@ async function fixture(){
     posts.upload++;assert.equal(p,'/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec/workers/workers/'+f.pins.qaClosed.name+'/versions');assert.equal(url.searchParams.get('deploy'),'false');assert.equal(body.modules.length,1);assert.deepEqual(body.modules,f.versions[f.pins.qaClosed.id].modules);
     assert.deepEqual(body.bindings,f.versions[f.pins.qaClosed.id].bindings.map(b=>({name:b.name,type:'inherit',version_id:f.pins.qaClosed.id})));assert.equal(body.annotations['workers/tag'],admission.intentId);
     assert.equal(Object.hasOwn(body,'migrations'),false);assert.equal(Object.hasOwn(body,'migration_tag'),false);
-    const v=structuredClone(f.versions[f.pins.qaClosed.id]);v.id=CANDIDATE;v.annotations=body.annotations;f.versions[CANDIDATE]=v;
+    const v=structuredClone(f.versions[f.pins.qaClosed.id]);v.id=CANDIDATE;
+    v.number=mode==='retentionLimit'?141:mode==='retentionMargin'?140:mode==='retentionDrift'?40:139;
+    if(mode==='retentionUnknown')delete v.number;
+    v.annotations=body.annotations;f.versions[CANDIDATE]=v;
     if(mode==='tagMismatch')v.annotations['workers/tag']='x'.repeat(64);
     if(mode==='moduleDrift')v.modules[0].content_base64=Buffer.from('PRIVATE_WRONG_MODULE').toString('base64');
     if(mode==='openFlag'||mode==='unexpectedOpenActivation')v.bindings[0].text='true';
@@ -115,3 +118,14 @@ for(const phase of ['nominal','cleanup'])test('stalled wall clock and original '
 });
 
 test('full fixed clone route accepts current opaque Actions credential without new key or scope',async()=>{const x=await fixture();x.setMode('modernGithubCredential');const r=await x.run();assert.equal(r.status,'verified');assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.operationalReadiness,false);assert.equal(JSON.stringify(r).includes('ghs_SYNTHETIC'),false);});
+
+for(const mode of ['retentionLimit','retentionMargin','retentionDrift','retentionUnknown']){
+ test(mode+' blocks traffic before activation even when the original bytes are readable',async()=>{
+  const x=await fixture();x.setMode(mode);
+  const r=await x.run();
+  assert.notEqual(r.status,'verified');
+  assert.equal(x.posts.upload,1);
+  assert.equal(x.posts.activate,0);assert.equal(x.posts.restore,0);
+  assert.equal(x.f.version,x.f.pins.qaClosed.id);
+ });
+}

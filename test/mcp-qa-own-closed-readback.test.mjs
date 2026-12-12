@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {qaClosedHttpFixture} from './fixtures/qa-closed-http.mjs';
 const transport=await import('../lib/mcp-qa-own-closed-api.mjs').catch(()=>({}));
-async function fixture(){const f=qaClosedHttpFixture();f.version=f.pins.qaClosed.id;const p=f.pins;
+async function fixture(){const f=qaClosedHttpFixture(),p=f.pins;
+ const qa='eb3e7c6b-374a-4567-af5c-ffe0fe656702';
+ f.versions[qa]={...f.versions[p.qaClosed.id],id:qa};
+ p.qaClosed.id=qa;f.version=qa;
  const built=await build({entryPoints:['lib/mcp-qa-own-closed-readback.mjs'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'compiled-test-pins-only',setup(b){b.onResolve({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({path:'pins',namespace:'test-pins'}));b.onLoad({filter:/.*/,namespace:'test-pins'},()=>({contents:'export const QA_CLOUD_CLOSED_PINS=Object.freeze('+JSON.stringify(p)+');',loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));assert.equal(typeof api.readOwnClosedRuntime,'function');assert.equal(typeof transport.createOwnClosedReadbackApi,'function');const c=transport.createOwnClosedReadbackApi({credential:'PRIVATE-synthetic-read-token',fetchImpl:f.fetch,now:()=>f.wall});return{f,c,run:()=>api.readOwnClosedRuntime({request:c.request,now:()=>f.wall})};}
 test('complete closed proof is metadata-only and uses only fixedGETs',async()=>{const x=await fixture();try{const r=await x.run();assert.equal(r.status,'closed');assert.equal(r.readOnly,true);assert.equal(r.allOwnWorkflowsTerminal,true);assert.equal(r.reads,25);assert.equal(r.workflowInstances,3);for(const k of ['authorizesEffects','guardLivenessVerified','nativeWithdrawalVerified','operationalReadiness','mayRetry'])assert.equal(r[k],false);assert.ok(x.f.requests.every(r=>r.init.method==='GET'));assert.equal(JSON.stringify(r).includes('PRIVATE'),false);assert.equal(JSON.stringify(r).includes('SYNTHETIC_SECRET'),false);}finally{x.c.close();}});

@@ -8,7 +8,7 @@ const CANDIDATE='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',ACTIVATE='bbbbbbbb-bbbb-4
 async function fixture({effect,transport,custody=false,changedArtifact=false}={}){
  const f=qaClosedHttpFixture();f.version=f.pins.qaClosed.id;
  const readerCredential='PRIVATE-synthetic-reader-token',publisherCredential='PRIVATE-synthetic-publisher-token';
- const base=f.versions[f.pins.qaClosed.id];
+ const base=f.versions[f.pins.qaClosed.id];base.number=49;
  if(custody){
   f.wall=Date.parse('2026-11-25T13:00:00Z');
   base.bindings.push({name:'AFW_MCP_CLOSURE_READ_TOKEN',type:'secret_text'},{name:'AFW_MCP_CLOSURE_PUBLISH_TOKEN',type:'secret_text'});
@@ -130,7 +130,7 @@ async function fixture({effect,transport,custody=false,changedArtifact=false}={}
      return {name:b.name,type:'inherit',version_id:f.pins.qaClosed.id};
     }));assert.equal(body.annotations['workers/tag'],admission.intentId);
     assert.equal(Object.hasOwn(body,'migrations'),false);assert.equal(Object.hasOwn(body,'migration_tag'),false);
-    const v=structuredClone(f.versions[f.pins.qaClosed.id]);v.id=CANDIDATE;v.annotations=body.annotations;v.modules=body.modules;v.main_module=body.main_module;f.versions[CANDIDATE]=v;
+    const v=structuredClone(f.versions[f.pins.qaClosed.id]);v.id=CANDIDATE;v.number=142;v.annotations=body.annotations;v.modules=body.modules;v.main_module=body.main_module;f.versions[CANDIDATE]=v;
     if(mode==='tagMismatch')v.annotations['workers/tag']='x'.repeat(64);
     if(mode==='moduleDrift')v.modules[0].content_base64=Buffer.from('PRIVATE_WRONG_MODULE').toString('base64');
     if(mode==='openFlag'||mode==='unexpectedOpenActivation')v.bindings[0].text='true';
