@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
+import {hashFinitePreparationRecord as ownerHash,encodeFinitePreparationRecord as ownerBytes} from '../lib/mcp-qa-finite-preparation-records.mjs';
 import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import {encodeFiniteInitialCleanupRecord as encodeCleanup,sealFiniteInitialCleanupRecord as sealCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 const P='afw.finite-initial-cleanup.v1:';
@@ -246,6 +247,63 @@ test('Unit2a unresolved issuer prefix refuses initial alarm without inventing au
  const before=await f.stub.snapshot();assert.equal((await f.stub.initialAlarm()).status,'admin_pending');assert.deepEqual(await f.stub.snapshot(),before);assert.equal(f.uploads.length,0);
 }));
 
+test('restored preparation archives only the verified expired capsule and preserves the upload',()=>using(async f=>{
+ f.compactDeployment='both';
+ assert.equal((await f.stub.invoke(f.refs)).status,'material_recorded');
+ const prepared=await f.stub.snapshot(),plan=record(prepared,'plan'),root='afw.finite-initial-preparation.v1:';
+ const previousEntry=new Map(prepared).get(root+'entry'),capsule=JSON.parse(new Map(prepared).get(root+'capsule'));
+ assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
+ // Simulate the GET that displayed a closed-ui choice but never acquired a POST approval.
+ const material=JSON.parse(new Map(prepared).get(root+'material:'+plan.materialHash)),p=material.ownerSelection;
+ const {preconnectionId,sourceRevision,qaVersionId,activatedVersionId:versionId,activatedDeploymentId:deploymentId}=capsule;
+ const ticketHash='8'.repeat(64),projectRef='7'.repeat(64),subjectHash='6'.repeat(64),expiresAt=plan.C0;
+ const source={sourceRevision,qaVersionId,actorId:'4'.repeat(64),qaNamespaceId:'5'.repeat(32),
+  origin:'https://delegated-canary.agentfriendlyweb.dev',phase:'closed_ui',access:p.access,clientId:p.clientId,
+  resource:p.resource,project:p.project,goal:p.goal,programContext:{programHash:'d'.repeat(64),sourceRevision,originalContextHash:'a'.repeat(64)},
+  initialBaseline:{versionId,deploymentId,moduleHash:capsule.moduleHash,configurationHash:capsule.configurationHash,bindingsHash:capsule.bindingsHash},
+  currentPublication:{stage:null,versionId,deploymentId,receiptHash:null},window:{startedAt:capsule.I0,expiresAt}};
+ const snapshot={preconnectionId,initialTicketHash:ticketHash,source};
+ snapshot.sourceHash=ownerHash('OwnerSourceSnapshot',snapshot);
+ const ticket={purpose:'afw.finite-owner-ticket.v1',ticketHash,subjectHash,sourceRevision,projectRef,
+  connectionRef:null,preconnectionId,action:'connection',createdAt:capsule.recordedAt+1,expiresAt};
+ const project={projectRef,preconnectionId,subjectHash,sourceRevision,projectId:p.project.projectId,
+  revision:p.project.revision,issuedAt:ticket.createdAt,expiresAt};
+ await f.stub.seed([['connection-preparation:'+preconnectionId+':source',ownerBytes('OwnerSourceSnapshot',snapshot)],
+  ['owner-ticket:'+ticketHash,ownerBytes('Ticket',ticket)],['owner-project-ref:'+projectRef,ownerBytes('ProjectRef',project)]]);
+ const original=await f.stub.snapshot(),prior=new Map(original),receipt=record(original,'receipt');
+ const proof={commandId:plan.commandId,entryHash:plan.entryHash,materialHash:plan.materialHash,
+  capsuleHash:capsule.capsuleHash,planHash:plan.recordHash,receiptHash:receipt.recordHash,
+  activationId:capsule.activatedDeploymentId,versionId:plan.candidateVersionId,restoredId:receipt.deploymentId};
+ const successor={commandId:plan.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0:plan.C1+1};
+ const input={previousEntry,proof,successor};
+ const archive='afw.finite-initial-history.v1:'+plan.entryHash+':';
+ for(const delta of [{successor:{...successor,I0:plan.C1}},{successor:{...successor,commandId:plan.commandId}},
+  ...Object.keys(proof).map(k=>({proof:{...proof,[k]:'different'}}))]){
+  assert.equal(await f.stub.archiveRestored({...input,...delta}),false);
+  assert.deepEqual(new Map(await f.stub.snapshot()),prior);
+ }
+ for(const key of ['afw.qa-finite-trial.v1:head','afw.finite-owner-cleanup.v1:pending','source-selection:x',
+  'connection-preparation:'+capsule.preconnectionId+':connection:approval',archive+'entry',P+'unknown',root+'new','owner-ticket:'+ticketHash+':use']){
+  await f.stub.seed([[key,'unexpected']]);
+  assert.equal(await f.stub.archiveRestored(input),false);
+  assert.equal(new Map(await f.stub.snapshot()).has(archive+'once'),false);
+  await f.stub.dropTestKey(key);
+ }
+ assert.equal(await f.stub.archiveRestored(input,true),false);
+ assert.deepEqual(new Map(await f.stub.snapshot()),prior);
+ assert.equal(await f.stub.archiveRestored(input),true);
+ const after=new Map(await f.stub.snapshot());
+ for(const [key,value] of prior){
+  if(key.startsWith(P)||key.startsWith(root)){
+   const suffix=key.startsWith(P)?'cleanup-'+key.slice(P.length):key.slice(root.length);
+   assert.equal(after.get(archive+suffix),value);
+   if(key!==root+'entry')assert.equal(after.has(key),false);
+  }else assert.deepEqual(after.get(key),value);
+ }
+ assert.equal(await f.stub.archiveRestored(input),false);
+ assert.deepEqual(new Map(await f.stub.snapshot()),after);
+ assert.equal(f.activations.length,1);assert.equal(f.restores.length,1);
+},'archive-restored-preparation'));
 for(const sent of [false,true,'recovered'])test(sent==='recovered'
  ?'expired applied deployment without ACK preserves the original send after independent recovery'
  :sent
