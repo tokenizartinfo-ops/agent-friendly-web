@@ -442,6 +442,8 @@ function instrumentFirstConnectionObserverIo(source){
  return source;
 }
 export function instrumentFirstConnectionEngine(source){
+ // The instrumentation needles use the repository's LF line endings.
+ source=source.replaceAll('\r\n','\n');
  const once=(needle,next)=>{assert.equal(source.split(needle).length,2,'passive fixed engine HTTP marker');source=source.replace(needle,()=>next);};
  once("async function http(method,path,body,c){\n  check(c);","async function http(method,path,body,c){\n  const io={kind:'engine',method,bytes:0,reads:0,cancelCalls:0,cancelSettled:0,settled:false};(globalThis.__t3Http??=[]).push(io);check(c);");
  once("for(;;){const part=await retain(reader.read());check(c);","for(;;){const part=await retain(reader.read());io.reads++;io.bytes+=part.value?.byteLength??0;check(c);");
