@@ -169,13 +169,30 @@ test('T2 choice grammar bounds actual body and cookies',async t=>{
  }
  for(const suffix of ['?q=1','#fragment']){const f=conduit(html);assert.equal((await choice(f,{},U+suffix)).status,404);assert.equal(f.sent.length,0);}
 });
+test('owner form origin survives a browser submission while opaque and foreign origins stay blocked',async()=>{
+ const f=conduit(html),form=await choice(f);
+ assert.equal(form.status,200);
+ assert.match(form.headers.get('Content-Security-Policy'),/form-action 'self'/);
+ // Fetch serializes Origin as "null" on form navigation under no-referrer.
+ const policy=form.headers.get('Referrer-Policy');
+ assert.equal(policy,'same-origin');
+ for(const origin of ['null','https://other.invalid','']){
+  const bad=conduit(html);
+  assert.equal((await choice(bad,post(validForm,{Origin:origin}))).status,403);
+  assert.equal(bad.sent.length,0);
+ }
+ const same=conduit(html);
+ assert.equal((await choice(same,post())).status,200);
+ assert.equal(same.sent.length,1);
+ assert.equal(same.sent[0].headers.get('Origin'),O);
+});
 test('T2 choice response only carries bounded QA HTML and allowed headers',async t=>{
  for(const [name,make,status]of [
   ['pending',()=>Response.json({status:'admin_pending'},{status:503}),503],
   ['json',()=>Response.json({success:true}),503],['header',()=>new Response('html',{headers:{'Content-Type':'text/html','X-Provider-Secret':'SYN'}}),503],
   ['oversize',()=>new Response('x'.repeat(16385),{headers:{'Content-Type':'text/html'}}),503],['status202',()=>new Response('partial',{status:202,headers:{'Content-Type':'text/html'}}),503],
   ['html',html,200]
- ])await t.test(name,async()=>{const f=conduit(make),r=await choice(f);assert.equal(r.status,status);assert.equal(r.headers.get('X-Provider-Secret'),null);assert.equal(r.headers.get('Cache-Control'),'no-store');if(status===200){assert(r.headers.has('Content-Security-Policy'));assert.equal(r.headers.get('Referrer-Policy'),'no-referrer');}});
+ ])await t.test(name,async()=>{const f=conduit(make),r=await choice(f);assert.equal(r.status,status);assert.equal(r.headers.get('X-Provider-Secret'),null);assert.equal(r.headers.get('Cache-Control'),'no-store');if(status===200){assert(r.headers.has('Content-Security-Policy'));assert.equal(r.headers.get('Referrer-Policy'),'same-origin');}});
 });
 
 test('T2 original headers and signal remain fixed until actual continuation',async()=>{
