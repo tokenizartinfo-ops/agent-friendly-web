@@ -119,10 +119,25 @@ function assertPublicationOrderDataSensitivity(trace,rows,requests,actual){
 test('compact provider receipt at owner connection matches the active deployment',{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
  f.compactDeployment='both';
+ // Real Workers API reads are not instantaneous. Preserve all authorization
+ // and pointer checks while avoiding repeated multi-megabyte module reads.
+ const before=f.providerRegistry.requests.length;
+ f.ioDelay=90;
  const owner=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
  const token=await f.firstConnectionToken(owner,{expiresAt:Math.floor((Date.now()+120000)/1000)});
  const response=await approveFirstConnection(f,{token});
- try{assert.equal(response.status,200);assert.equal(f.activations.length,2);}
+ try{
+  assert.equal(response.status,200);
+  assert.equal(f.activations.length,2);
+  const reads=f.providerRegistry.requests.slice(before).filter(r=>r.method==='GET');
+  const count=part=>reads.filter(r=>new URL(r.url).pathname.includes(part)).length;
+  const qa='/agent-friendly-web-independent-closure-qa/';
+  const modules=count(qa+'versions/'),pointers=count(qa+'deployments');
+  assert(modules>=4&&pointers>modules*2,'fresh proofs on GET and POST, live pointers throughout');
+  assert(count('/tokens/verify')>=2*pointers,'reader and publisher still verified');
+  assert(f.ioWaits.length>0);
+  console.info('AFW choice regression',JSON.stringify({modules,pointers,readCount:reads.length}));
+ }
  finally{await response.body?.cancel();}
 });
 

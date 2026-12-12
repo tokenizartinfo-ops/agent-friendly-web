@@ -422,7 +422,7 @@ export function instrumentFirstConnection(source,{mutation=null}={}){
   const i=matches[0];assert(lines[i].endsWith('fail();'));lines[i]=lines[i].slice(0,-7)+"{(globalThis.__t3Observation??=[]).push({kind:'correlator',name:'"+name+"'});fail();}";source=lines.join('\n');
  }
 
- const pairEntry="async function observeOwnerPhasePair(options,flow='owner-request'){";
+ const pairEntry="async function observeOwnerPhasePair(options,flow='owner-request',proofs=null){";
  const pairExit="}finally{if(parentSignal&&onAbort)parentSignal.removeEventListener('abort',onAbort);clock?.close();}";
  for(const marker of [pairEntry,pairExit])assert.equal(source.split(marker).length,2,'passive owner phase observation marker');
  source=source.replace(pairEntry,pairEntry+"\n const observedAt=performance.now();");
