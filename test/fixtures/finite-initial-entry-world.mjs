@@ -151,6 +151,13 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
   b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},({path})=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...(path.endsWith('cloud-closed-pins.mjs')?archivedPins:realPins),canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
+ // Parse rows with the same synthetic identities, clock approvals and module
+ // bindings that issued them. Never relax the deployed archive decoder.
+ if(firstConnection)f.loadSynArchiveReader=async()=>{
+  const out=await build({stdin:{contents:"export {readSpentChoiceForArchive} from './lib/mcp-qa-finite-restored-history.mjs'",resolveDir:process.cwd()},
+   platform:'node',bundle:true,write:false,format:'esm',plugins:[plugin]});
+  return (await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'))).readSpentChoiceForArchive;
+ };
  if(mode==='archive-restored-preparation'){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
    import {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';
