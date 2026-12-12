@@ -292,14 +292,19 @@ test('T3 original deadline fences each native boundary: shorter signed Access be
  const f=await fixture(t),source=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
  await f.stub.firstConnectionConfigure('access-expiry-held');
  const expiresAt=Math.floor((Date.now()+6000)/1000),token=await f.firstConnectionToken(source,{expiresAt});
- const pending=f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}});
+ // Start draining the denial as soon as the transport hands it back.
+ // Releasing the held RPC can settle after the response stream closes.
+ const pending=f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}})
+  .then(async r=>({status:r.status,denial:await r.json()}))
+  .catch(error=>({error}));
  const state=await waitFirstState(f,s=>s.jwkFetched&&s.workHeld,'actual signed verification followed by retained factual read');
  assert.equal(state.workSettled,undefined);assert(Date.now()<expiresAt*1000,'work entered before the signed expiry');
  await new Promise(resolve=>setTimeout(resolve,Math.max(1,expiresAt*1000-Date.now()+1)));
  await f.stub.firstConnectionRelease('work');
  const response=await pending;
+ if('error' in response)throw response.error;
  assert([401,503].includes(response.status),'the verified Access window ended before admission');
- assert.deepEqual(await response.json(),{status:'admin_pending',mayRetry:false,operationalReadiness:false});
+ assert.deepEqual(response.denial,{status:'admin_pending',mayRetry:false,operationalReadiness:false});
  await firstSettled(f);
  const p=await readFirstConnectionProbe(f);
  assert(!p.rows.some(([key])=>key.startsWith('owner-ticket:')));
