@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
+import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
+import {encodeFiniteInitialCleanupRecord as encodeCleanup,sealFiniteInitialCleanupRecord as sealCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 const P='afw.finite-initial-cleanup.v1:';
 async function using(fn,mode='normal'){const f=await initialEntryHarness(mode);try{await f.stub.configure('normal');await fn(f);}finally{await f.stub.restoreMethods();await f.mf.dispose();await f.cleanup();}}
 test('B2b actual native initial winner owns immutable cleanup and native alarm before safe return',()=>using(async f=>{
@@ -129,6 +131,37 @@ test('compact deployment ACK requires matching independent readback for activati
  assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
  assert.equal(record(await f.stub.snapshot(),'restore-ack').deploymentId,'77777777-7777-4777-8777-777777777777');
  assert.equal(f.activations.length,1);assert.equal(f.restores.length,1);
+}));
+test('closed observation links the recorded restoration to the same capsule without consuming it',()=>using(async f=>{
+ f.compactDeployment='both';
+ assert.equal((await f.stub.invoke(f.refs)).status,'material_recorded');
+ const plan=record(await f.stub.snapshot(),'plan');
+ assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
+ const original=await f.stub.snapshot(),db=new Map(original);
+ const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+  get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
+  list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+  getAlarm:async()=>null
+ })},check:()=>{}});
+ const result=await inspect();
+ assert.equal(result.restoration.planHash,plan.recordHash);
+ assert.equal(result.restoration.receiptHash,record(original,'receipt').recordHash);
+ assert.equal(result.restoration.deploymentId,'77777777-7777-4777-8777-777777777777');
+ assert.equal(result.trialHeadPresent,false);
+ assert.equal(result.alarmAt,null);
+ assert.equal(JSON.stringify(result).includes('preconnectionId'),false);
+ assert.deepEqual([...db],original);
+ const done=record(original,'receipt');
+ const rest={planHash:done.planHash,outcome:done.outcome,deploymentId:done.deploymentId,observedAt:done.observedAt};
+ db.set(P+'receipt',encodeCleanup('Receipt',sealCleanup('Receipt',{...rest,restoreAckHash:'0'.repeat(64)})));
+ await assert.rejects(inspect);
+ db.delete(P+'receipt');
+ assert.equal((await inspect()).restoration,null);
+ db.set(P+'receipt',new Map(original).get(P+'receipt'));
+ db.delete(P+'restore-ack');
+ await assert.rejects(inspect);
+ assert.deepEqual(await f.stub.snapshot(),original);
+ assert.equal(f.restores.length,1);
 }));
 for(const mode of ['drift','partial'])test('compact deployment ACK rejects '+mode+' without replay',()=>using(async f=>{
  f.compactDeployment=mode;

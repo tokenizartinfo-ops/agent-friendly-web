@@ -53,6 +53,29 @@ function custodyReceipt(){
  return{binding,output};
 }
 
+test('closed custody reads a historical restore as evidence only within its original interval',()=>{
+ const {binding,output}=custodyReceipt();
+ const context=createQaPreEntryCustodyContext({...window,startAt:1100000,expiresAt:1200000});
+ const active={status:'active',expiresAt:new Date(1300000).toISOString(),notBefore:null};
+ const restoration={deploymentId:'77777777-7777-4777-8777-777777777777',observedAt:920000,
+  planHash:'4'.repeat(64),capsuleHash:'5'.repeat(64),receiptHash:'6'.repeat(64)};
+ const prior={entry:{entryHash:'1'.repeat(64),commandId:123,sourceRevision:'c'.repeat(40),
+  initialInstanceId:'afw-finite-initial-'+ 'a'.repeat(64),I0:10000,operationDeadline:35000},
+  claimHash:'2'.repeat(64),materialHash:'3'.repeat(64),materialRowsPresent:true,materialAcknowledged:true,
+  capsulePresent:true,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+  armReceiptPresent:true,alarmAt:null,restoration};
+ const read=changes=>validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
+  output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation:{...prior,...changes}}});
+ const r=read({});
+ assert.deepEqual(r.priorPreparation.restoration,restoration);
+ assert.equal(r.authorizesEffects,false);
+ assert.equal(r.mayRetry,false);
+ assert.equal(read({restoration:null}).priorPreparation.restoration,null);
+ for(const change of [{alarmAt:1110000},{capsulePresent:false},{armReceiptPresent:false},{materialAcknowledged:false},
+  ...[{receiptHash:null},{observedAt:909999},{observedAt:1090000},{authorizesEffects:true},{deploymentId:'other'}]
+   .map(delta=>({restoration:{...restoration,...delta}}))])assert.throws(()=>read(change));
+});
+
 test('accepts a bounded runtime receipt only for the exact QA candidate and archive',()=>{
  const {binding,output}=custodyReceipt();
  const actual=validateQaPreEntryCustodyReceipt({...binding,output:JSON.stringify(output)});
