@@ -123,6 +123,8 @@ test('compact provider receipt at owner connection matches the active deployment
  // and pointer checks while avoiding repeated multi-megabyte module reads.
  const before=f.providerRegistry.requests.length;
  f.ioDelay=90;
+ f.inactiveFrom=before;
+ f.inactiveModuleDelay=1150;
  const owner=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
  const token=await f.firstConnectionToken(owner,{expiresAt:Math.floor((Date.now()+120000)/1000)});
  const response=await approveFirstConnection(f,{token});
@@ -136,6 +138,9 @@ test('compact provider receipt at owner connection matches the active deployment
   assert(modules>=4&&pointers>modules*2,'fresh proofs on GET and POST, live pointers throughout');
   assert(count('/tokens/verify')>=2*pointers,'reader and publisher still verified');
   assert(f.ioWaits.length>0);
+  assert(f.inactiveReads>=3,'two independent reads and the provider verification ran before activation');
+  const writes=f.providerRegistry.requests.slice(before).filter(r=>r.method==='POST').map(r=>new URL(r.url).pathname.split('/').at(-1));
+  assert.deepEqual(writes,['versions','deployments']);
   console.info('AFW choice regression',JSON.stringify({modules,pointers,readCount:reads.length}));
  }
  finally{await response.body?.cancel();}
