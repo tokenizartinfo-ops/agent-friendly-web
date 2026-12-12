@@ -52,3 +52,57 @@ test('uses retained historical proof only for the exact expired instance and a c
  await assert.rejects(probe);
  assert.deepEqual(calls,[historical]);
 });
+test('named QA requires complete enumeration, live self, intact archive and fresh fixed definition',async t=>{
+ const at=Date.parse('2026-12-12T17:52:00Z');
+ let now=at;
+ t.mock.method(Date,'now',()=>now);
+ const list=base+'/instances?per_page=100',self='afw-qa-custody-'+'b'.repeat(64);
+ const own={id:self,status:'running',workflow_id:workflow.id};
+ const prior={...own,id:'afw-prior',status:'complete'};
+ const page=(rows,extra={})=>({...current,result:rows,result_info:{per_page:100,count:rows.length,total_count:rows.length,...extra}});
+ let pages,definition=current,status=200,clockOffset=0;
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,request)=>{
+  calls.push(url);
+  assert.equal(request.method,'GET');assert.equal(request.redirect,'manual');
+  assert.equal(request.headers.Authorization,'Bearer synthetic-native-reader');
+  assert.ok(url===base||url===list||url===list+'&cursor=a%2Fb');
+  const body=url===base?definition:pages.shift();
+  return Response.json(body,{status,headers:{date:new Date(now+clockOffset).toUTCString()}});
+ });
+ const probe=(rows,id=self)=>{
+  calls.length=0;pages=rows.slice();
+  return readFiniteInitialOldGuard(options,{signal:new AbortController().signal,assertCurrent:()=>{}},id);
+ };
+ const good=page([own,prior]);
+ const first=page([prior],{total_count:2,cursor:'a/b'});
+ const second=page([own],{total_count:2});
+ const proof=await probe([first,second]);
+ assert.deepEqual(calls,[list,list+'&cursor=a%2Fb',base]);
+ assert.deepEqual(proof,{purpose:'afw.finite-initial-old-guard.v1',guardVerified:true,
+  historicalDispatch:'uncertain',authorizesEffects:false,operationalReadiness:false});
+ const initial='afw-finite-initial-'+'a'.repeat(64);
+ assert.equal((await probe([page([{...own,id:initial,status:'waiting'}])],initial)).guardVerified,true);
+ assert.deepEqual(calls,[list,base]);
+ for(const rows of [
+  [page([])],[page([prior])],[page([own,own])],[page([own,{...prior,workflow_id:'other'}])],
+  [page([{...own,status:'complete'}])],[page([own,{...prior,status:'queued'}])],
+  [page([own,{...prior,id:archive.historicalInstanceId}])],[page([own],{count:0})],
+  [page([own],{total_count:2})],[page([own],{total_pages:2})],[page([own],{cursor:'a/b'})],
+  [page([own],{next:'ignored'})],[page([own],{per_page:1})],[first,page([prior],{total_count:2})],
+  [first,page([own],{total_count:3})],[first,page([own],{total_count:2,page:1})],
+  [page([prior],{total_count:3,cursor:'a/b'}),page([own],{total_count:3,cursor:'a/b'})],
+  [{...good,messages:[{message:'partial',code:1}]}],[{...good,success:false}]
+ ]){
+  await assert.rejects(probe(rows));assert.ok(!calls.includes(base));assert.ok(!calls.includes(historical));
+ }
+ definition={...current,result:{...current.result,schedules:['unexpected']}};
+ await assert.rejects(probe([good]));definition=current;
+ status=403;await assert.rejects(probe([good]));status=200;
+ clockOffset=-6000;await assert.rejects(probe([good]));clockOffset=0;
+ await assert.rejects(probe([good],'afw-qa-custody-missing'));assert.deepEqual(calls,[]);
+ const run=archive.githubRunId;
+ try{archive.githubRunId='000';await assert.rejects(probe([good]));assert.deepEqual(calls,[]);}
+ finally{archive.githubRunId=run;}
+ now=Date.parse('2026-11-28T17:00:00Z');await assert.rejects(probe([good]));assert.deepEqual(calls,[]);
+});
