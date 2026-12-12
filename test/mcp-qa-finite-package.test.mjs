@@ -1,3 +1,4 @@
+import {QA_CLOUD_CLOSED_PINS as runtime} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {pinnedEventSubscriptionsIncident} from './fixtures/pinned-event-subscriptions-incident.mjs';
 import {decodeFiniteQaCandidateSeedOrigin,encodeFiniteQaCandidateSeedOrigin} from '../lib/mcp-qa-finite-candidate-seed-origin.mjs';
 import {encodeFiniteQaBootstrap} from '../lib/mcp-qa-finite-bootstrap-record.mjs';
@@ -418,7 +419,7 @@ test('exact R2 candidate and independent pre-entry evidence bind only the publis
   modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
  const start=Date.parse('2026-11-25T15:30:40Z');
  const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
-  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+  runtime.qaClosed.id,sha(MODULE),start,start+300000]))};
  const evidence=preEntryEvidenceFixture({zip,context,qaModuleHash:staging.modules.qaLive.module.sha256});
  // The same explicit synthetic historical pins are used by both bundled verifiers.
  for(const role of ['qa','canary','operator'])evidence.custody.finalReadback.profiles[role].moduleHash=sha(MODULE);
@@ -524,7 +525,7 @@ async function admittedCandidateFixture(firstPublisher=false,seed=false,{expired
   modules:{qaLive:clone(f.manifest.modules.qaLive)},files:{'qaLive/index.mjs':Buffer.from(sources.qaLive)}};
  const start=firstPublisher?Math.floor((Date.now()-180000)/1000)*1000:Date.parse('2026-11-25T15:30:40Z');
  const context={id:sha(JSON.stringify(['afw.qa-pre-entry-custody-context.v3',M,zip,
-  f.manifest.modules.qaClosed.provenance.versionId,sha(MODULE),start,start+300000]))};
+  runtime.qaClosed.id,sha(MODULE),start,start+300000]))};
  const evidence=preEntryEvidenceFixture({zip,context,startAt:start,qaModuleHash:staging.modules.qaLive.module.sha256,
   ...(firstPublisher?{wrapperSha256:sha((await import('./fixtures/first-qa-publisher.mjs')).SYN_CUSTODY_WRAPPER),credentialLifetime:expiredCustody?130000:3600000}:{})});
  // The same explicit synthetic historical pins are used by both bundled verifiers.
