@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
+import {hashFinitePolicyEffectIdentity as effectId,encodeFinitePreparationRecord as encode,hashFinitePreparationRecord as digest} from '../lib/mcp-qa-finite-preparation-records.mjs';
+import {sealFiniteOwnerCleanupRecord as seal,encodeFiniteOwnerCleanupRecord as cleanup,FINITE_OWNER_CLEANUP_PREFIX as owner} from '../lib/mcp-qa-finite-owner-cleanup-records.mjs';
+import {retiredUploadCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
+
+const h=i=>String(i).repeat(64),u=i=>'11111111-2222-4333-8444-55555555555'+i;
+function witness(){
+ const preconnectionId=h(1),sourceRevision='a'.repeat(40),actorId=h(2),I0=1775000000000,C0=I0+900000,C1=C0+180000;
+ const capsule={preconnectionId,sourceRevision,activatedVersionId:u(1),activatedDeploymentId:u(2),capsuleHash:h(3),qaVersionId:u(3),I0,C0,C1};
+ const plan={recordHash:h(4),baselineVersionId:u(4)},enrollment={recordHash:h(5)},ack={acknowledgedAt:I0+100};
+ const preconnection={expiresAt:C0,owner:{accessExpiresAt:C0}},approval={approvedAt:I0+90,expiresAt:C0},stageApproval={stage:'connection'};
+ const inactiveVersionId=u(5),archive='afw.finite-initial-history.v1:'+h(6)+':';
+ const identityHash=effectId({kind:'connection',preconnectionId,sourceRevision,stage:'connection',effect:'upload'});
+ const key='afw.finite-policy-effect.v1:'+identityHash+':',own=owner+preconnectionId+':';
+ const contextHash=hash('afw.finite-connection-context.v1',{preconnection,stageApproval,predecessors:[],grant:null,notice:null});
+ const send={purpose:'afw.finite-connection-send.v1',preconnectionId,sourceRevision,stage:'connection',effect:'upload',contextHash,requestHash:h(7),
+  baselineVersionId:u(1),baselineDeploymentId:u(2),issuedAt:I0+120,deadline:I0+4900};
+ const sendHash=digest('ConnectionSend',send);
+ const received={purpose:'afw.finite-connection-ack.v1',sendHash,resourceId:inactiveVersionId,acknowledgedAt:I0+3500};
+ const effects=new Map([[key+'send',encode('ConnectionSend',send)],[key+'ack',encode('ConnectionAck',received)],
+  ['afw.finite-policy-effect.v1:writer-head',JSON.stringify({identityHash,sendHash})]]);
+ const restoreSend={recordHash:h(8)},restoreAck={recordHash:h(9),deploymentId:u(6),acknowledgedAt:C0+100};
+ const id=seal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash:h(4),capsuleHash:h(3),enrollmentHash:h(5),
+  preconnectionId,sourceRevision,qaVersionId:u(3),actorId,I0,C0,C1});
+ const fact=k=>hash('afw.finite-owner-cleanup-'+k+'-facts.v1',{status:'never_issued'});
+ const receipt=seal('Receipt',{purpose:'afw.finite-owner-cleanup-receipt.v1',identityHash:id.recordHash,planHash:h(4),
+  fenceHash:fact('fence'),grantFactHash:fact('grant'),noticeFactHash:fact('notice'),sdkSendHash:null,sdkObservedHash:null,
+  restoreSendHash:h(8),restoreAckHash:h(9),baselineVersionId:u(4),baselineDeploymentId:u(6),finalFactsHash:h(7),
+  observedAt:C0+150,businessAccessClosed:true,sdkReductionReturned:false,globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false});
+ const closure=new Map([[own+'identity',cleanup('Identity',id)],[own+'receipt',cleanup('Receipt',receipt)]]);
+ return {archive,capsule,plan,actorId,inactiveVersionId,enrollment,ack,preconnection,stageApproval,approval,restoreSend,restoreAck,
+  restoration:{observedAt:C0+160},effects,closure,receipt,own};
+}
+test('inactive upload preserves exactly the five linked historical rows',()=>{
+ const a=witness(),rows=retiredUploadCopies(a);
+ assert.equal(new Set(rows.map(x=>x[1])).size,5);
+ for(const [key,dest,raw]of rows){
+  assert(dest.startsWith(a.archive+'spent-'));
+  assert.equal(raw,a.effects.get(key)??a.closure.get(key));
+  const b=witness();b.effects.delete(key);b.closure.delete(key);
+  assert.throws(()=>retiredUploadCopies(b));
+ }
+});
+test('activation, another context, another ACK or prior authority cannot be archived',()=>{
+ for(const alter of [a=>a.effects.set('activation','unexpected'),a=>a.closure.set('sdk','unexpected'),
+  a=>a.inactiveVersionId=u(8),a=>a.actorId=h(3),a=>a.ack=null,a=>a.approval.expiresAt=1,
+  a=>a.preconnection.expiresAt++,a=>a.restoreAck.deploymentId=u(8),a=>a.restoration.observedAt-=500,
+  a=>a.effects.set('afw.finite-policy-effect.v1:writer-head','{}'),
+  a=>a.closure.set(a.own+'receipt',cleanup('Receipt',seal('Receipt',{...a.receipt,grantFactHash:h(4)})))]){
+  const a=witness();alter(a);assert.throws(()=>retiredUploadCopies(a));
+ }
+});
