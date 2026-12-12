@@ -53,11 +53,11 @@ export async function seedWorld({sourceAuthority=true}={}){
  }
  export function readFiniteNativeCustody(){return {id:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',tokenKind:'account',expiresAt:${f.T0+86400000}};}
  `;
- const authorityPath=resolve('lib/mcp-qa-finite-source-authority.mjs'),pinsPath=resolve('lib/mcp-qa-cloud-closed-pins.mjs');
+ const authorityPath=resolve('lib/mcp-qa-finite-source-authority.mjs'),pinsPath=resolve('lib/mcp-qa-cloud-runtime-pins.mjs');
  const bundle=await build({stdin:{contents:"export * from './lib/mcp-qa-finite-seed-issuer.mjs';export * from './lib/mcp-qa-finite-seed-http.mjs';export * from './lib/mcp-qa-finite-publication-bridge.mjs';export * from './lib/mcp-qa-cloud-lifecycle-admission.mjs';export * from './scripts/run-qa-finite-trial-finalizer.mjs';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node',external:['node:*'],banner:{js:"import {createRequire as __createRequire} from 'node:module'; const require = __createRequire(process.cwd()+'/package.json');"},plugins:[{name:'explicit-synthetic-source-authority',setup(b){
   b.onResolve({filter:/mcp-qa-finite-package\.mjs$/},()=>({path:pathToFileURL(resolve('test/fixtures/finite-package-resolver.mjs')).href,external:true}));
   b.onLoad({filter:/mcp-qa-finite-source-authority\.mjs$/},async args=>args.path===authorityPath&&sourceAuthority?{contents:syntheticAuthority,loader:'js'}:undefined);
-  b.onLoad({filter:/mcp-qa-cloud-closed-pins\.mjs$/},async args=>args.path===pinsPath&&sourceAuthority?{contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins)+';',loader:'js'}:undefined);
+  b.onLoad({filter:/mcp-qa-cloud-runtime-pins\.mjs$/},async args=>args.path===pinsPath&&sourceAuthority?{contents:'export const QA_CLOUD_CLOSED_PINS='+JSON.stringify(pins)+';',loader:'js'}:undefined);
  }}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64')+'#'+randomUUID());
  const state={mode:'normal',tagPosts:0,refPosts:0,phase:'issuer',hook:null},calls=[],tags=new Map();

@@ -1,3 +1,4 @@
+import {QA_CLOUD_CLOSED_PINS as archivedPins} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 import {createBudgetCompiler,attachBudgetEpochCapture,beginFixedBudgetOwnedAllocation,attachFixedBudgetRecoveryOwner} from './finite-budget-world.mjs';
 import {extendFiniteOwnerCleanup,instrumentFiniteOwnerCleanup,instrumentCleanupConsumer} from './finite-owner-cleanup.mjs';
 import {compileFirstConnectionCandidate,extendFirstConnectionPublication,firstConnectionWorkers,extendEnrollmentComponent,instrumentFirstConnection,instrumentFirstConnectionEngine} from './finite-first-connection-publication.mjs';
@@ -148,7 +149,7 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   b.onLoad({filter:/mcp-qa-finite-initial-custody-profile\.mjs$/},()=>({contents:syntheticCustody,loader:'js'}));
   b.onLoad({filter:/mcp-confirmation-frozen-artifact\.json$/},()=>({contents:J(x.receipt),loader:'json'}));
   b.onLoad({filter:/mcp-qa-legacy-historical-context\.json$/},()=>({contents:J(x.historical),loader:'json'}));
-  b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...realPins,canary:x.pin,operator:opPin})+';',loader:'js'}));
+  b.onLoad({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},({path})=>({contents:'export const QA_CLOUD_CLOSED_PINS='+J({...(path.endsWith('cloud-closed-pins.mjs')?archivedPins:realPins),canary:x.pin,operator:opPin})+';',loader:'js'}));
  }};
  if(mode==='archive-restored-preparation'){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
