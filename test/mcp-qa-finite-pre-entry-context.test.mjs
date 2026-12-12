@@ -116,3 +116,15 @@ test('rejects a foreign archive, older run, different deployment and promoted ev
  assert.equal(getterCalled,false);
 });
 
+
+test('only the fixed archived guard may verify the retired version identity',async()=>{
+ const {assertArchivedOldGuardReceipt,createQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt}=await import('../lib/mcp-qa-finite-pre-entry-context.mjs');
+ const {default:archive}=await import('../lib/mcp-qa-finite-initial-old-guard-evidence.json',{with:{type:'json'}});
+ assert.equal(assertArchivedOldGuardReceipt(archive),undefined);
+ const output=archive.observation,startAt=Date.parse(archive.admittedAt);
+ const context=createQaPreEntryCustodyContext({sourceRevision:output.sourceRevision,releaseZipSha256:output.releaseZipSha256,startAt,expiresAt:startAt+300000});
+ assert.notEqual(context.id,output.observationId);
+ assert.throws(()=>validateQaPreEntryCustodyReceipt({output,context,qaVersionId:output.qaVersionId,
+  observedFrom:Date.parse(archive.workflowStartedAt),readAt:Date.parse(archive.workflowEndedAt)}));
+ assert.throws(()=>assertArchivedOldGuardReceipt({...archive,observation:{...output,observationId:context.id}}));
+});
