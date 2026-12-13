@@ -30,6 +30,7 @@ test('independent recovery preserves the installed choice and rejects partial hi
  const probe=await readFirstConnectionProbe(f);
  assert.equal(receipts(probe).length,1);
  await checkIndependentArchive(f,probe,JSON.parse(receipts(probe)[0][1]));
+ await checkAlarmArchive(f,probe,JSON.parse(receipts(probe)[0][1]));
 });
 
 async function checkIndependentArchive(f,probe,receipt){
@@ -521,3 +522,130 @@ for(const fault of ['upload-module','upload-config','upload-pointer','upload-con
  assert.equal(effectRows(probe).filter(([key])=>key.endsWith(':ack')).length,fault.startsWith('upload-')?1:2,'original native ACKs preserved without compensation');
  console.info('T3 actual readback target',JSON.stringify({fault,hits:f.connectionReadbackHits,uploads:f.uploads.length,activations:f.activations.length,receipt:0}));
 });
+
+import {sealFiniteOwnerCleanupRecord as sealOwnerRecord,encodeFiniteOwnerCleanupRecord as encodeOwnerRecord} from '../lib/mcp-qa-finite-owner-cleanup-records.mjs';
+import {alarmPreparation,verifyAlarmChain} from '../lib/mcp-qa-finite-independent-history.mjs';
+
+test('closed custody 49113969144 requires all four deployments and the original alarm',()=>{
+ const p=alarmPreparation,rows=[
+ {
+  "id": "6934e45d-a03a-4216-957b-56a0450c0b7f",
+  "versions": [
+   {
+    "version_id": "2607abae-cec3-4e35-89eb-8b8572262b54",
+    "percentage": 100
+   }
+  ],
+  "strategy": "percentage",
+  "created_on": "2026-12-13T12:33:04.609373Z",
+  "annotations": {
+   "workers/message": "afw-finite-initial-restore-921e9604eaf24d176c2a17b66b3090e6014241427803c0a756ae29ca8c56e759"
+  }
+ },
+ {
+  "id": "0db521a1-cbc0-47be-ada7-c31fd9fb3e14",
+  "versions": [
+   {
+    "version_id": "ec0d5f4e-3636-4f03-8442-f1e7d9d62101",
+    "percentage": 100
+   }
+  ],
+  "strategy": "percentage",
+  "created_on": "2026-12-13T12:19:12.237269Z"
+ },
+ {
+  "id": "f3fa0436-c6af-42e3-84e4-bc48ebb36088",
+  "versions": [
+   {
+    "version_id": "fdf24321-4255-4f6e-95c3-818ace19cc2d",
+    "percentage": 100
+   }
+  ],
+  "strategy": "percentage",
+  "created_on": "2026-12-13T12:18:16.762703Z"
+ },
+ {
+  "id": "00bbd225-baf1-4806-8660-9a6cc0d82d06",
+  "versions": [
+   {
+    "version_id": "2607abae-cec3-4e35-89eb-8b8572262b54",
+    "percentage": 100
+   }
+  ],
+  "strategy": "percentage",
+  "created_on": "2026-12-13T01:14:17.155732Z"
+ }
+];
+ const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]},before=p.I0+1080001;
+ assert.deepEqual(verifyAlarmChain(rows,v,before),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyAlarmChain(rows,v,before-1));
+ assert.throws(()=>verifyAlarmChain(rows,{...v,urls:['preview']},before));
+ for(const mutate of [r=>r.pop(),r=>r.reverse(),r=>r[0].annotations['workers/message']='other',
+  r=>r[1].versions[0].percentage=99,r=>r[2].versions[0].version_id=p.baselineVersionId,r=>r[3].id=p.restoredId]){
+  const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyAlarmChain(copy,v,before));
+ }
+});
+
+async function checkAlarmArchive(f,probe,receipt){
+ const all=new Map(probe.rows),root='afw.finite-initial-preparation.v1:',cleanup='afw.finite-initial-cleanup.v1:';
+ const read=k=>JSON.parse(all.get(k));
+ const capsule=read(root+'capsule'),plan=read(cleanup+'plan'),entry=read(root+'entry');
+ const actorId=read('connection-preparation:'+capsule.preconnectionId+':source').source.actorId;
+ const t=capsule.C0,planHash=plan.recordHash,restoredId='edededed-ebeb-4ded-8ded-edededededed';
+ const append=(key,kind,data)=>{
+  const record=sealState(kind,{planHash,...data});
+  all.set(cleanup+key,encodeState(kind,record));return record;
+ };
+ const send=append('restore-send','RestoreSend',{activationCompletionHash:capsule.activationCompletionHash,
+  bodyHash:'3'.repeat(64),annotation:'afw-finite-initial-restore-'+planHash,issuedAt:t+1,deadline:t+4500});
+ const ack=append('restore-ack','RestoreAck',{sendHash:send.recordHash,deploymentId:restoredId,acknowledgedAt:t+100});
+ const restored=append('receipt','Receipt',{outcome:'restored',deploymentId:restoredId,restoreAckHash:ack.recordHash,observedAt:t+200});
+ append('state','State',{deliveries:1,status:'complete',nextAt:null,previousHash:read(cleanup+'state').recordHash});
+ const owner='afw.finite-owner-cleanup.v1:'+capsule.preconnectionId+':';
+ const identity=sealOwnerRecord('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash,
+  capsuleHash:capsule.capsuleHash,enrollmentHash:read('afw.finite-preparation-cleanup.v1:enrollment').recordHash,
+  preconnectionId:capsule.preconnectionId,sourceRevision:capsule.sourceRevision,qaVersionId:capsule.qaVersionId,
+  actorId,I0:entry.I0,C0:t,C1:capsule.C1});
+ all.set(owner+'identity',encodeOwnerRecord('Identity',identity));
+ const fact=k=>initialHash('afw.finite-owner-cleanup-'+k+'-facts.v1',{status:'never_issued'});
+ const record={purpose:'afw.finite-owner-cleanup-receipt.v1',identityHash:identity.recordHash,planHash,
+  fenceHash:fact('fence'),grantFactHash:fact('grant'),noticeFactHash:fact('notice'),sdkSendHash:null,sdkObservedHash:null,
+  restoreSendHash:send.recordHash,restoreAckHash:ack.recordHash,baselineVersionId:plan.baselineVersionId,baselineDeploymentId:restoredId,
+  finalFactsHash:'a'.repeat(64),observedAt:t+150,businessAccessClosed:true,sdkReductionReturned:false,
+  globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false};
+ const ownerReceipt=data=>encodeOwnerRecord('Receipt',sealOwnerRecord('Receipt',{...record,...data}));
+ all.set(owner+'receipt',ownerReceipt({}));
+ const pin={entryHash:entry.entryHash,commandId:entry.commandId,sourceRevision:entry.sourceRevision,I0:entry.I0,
+  materialHash:capsule.materialHash,claimHash:read(root+'once').claimHash,planHash:plan.recordHash,
+  capsuleHash:capsule.capsuleHash,initialInstanceId:entry.initialInstanceId,receiptHash:restored.recordHash,observedAt:restored.observedAt,restoredId,versionId:capsule.activatedVersionId,
+  activationId:capsule.activatedDeploymentId,baselineVersionId:plan.baselineVersionId,baselineDeploymentId:plan.baselineDeploymentId,
+  connectionId:receipt.deploymentId,connectionVersionId:receipt.versionId,recoveredAt:new Date(t+50).toISOString()};
+ const {archiveRestoredInitialEntry:archive,alarmPreparation:proof}=await f.loadSynIndependentArchive(pin,true);
+ assert.deepEqual(proof,pin);
+ async function attempt(mutate=()=>{},alarm=null){
+  const rows=new Map(all);mutate(rows);
+  let writes=0;
+  const tx={get:k=>rows.get(k),getAlarm:()=>alarm,list:({prefix,limit})=>new Map([...rows].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+   put(k,v){writes++;rows.set(k,v);},delete(k){writes++;return rows.delete(k);}};
+  try{
+   await archive({tx,check(){},previousEntry:all.get(root+'entry'),proof,actorId,
+    successor:{commandId:entry.commandId+1,initialInstanceId:'next',I0:capsule.C1+100}});
+  }catch(e){if(writes)assert.fail('unexpected partial archive');throw e;}
+  return rows;
+ }
+ const dest='afw.finite-initial-history.v1:'+pin.entryHash+':',rows=await attempt();
+ assert.equal(rows.get(dest+'cleanup-receipt'),all.get(cleanup+'receipt'));
+ assert.equal(rows.get(dest+'spent-owner-receipt'),all.get(owner+'receipt'));
+ assert(!rows.has(dest+'independent-recovery'));
+ for(const [key,raw] of all)if(key.startsWith('afw.finite-policy-effect.v1:')||key.startsWith(owner)){
+  assert(!rows.has(key));assert([...rows].some(([k,v])=>k.startsWith(dest+'spent-')&&v===raw));
+  await assert.rejects(attempt(m=>m.delete(key)));
+ }
+ for(const bad of [{grantFactHash:'b'.repeat(64)},{noticeFactHash:'c'.repeat(64)},{restoreSendHash:'e'.repeat(64)}]){
+  await assert.rejects(attempt(m=>m.set(owner+'receipt',ownerReceipt(bad))));
+ }
+ await assert.rejects(attempt(m=>m.delete(cleanup+'receipt')));
+ await assert.rejects(attempt(m=>m.set('afw.qa-finite-trial.v1:head','present')));
+ await assert.rejects(attempt(m=>m.set('afw.finite-preparation-issuer.v1:grant','present')));
+ await assert.rejects(attempt(undefined,t));
+}
