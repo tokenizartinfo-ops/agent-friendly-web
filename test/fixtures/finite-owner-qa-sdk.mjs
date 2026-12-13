@@ -96,6 +96,14 @@ export async function finiteOwnerSdkWorkers(qa,{observed=false,token=false,io=fa
  let source=`import {forwardPrivateFiniteOwnerOAuth} from './lib/mcp-qa-finite-owner-oauth-forward.mjs';
  import {createFiniteOwnerRequestLease} from './lib/mcp-qa-finite-owner-preparation.mjs';
  export default{async fetch(request,env,ctx){const root=createFiniteOwnerRequestLease(request);try{return await forwardPrivateFiniteOwnerOAuth({request,env,ctx},root.lease);}finally{root.finish();}}};`;
+ // dispatchFetch sets Sec-Fetch-Mode to cors. Reconstruct only the synthetic
+ // browser navigation header before the real lease and authorization handler.
+ if(!token&&!observed&&!io&&!noticeGet)source=source.replace('const root=createFiniteOwnerRequestLease(request);',`
+  if(request.method==='GET'&&request.headers.get('X-SYN-Navigation')==='document'){
+   const h=new Headers(request.headers);h.delete('X-SYN-Navigation');h.set('Sec-Fetch-Mode','navigate');
+   request=new Request(request,{headers:h});
+  }
+  const root=createFiniteOwnerRequestLease(request);`);
  if(token)source=`import {createDelegatedOAuthWorker} from './lib/delegated-oauth-worker.mjs';
  import {forwardPrivateFiniteOwnerOAuth} from './lib/mcp-qa-finite-owner-oauth-forward.mjs';
  import {createFiniteOwnerRequestLease} from './lib/mcp-qa-finite-owner-preparation.mjs';

@@ -22,6 +22,14 @@ test('D0.2 fixed original authorization grammar denies old result paths and payl
  const {qualifyFiniteOwnerOAuthRequest:qualify}=await feature('../lib/mcp-qa-finite-owner-oauth-wire.mjs',['qualifyFiniteOwnerOAuthRequest']);
  const origin='https://delegated-canary.agentfriendlyweb.dev';
  const url=origin+'/authorize?client_id=c&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&response_type=code&resource='+encodeURIComponent(origin+'/mcp')+'&scope=afw%3Aproject%3Aread&state=s&code_challenge='+'a'.repeat(43)+'&code_challenge_method=S256';
+ const localized=url.replace('afw%3Aproject%3Aread','afw%3Aevidence%3Aread+afw%3Aproject%3Aread')+'&ui_locales=es-419';
+ const normalized=new URL(qualify(new Request(localized),new Uint8Array()).url);
+ assert.equal(normalized.searchParams.has('ui_locales'),false);
+ assert.equal(normalized.searchParams.get('scope'),'afw:project:read afw:evidence:read');
+ for(const [k,v] of new URL(url).searchParams)if(k!=='scope')assert.equal(normalized.searchParams.get(k),v);
+ for(const extra of ['&ui_locales=en','&scope=afw%3Aproject%3Aread','&resultHash=fake'])assert.throws(()=>qualify(new Request(localized+extra),new Uint8Array()));
+ for(const invalid of ['','%20','%3Ctag%3E','es%0A','a'.repeat(129)])assert.throws(()=>qualify(new Request(url+'&ui_locales='+invalid),new Uint8Array()));
+ for(const invalid of ['afw:evidence:read','afw:project:read afw:project:read','afw:write afw:project:read'])assert.throws(()=>qualify(new Request(url.replace('afw%3Aproject%3Aread',encodeURIComponent(invalid))),new Uint8Array()));
  const get=new Request(url);assert.equal(qualify(get,new Uint8Array()).method,'GET');
  for(const path of ['/read-grant','/sdk-completed','/sdk-complete','/sdk-begin','/sdk-approve'])assert.throws(()=>qualify(new Request(origin+path),new Uint8Array()));
  assert.throws(()=>qualify(new Request(url+'&resultHash='+'b'.repeat(64)),new Uint8Array()));
@@ -404,3 +412,20 @@ for(const drift of ['owner','pointer','module','configuration']){
   }
  },{observed:false,io:true}));
 }
+
+test('cross-site localized GET waits for Strict cookie and only the approved scope is issued',()=>world(async f=>{
+ f.query.set('scope','afw:evidence:read afw:project:read');
+ f.query.set('ui_locales','es-419');
+ const before=await plain(f.stub.snapshot());
+ const first=await f.get({'Sec-Fetch-Site':'cross-site','X-SYN-Navigation':'document','Sec-Fetch-Dest':'document',Cookie:'other=1'});
+ assert.equal(first.status,200);
+ const html=await first.text();
+ assert.match(html,/<a href="">Continuar en AFW<\/a>/);
+ assert.doesNotMatch(html,/SYN-state|client_id|<form|<script/);
+ assert.equal(first.headers.get('cache-control'),'no-store');
+ assert.equal(first.headers.get('set-cookie'),null);
+ assert.deepEqual(await plain(f.stub.snapshot()),before);
+ const form=await consent(f);
+ assert.deepEqual(form.identity.requestedScopes,['afw:project:read','afw:evidence:read']);
+ await issued(f,form,await f.post(form));
+},{observed:false}));

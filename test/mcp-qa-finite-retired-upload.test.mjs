@@ -1,3 +1,4 @@
+import {recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -58,12 +59,14 @@ test('activation, another context, another ACK or prior authority cannot be arch
 test('closed custody pins the restored deployment and distinguishes the unserved upload',()=>{
  const p=restoredPreparation;
  assert.ok(Object.isFrozen(p));
- // The last acknowledged alarm and the later independent recovery serve
- // the same closed version. Only the former owns the historical receipt.
+ // Keep both earlier recoveries distinct from the current deployment.
  assert.equal(p.commandId,7660453518);
  assert.equal(p.restoredId,'cb7871bc-0956-456d-a985-8d56afc06b13');
  assert.equal(pins.canary.id,'2607abae-cec3-4e35-89eb-8b8572262b54');
- assert.equal(pins.canary.deploymentId,'00bbd225-baf1-4806-8660-9a6cc0d82d06');
+ assert.equal(recoveredPreparation.restoredId,'00bbd225-baf1-4806-8660-9a6cc0d82d06');
+ assert.equal(recoveredPreparation.baselineVersionId,pins.canary.id);
+ assert.equal(pins.canary.deploymentId,'6934e45d-a03a-4216-957b-56a0450c0b7f');
+ assert.notEqual(recoveredPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(new Set([pins.canary.id,p.versionId,p.inactiveVersionId]).size,3);
  assert.notEqual(p.activationId,p.restoredId);
