@@ -1,4 +1,5 @@
-import {alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {createHash} from 'node:crypto';
+import {ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -77,4 +78,64 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.ok(Date.parse(p.endedAt)<Date.parse(p.inactiveCreatedOn));
  for(const key of ['entryHash','claimHash','materialHash','capsuleHash','planHash','receiptHash'])
   assert.match(p[key],/^[a-f0-9]{64}$/);
+});
+
+test('an interrupted read needs the exact four provider deployments, after the original close',()=>{
+ const p=ackHistory,before=p.I0+1080001;
+ const candidate={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [readPreparation.restoredId,p.baselineVersionId,readPreparation.recoveredAt,'afw-finite-initial-restore-'+readPreparation.planHash]
+ ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',annotations:{'workers/message':message},
+  versions:[{version_id,percentage:100}]}));
+ assert.deepEqual(verifyAckHistory(rows,candidate,before),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyAckHistory(rows,candidate,before-1));
+ assert.throws(()=>verifyAckHistory(rows,{...candidate,urls:['unexpected']},before));
+ for(const mutate of [r=>r.pop(),r=>r.reverse(),r=>r[0].versions[0].percentage=99,r=>r[1].id=p.activationId,
+  r=>r[2].annotations={},r=>r[3].created_on=p.recoveredAt]){
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyAckHistory(r,candidate,before));
+ }
+});
+
+function ackFixture(){
+ const p=ackHistory,{I0,sourceRevision,qaVersionId,capsuleHash,planHash}=p,preconnectionId=h(1),actorId=h(2),C0=p.alarmAt,C1=C0+180000;
+ const capsule={I0,C0,C1,sourceRevision,preconnectionId,qaVersionId,capsuleHash,activatedVersionId:p.versionId,activatedDeploymentId:p.activationId};
+ const enrollment={recordHash:h(5)},stageApproval={stage:'connection'},ack={acknowledgedAt:I0+100};
+ const preconnection={expiresAt:C0,owner:{accessExpiresAt:C0}},approval={approvedAt:I0+90,expiresAt:C0};
+ const contextHash=hash('afw.finite-connection-context.v1',{preconnection,stageApproval,predecessors:[],grant:null,notice:null});
+ const id=seal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash,capsuleHash,enrollmentHash:h(5),
+  preconnectionId,sourceRevision,qaVersionId,actorId,I0,C0,C1});
+ const closure=new Map([[owner+preconnectionId+':identity',cleanup('Identity',id)]]);
+ const effects=new Map(),prefix='afw.finite-policy-effect.v1:';
+ let issuedAt=I0+400000;
+ for(const [effect,resourceId] of [['upload',p.connectionVersionId],['activation',p.connectionId]]){
+  const identityHash=effectId({kind:'connection',stage:'connection',preconnectionId,sourceRevision,effect});
+  const send={purpose:'afw.finite-connection-send.v1',preconnectionId,sourceRevision,stage:'connection',effect,contextHash,requestHash:h(7),
+    baselineVersionId:p.versionId,baselineDeploymentId:p.activationId,issuedAt,deadline:issuedAt+5000};
+  const sendHash=digest('ConnectionSend',send);
+  const received={purpose:'afw.finite-connection-ack.v1',sendHash,resourceId,acknowledgedAt:issuedAt+1000};
+  effects.set(prefix+identityHash+':send',encode('ConnectionSend',send));
+  effects.set(prefix+identityHash+':ack',encode('ConnectionAck',received));
+  effects.set(prefix+'writer-head',JSON.stringify({identityHash,sendHash}));issuedAt+=3000;
+ }
+ const body=JSON.stringify({strategy:'percentage',versions:[{version_id:p.baselineVersionId,percentage:100}],
+  annotations:{'workers/message':'afw-finite-initial-restore-'+planHash}});
+ return {proof:p,capsule,archive:'history:',actorId,plan:{recordHash:planHash},enrollment,stageApproval,ack,
+  preconnection,approval,ticketUse:{consumedAt:I0+100},effects,closure,
+  restoreSend:{recordHash:h(8),bodyHash:createHash('sha256').update(body).digest('hex')},
+  restoreAck:{sendHash:h(8),deploymentId:p.restoredId,acknowledgedAt:C0+30000}};
+}
+test('an activation ACK stays incomplete and cannot stand for a grant or receipt',()=>{
+ const x=ackFixture(),original=[...x.effects,...x.closure],copies=ackHistoryCopies(x);
+ assert.equal(copies.length,6);
+ assert.deepEqual([...x.effects,...x.closure],original);
+ assert.ok(copies.every(([k,d,v])=>!d.includes('receipt')&&new Map(original).get(k)===v));
+ for(const mutate of [a=>a.restoreAck.deploymentId=u(9),a=>a.restoreSend.bodyHash=h(0),a=>a.actorId=h(4),
+   a=>a.closure.set('other','{}'),a=>a.effects.set('foreign:receipt','{}'),a=>a.effects.delete([...a.effects.keys()][1]),
+   a=>a.ticketUse.consumedAt=a.capsule.C0,a=>a.preconnection.owner.accessExpiresAt=a.capsule.I0,
+   a=>a.effects.set('afw.finite-policy-effect.v1:writer-head','{}')]){
+  const v=ackFixture();mutate(v);assert.throws(()=>ackHistoryCopies(v));
+ }
 });
