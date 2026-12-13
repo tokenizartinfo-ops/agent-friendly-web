@@ -1,3 +1,4 @@
+import {hashFinitePolicyEffectIdentity as observationIdentity} from '../lib/mcp-qa-finite-preparation-records.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -178,6 +179,21 @@ test('closed observation links the recorded restoration to the same capsule with
  assert.equal(result.trialHeadPresent,false);
  assert.equal(result.alarmAt,null);
  assert.equal(JSON.stringify(result).includes('preconnectionId'),false);
+ assert.deepEqual([...db],original);
+ assert.equal(result.readJournal,'absent');
+ const {preconnectionId,sourceRevision}=JSON.parse(db.get('afw.finite-initial-preparation.v1:capsule'));
+ const key='afw.finite-policy-effect.v1:'+observationIdentity({kind:'connection',preconnectionId,sourceRevision,stage:'connection',effect:'activation'})+':';
+ db.set(key+'ack','private-fixture');
+ await assert.rejects(inspect);
+ db.delete(key+'ack');
+ for(const name of ['send','ack','receipt']){
+  db.set(key+name,'private-fixture');
+  const observed=await inspect();
+  assert.equal(observed.readJournal,name);
+  assert.equal(JSON.stringify(observed).includes('private-fixture'),false);
+  assert.deepEqual(observed.restoration,result.restoration);
+ }
+ for(const name of ['send','ack','receipt'])db.delete(key+name);
  assert.deepEqual([...db],original);
  const done=record(original,'receipt');
  const rest={planHash:done.planHash,outcome:done.outcome,deploymentId:done.deploymentId,observedAt:done.observedAt};

@@ -68,6 +68,14 @@ test('closed custody reads a historical restore as evidence only within its orig
   output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation:{...prior,...changes}}});
  const r=read({});
  assert.deepEqual(r.priorPreparation.restoration,restoration);
+ for(const readJournal of ['absent','send','ack','receipt']){
+  const observation=read({readJournal});
+  assert.equal(observation.priorPreparation.readJournal,readJournal);
+  assert.equal(observation.authorizesEffects,false);
+  assert.equal(observation.mayRetry,false);
+ }
+ for(const change of [{readJournal:'approved'},{readJournal:null},{readJournal:'ack',trialHeadPresent:true},
+    {readJournal:'receipt',restoration:null}])assert.throws(()=>read(change));
  assert.equal(r.authorizesEffects,false);
  assert.equal(r.mayRetry,false);
  assert.equal(read({restoration:null}).priorPreparation.restoration,null);
