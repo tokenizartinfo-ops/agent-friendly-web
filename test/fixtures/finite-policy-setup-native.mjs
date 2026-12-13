@@ -42,6 +42,10 @@ export async function policyFixture(t,mode='normal'){
   reads.push(request.url);
   if(url.pathname===root+'scripts/agent-friendly-web-delegated-canary/deployments'){
    const observed=(mode==='foreign_pointer'||mode==='foreign_after_upload'&&posts>0)?{...pointer,id:randomUUID()}:pointer;
+   // Cloudflare adds the trigger marker on GET for deployments sent without a label.
+   if(mode.startsWith('original-restore-')&&observed.id===deploymentId&&!Object.hasOwn(observed,'annotations')){
+    return envelope({deployments:[{...observed,annotations:{'workers/triggered_by':'deployment'}}]});
+   }
    return envelope({deployments:[observed]});
   }
   const id=url.pathname.split('/').at(-1),uploaded=versions.get(id),pin=id===state.rollback.versionId?state.rollback:state.baseline;
