@@ -417,7 +417,7 @@ test('cross-site localized GET waits for Strict cookie and only the approved sco
  f.query.set('scope','afw:evidence:read afw:project:read');
  f.query.set('ui_locales','es-419');
  const before=await plain(f.stub.snapshot());
- const first=await f.get({'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document',Cookie:'other=1'});
+ const first=await f.get({'Sec-Fetch-Site':'cross-site','X-SYN-Navigation':'document','Sec-Fetch-Dest':'document',Cookie:'other=1'});
  assert.equal(first.status,200);
  const html=await first.text();
  assert.match(html,/<a href="">Continuar en AFW<\/a>/);
