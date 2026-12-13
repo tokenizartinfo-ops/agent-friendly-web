@@ -203,6 +203,7 @@ test('compact provider receipt at owner connection matches the active deployment
  f.ioDelay=90;
  f.inactiveFrom=before;
  f.inactiveModuleDelay=1150;
+ f.activeModuleDelay=1600;
  const owner=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
  const token=await f.firstConnectionToken(owner,{expiresAt:Math.floor((Date.now()+120000)/1000)});
  const response=await approveFirstConnection(f,{token});
@@ -216,12 +217,34 @@ test('compact provider receipt at owner connection matches the active deployment
   assert(modules>=4&&pointers>modules*2,'fresh proofs on GET and POST, live pointers throughout');
   assert(count('/tokens/verify')>=2*pointers,'reader and publisher still verified');
   assert(f.ioWaits.length>0);
+  // Owner and provider each inspect the new active bytes independently.
+  // The timeline still reads the live pointer on both sides of the fence.
+  const trace=f.providerRegistry.requests.slice(before);
+  const split=trace.findIndex(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
+  assert(split>0);
+  const after=trace.slice(split+1).filter(r=>r.method==='GET').map(r=>new URL(r.url).pathname);
+  const live='/agent-friendly-web-delegated-canary/';
+  assert.equal(after.filter(p=>p.endsWith(live+'versions/'+f.uploaded.id)).length,2);
+  assert(after.filter(p=>p.endsWith(live+'deployments')).length>=5);
+  assert.equal(f.activeReads,2);
   assert(f.inactiveReads>=3,'two independent reads and the provider verification ran before activation');
   const writes=f.providerRegistry.requests.slice(before).filter(r=>r.method==='POST').map(r=>new URL(r.url).pathname.split('/').at(-1));
   assert.deepEqual(writes,['versions','deployments']);
   console.info('AFW choice regression',JSON.stringify({modules,pointers,readCount:reads.length}));
  }
  finally{await response.body?.cancel();}
+});
+
+test('a changed second active module read cannot produce the connection receipt',{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
+ f.compactDeployment='both';f.ioDelay=1;f.activeModuleDelay=1;
+ f.inactiveFrom=f.providerRegistry.requests.length;f.corruptOwnerRead=true;
+ const r=await approveFirstConnection(f);
+ try{
+  assert.equal(f.activeMismatchInjected,true);
+  assert.equal(r.status,503);assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,0);
+ }finally{await r.body?.cancel();}
 });
 
 test('T3 same initial bytes produce connection and downstream',{timeout:120000},async t=>{

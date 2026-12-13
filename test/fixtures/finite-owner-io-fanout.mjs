@@ -92,7 +92,14 @@ export async function delayFiniteOwnerIo(f,req){
   reads.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/versions'))&&
   !reads.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
  if(delayed)f.inactiveReads=(f.inactiveReads??0)+1;
- const delay=delayed?f.inactiveModuleDelay:f.ioDelay;
+ const active=f.activeModuleDelay&&f.uploaded&&new URL(req.url).pathname.endsWith('/agent-friendly-web-delegated-canary/versions/'+f.uploaded.id)&&
+  f.providerRegistry.requests.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
+ if(active)f.activeReads=(f.activeReads??0)+1;
+ if(active&&f.corruptOwnerRead&&f.activeReads===2){
+  f.providerRegistry.versions[f.uploaded.id].modules[0].content_base64='U1lO';
+  f.activeMismatchInjected=true;
+ }
+ const delay=active?f.activeModuleDelay:delayed?f.inactiveModuleDelay:f.ioDelay;
  const start=performance.now();while(performance.now()-start<delay)await new Promise(resolve=>setTimeout(resolve,delay-(performance.now()-start)));
  (f.ioWaits??=[]).push(performance.now()-start);
 }
