@@ -73,6 +73,12 @@ test('coupled original cleanup distinguishes exact pending and prior restoration
  assert.equal(typeof classify,'function');
  const pending={kind:'no_restore',handoffHash:policy.handoffHash},pointer={versionId:policy.pin.versionId,deploymentId:policy.pin.deploymentId};
  assert.equal(classify({policy,restore:pending,pointer,deployment:{}}),'original_restore_needed');
+ const auto={'workers/triggered_by':'deployment'};
+ assert.equal(classify({policy,restore:pending,pointer,deployment:{annotations:auto}}),'original_restore_needed');
+ for(const annotations of [null,{},[],{'workers/triggered_by':'rollback'},{...auto,'workers/message':'foreign'},{...auto,'workers/tag':'x'}]){
+  assert.throws(()=>classify({policy,restore:pending,pointer,deployment:{annotations}}));
+ }
+ assert.throws(()=>classify({policy,restore:pending,pointer:{...pointer,deploymentId:'other'},deployment:{annotations:auto}}));
  const restore={kind:'retained',handoffHash:policy.handoffHash,versionId:policy.rollback.versionId,deploymentId:uuid,annotation:'SYN exact'};
  const closed={pointer:{versionId:policy.rollback.versionId,deploymentId:uuid},deployment:{annotations:{'workers/message':'SYN exact'}}};
  assert.equal(classify({policy,restore,...closed}),'prior_restore_observed');

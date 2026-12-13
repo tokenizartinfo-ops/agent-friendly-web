@@ -217,6 +217,19 @@ async function restorationOptions(fixture){
  const request={authority,storage:x.f.storage,plan,from,activationCompletionHash:'3'.repeat(64),originalDeploymentId,deadline:x.f.now()+4000,check:x.f.now};
  return {...x,request,current,deployment};
 }
+test('provider deployment metadata preserves a single restore and rejects foreign annotations before SEND',async()=>{
+ for(const valid of [false,true]){
+  const {f,request,current,deployment}=await restorationOptions();
+  current[0].annotations={'workers/triggered_by':'deployment',...(valid?{}:{'workers/message':'other'})};
+  let writes=0;
+  const attempt=()=>ownRestore.executeFiniteCoupledOriginalRestore({...request,readDeployment:async()=>current,
+   restoreDeployment:async body=>{writes++;return {id:deployment,...JSON.parse(body)};}});
+  if(valid)assert.equal((await attempt()).deploymentId,deployment);
+  else await assert.rejects(attempt);
+  assert.equal(writes,valid?1:0);
+  assert.equal(f.rows.has('afw.finite-initial-cleanup.v1:restore-send'),valid);
+ }
+});
 test('coupled restore claims one SEND before the original provider write and retains the exact ACK',async()=>{
  assert.equal(typeof ownRestore.executeFiniteCoupledOriginalRestore,'function');
  const {f,request,current,deployment}=await restorationOptions(),calls=[];
