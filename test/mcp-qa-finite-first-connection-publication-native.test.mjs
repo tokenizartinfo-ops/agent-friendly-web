@@ -1,3 +1,80 @@
+import {sealFiniteInitialCleanupRecord as sealState,encodeFiniteInitialCleanupRecord as encodeState} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
+import {recoveredPreparation,verifyIndependentChain} from '../lib/mcp-qa-finite-independent-history.mjs';
+
+test('independent recovery pins the entire deployed chain and the exact expiry',()=>{
+ const p=recoveredPreparation;
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt],
+  [p.connectionId,p.connectionVersionId,'2026-12-13T00:57:21.682496Z'],
+  [p.activationId,p.versionId,'2026-12-13T00:56:22.480248Z'],
+  [p.baselineDeploymentId,p.baselineVersionId,'2026-12-12T21:56:33.425625Z']
+ ].map(([id,version_id,created_on])=>({id,created_on,strategy:'percentage',versions:[{version_id,percentage:100}]}));
+ rows[0].annotations={'workers/message':'AFW independent safety restore 7663201222 a42c6ce'};
+ const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]},before=Date.parse(p.recoveredAt)+1;
+ assert.deepEqual(verifyIndependentChain(rows,v,before),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ for(const change of [r=>r.reverse(),r=>r.pop(),r=>r.push(r[1]),r=>delete r[0].annotations,
+  r=>r[1].versions[0].percentage=99,r=>r[2].versions[0].version_id=p.baselineVersionId,
+  r=>r[0].id=p.baselineDeploymentId,r=>r[3].created_on=p.recoveredAt]){
+  const copy=structuredClone(rows);change(copy);assert.throws(()=>verifyIndependentChain(copy,v,before));
+ }
+ assert.throws(()=>verifyIndependentChain(rows,v,before-1));
+ assert.throws(()=>verifyIndependentChain(rows,{...v,urls:['preview']},before));
+});
+
+test('independent recovery preserves the installed choice and rejects partial history',{timeout:120000},async t=>{
+ const f=await fixture(t);
+ await f.stub.firstConnectionConfigure('normal');
+ const response=await approveFirstConnection(f);
+ assert.equal(response.status,200);
+ await response.body?.cancel();
+ const probe=await readFirstConnectionProbe(f);
+ assert.equal(receipts(probe).length,1);
+ await checkIndependentArchive(f,probe,JSON.parse(receipts(probe)[0][1]));
+});
+
+async function checkIndependentArchive(f,probe,receipt){
+ const all=new Map(probe.rows),root='afw.finite-initial-preparation.v1:',cleanup='afw.finite-initial-cleanup.v1:';
+ const read=k=>JSON.parse(all.get(k));
+ const capsule=read(root+'capsule'),plan=read(cleanup+'plan'),entry=read(root+'entry');
+ const state=sealState('State',{planHash:plan.recordHash,deliveries:3,status:'admin_pending',nextAt:null,
+  previousHash:read(cleanup+'state').recordHash});
+ all.set(cleanup+'state',encodeState('State',state));
+ const actorId=read('connection-preparation:'+capsule.preconnectionId+':source').source.actorId;
+ const pin={entryHash:entry.entryHash,commandId:entry.commandId,sourceRevision:entry.sourceRevision,I0:entry.I0,
+  materialHash:capsule.materialHash,claimHash:read(root+'once').claimHash,planHash:plan.recordHash,
+  capsuleHash:capsule.capsuleHash,stateHash:state.recordHash,versionId:capsule.activatedVersionId,
+  activationId:capsule.activatedDeploymentId,baselineVersionId:plan.baselineVersionId,baselineDeploymentId:plan.baselineDeploymentId,
+  connectionId:receipt.deploymentId,connectionVersionId:receipt.versionId,recoveredAt:new Date(capsule.C1+1).toISOString()};
+ const {archiveRestoredInitialEntry:archive,recoveredPreparation:proof}=await f.loadSynIndependentArchive(pin);
+ assert.deepEqual(proof,pin);
+ async function attempt(mutate=()=>{},alarm=null){
+  const rows=new Map(all);mutate(rows);
+  let writes=0;
+  const tx={get:k=>rows.get(k),getAlarm:()=>alarm,list:({prefix,limit})=>new Map([...rows].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+   put(k,v){writes++;rows.set(k,v);},delete(k){writes++;return rows.delete(k);}};
+  try{
+   await archive({tx,check(){},previousEntry:all.get(root+'entry'),proof,actorId,
+    successor:{commandId:entry.commandId+1,initialInstanceId:'next',I0:capsule.C1+100}});
+  }catch(e){if(writes)assert.fail('unexpected partial archive');throw e;}
+  return rows;
+ }
+ const dest='afw.finite-initial-history.v1:'+pin.entryHash+':',rows=await attempt();
+ const outcome=JSON.parse(rows.get(dest+'independent-recovery'));
+ assert.equal(outcome.alarmReceipt,null);assert.equal(outcome.authorizesEffects,false);
+ assert.equal(rows.get(dest+'cleanup-state'),all.get(cleanup+'state'));
+ assert(!rows.has(dest+'cleanup-receipt'));
+ for(const [k,v] of all)if(k.startsWith('afw.finite-policy-effect.v1:')){
+  assert(!rows.has(k));assert([...rows].some(([key,raw])=>key.startsWith(dest+'spent-')&&raw===v));
+  await assert.rejects(attempt(m=>m.delete(k)));
+  await assert.rejects(attempt(m=>m.set(k,'malformed')));
+ }
+ for(const key of ['afw.qa-finite-trial.v1:head','afw.finite-preparation-issuer.v1:grant','afw.finite-owner-cleanup.v1:unexpected',
+  cleanup+'restore-send',cleanup+'receipt',dest+'entry','afw.finite-preparation-notice.v1:unexpected']){
+  await assert.rejects(attempt(m=>m.set(key,'present')));
+ }
+ await assert.rejects(attempt(undefined,entry.I0+900000));
+ await assert.rejects(attempt(m=>m.set(cleanup+'state',new Map(probe.rows).get(cleanup+'state'))));
+}
 import {createHash} from 'node:crypto';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import test from 'node:test';

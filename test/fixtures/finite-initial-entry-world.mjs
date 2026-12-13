@@ -153,6 +153,19 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
  }};
  // Parse rows with the same synthetic identities, clock approvals and module
  // bindings that issued them. Never relax the deployed archive decoder.
+ if(firstConnection)f.loadSynIndependentArchive=async pin=>{
+  // Replace only evidence pins for synthetic bytes. No runtime override path.
+  const history={name:'syn-independent-history',setup(b){
+   b.onLoad({filter:/mcp-qa-finite-independent-history\.mjs$/},async({path})=>{
+    const text=await readFile(path,'utf8');
+    return {contents:text.replace(/export const recoveredPreparation=Object\.freeze\(\{[\s\S]*?\}\);/,
+     'export const recoveredPreparation=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
+   });
+  }};
+  const out=await build({stdin:{contents:"export {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';export {recoveredPreparation} from './lib/mcp-qa-finite-independent-history.mjs'",resolveDir:process.cwd()},
+   platform:'node',bundle:true,write:false,format:'esm',plugins:[history,plugin]});
+  return import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'));
+ };
  if(firstConnection)f.loadSynArchiveReader=async()=>{
   const out=await build({stdin:{contents:"export {readSpentChoiceForArchive} from './lib/mcp-qa-finite-restored-history.mjs'",resolveDir:process.cwd()},
    platform:'node',bundle:true,write:false,format:'esm',plugins:[plugin]});
