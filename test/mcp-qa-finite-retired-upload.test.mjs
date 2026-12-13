@@ -71,7 +71,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'bec8f241-b306-44bb-af71-c6b9a1a43a91');
+ assert.equal(pins.canary.deploymentId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(recoveredPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
@@ -143,9 +143,10 @@ test('an activation ACK stays incomplete and cannot stand for a grant or receipt
  }
 });
 
-test('the restored read ACK binds the current deployment and previous alarm chain',()=>{
+test('the restored read ACK binds its own deployment and previous alarm chain',()=>{
  const p=restoredAckHistory,t=p.I0+1080001;
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'bec8f241-b306-44bb-af71-c6b9a1a43a91');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineDeploymentId,ackHistory.restoredId);
  const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
  const rows=[
