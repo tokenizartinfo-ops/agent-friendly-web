@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -102,8 +102,8 @@ test('an interrupted read needs the exact four provider deployments, after the o
  }
 });
 
-function ackFixture(){
- const p=ackHistory,{I0,sourceRevision,qaVersionId,capsuleHash,planHash}=p,preconnectionId=h(1),actorId=h(2),C0=p.alarmAt,C1=C0+180000;
+function ackFixture(p=ackHistory){
+ const {I0,sourceRevision,qaVersionId,capsuleHash,planHash}=p,preconnectionId=h(1),actorId=h(2),C0=p.alarmAt,C1=C0+180000;
  const capsule={I0,C0,C1,sourceRevision,preconnectionId,qaVersionId,capsuleHash,activatedVersionId:p.versionId,activatedDeploymentId:p.activationId};
  const enrollment={recordHash:h(5)},stageApproval={stage:'connection'},ack={acknowledgedAt:I0+100};
  const preconnection={expiresAt:C0,owner:{accessExpiresAt:C0}},approval={approvedAt:I0+90,expiresAt:C0};
@@ -140,5 +140,62 @@ test('an activation ACK stays incomplete and cannot stand for a grant or receipt
    a=>a.ticketUse.consumedAt=a.capsule.C0,a=>a.preconnection.owner.accessExpiresAt=a.capsule.I0,
    a=>a.effects.set('afw.finite-policy-effect.v1:writer-head','{}')]){
   const v=ackFixture();mutate(v);assert.throws(()=>ackHistoryCopies(v));
+ }
+});
+
+test('the restored read ACK binds the current deployment and previous alarm chain',()=>{
+ const p=restoredAckHistory,t=p.I0+1080001;
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.baselineDeploymentId,ackHistory.restoredId);
+ const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [ackHistory.restoredId,p.baselineVersionId,ackHistory.recoveredAt,'afw-finite-initial-restore-'+ackHistory.planHash]
+ ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',annotations:{'workers/message':message},
+  versions:[{version_id,percentage:100}]}));
+ assert.deepEqual(verifyAckHistory(rows,v,t,p),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyAckHistory(rows,v,t));
+ assert.throws(()=>verifyAckHistory(rows,v,t-1,p));
+ assert.throws(()=>verifyAckHistory(rows,v,t,{...p}));
+ for(const mutate of [r=>r[3].id=readPreparation.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
+  r=>r[0].versions[0].percentage=0,r=>r[2].created_on=p.connectionAt,r=>r.push(r[0])]){
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyAckHistory(r,v,t,p));
+ }
+});
+
+function restoredReadFixture(){
+ const p=restoredAckHistory,x=ackFixture(p);
+ const {preconnectionId,C0}=x.capsule,own=owner+preconnectionId+':';
+ x.plan.baselineVersionId=p.baselineVersionId;x.plan.baselineDeploymentId=p.baselineDeploymentId;
+ x.restoreAck.recordHash=h(9);
+ x.restoration={receiptHash:p.receiptHash,observedAt:p.observedAt,deploymentId:p.restoredId,planHash:p.planHash,capsuleHash:p.capsuleHash};
+ const id=seal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash:p.planHash,capsuleHash:p.capsuleHash,enrollmentHash:h(5),
+  preconnectionId,sourceRevision:p.sourceRevision,qaVersionId:p.qaVersionId,actorId:x.actorId,I0:p.I0,C0,C1:x.capsule.C1});
+ const fact=k=>hash('afw.finite-owner-cleanup-'+k+'-facts.v1',{status:'never_issued'});
+ const receipt=seal('Receipt',{purpose:'afw.finite-owner-cleanup-receipt.v1',identityHash:id.recordHash,planHash:p.planHash,
+  fenceHash:fact('fence'),grantFactHash:fact('grant'),noticeFactHash:fact('notice'),sdkSendHash:null,sdkObservedHash:null,
+  restoreSendHash:x.restoreSend.recordHash,restoreAckHash:x.restoreAck.recordHash,baselineVersionId:p.baselineVersionId,baselineDeploymentId:p.restoredId,
+  finalFactsHash:h(7),observedAt:C0+30100,businessAccessClosed:true,sdkReductionReturned:false,globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false});
+ x.closure.set(own+'receipt',cleanup('Receipt',receipt));
+ return {...x,own,receipt};
+}
+test('a complete restore preserves all seven rows and cannot complete the read or issue authority',()=>{
+ const x=restoredReadFixture(),before=new Map([...x.closure,...x.effects]),copies=ackHistoryCopies(x);
+ assert.equal(copies.length,7);
+ assert.equal(new Set(copies.map(c=>c[1])).size,7);
+ assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),before);
+ assert.equal(copies.filter(([,dest])=>dest.includes('receipt')).length,1);
+ assert.ok(copies.some(([,dest])=>dest==='history:spent-owner-receipt'));
+ for(const [key] of before){
+  const a=restoredReadFixture();a.closure.delete(key);a.effects.delete(key);
+  assert.throws(()=>ackHistoryCopies(a));
+ }
+ for(const mutate of [a=>a.proof=ackHistory,a=>a.proof={...a.proof},a=>a.restoration=null,
+  a=>a.restoration.receiptHash=h(3),a=>a.restoration.observedAt++,a=>a.plan.baselineDeploymentId=u(1),
+  a=>a.restoreAck.recordHash=h(5),a=>a.effects.set('foreign:receipt','{}'),a=>a.closure.set('another','{}'),
+  a=>a.closure.set(a.own+'receipt',cleanup('Receipt',seal('Receipt',{...a.receipt,grantFactHash:h(4)})))]){
+  const a=restoredReadFixture();mutate(a);assert.throws(()=>ackHistoryCopies(a));
  }
 });
