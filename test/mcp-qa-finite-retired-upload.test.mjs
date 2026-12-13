@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
 import {hashFinitePolicyEffectIdentity as effectId,encodeFinitePreparationRecord as encode,hashFinitePreparationRecord as digest} from '../lib/mcp-qa-finite-preparation-records.mjs';
 import {sealFiniteOwnerCleanupRecord as seal,encodeFiniteOwnerCleanupRecord as cleanup,FINITE_OWNER_CLEANUP_PREFIX as owner} from '../lib/mcp-qa-finite-owner-cleanup-records.mjs';
+import {restoredPreparation} from '../lib/mcp-qa-finite-restored-history.mjs';
+import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {retiredUploadCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 
 const h=i=>String(i).repeat(64),u=i=>'11111111-2222-4333-8444-55555555555'+i;
@@ -51,4 +53,16 @@ test('activation, another context, another ACK or prior authority cannot be arch
   a=>a.closure.set(a.own+'receipt',cleanup('Receipt',seal('Receipt',{...a.receipt,grantFactHash:h(4)})))]){
   const a=witness();alter(a);assert.throws(()=>retiredUploadCopies(a));
  }
+});
+
+test('closed custody pins the restored deployment and distinguishes the unserved upload',()=>{
+ const p=restoredPreparation;
+ assert.ok(Object.isFrozen(p));
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(new Set([pins.canary.id,p.versionId,p.inactiveVersionId]).size,3);
+ assert.notEqual(p.activationId,p.restoredId);
+ assert.ok(Date.parse(p.createdOn)<Date.parse(p.endedAt));
+ assert.ok(Date.parse(p.endedAt)<Date.parse(p.inactiveCreatedOn));
+ for(const key of ['entryHash','claimHash','materialHash','capsuleHash','planHash','receiptHash'])
+  assert.match(p[key],/^[a-f0-9]{64}$/);
 });
