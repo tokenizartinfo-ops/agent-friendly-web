@@ -71,6 +71,19 @@ test('closed custody reads a historical restore as evidence only within its orig
  assert.equal(r.authorizesEffects,false);
  assert.equal(r.mayRetry,false);
  assert.equal(read({restoration:null}).priorPreparation.restoration,null);
+ const interrupted={planHash:restoration.planHash,capsuleHash:restoration.capsuleHash,stateHash:'7'.repeat(64),stage:'no_send_record'};
+ for(const stage of ['no_send_record','send_without_ack','ack_without_receipt']){
+  const result=read({restoration:null,interrupted:{...interrupted,stage}});
+  assert.equal(result.priorPreparation.interrupted.stage,stage);
+  assert.equal(result.priorPreparation.restoration,null);
+  assert.equal(result.mayRetry,false);
+  assert.equal(result.authorizesEffects,false);
+ }
+ for(const delta of [{restoration},{trialHeadPresent:true},{alarmAt:1200000},{materialAcknowledged:false},
+  {entry:{...prior.entry,I0:26000}},{interrupted:{...interrupted,stage:'restored'}},
+  {interrupted:{...interrupted,stateHash:''}},{interrupted:{...interrupted,authorizesEffects:true}}]){
+  assert.throws(()=>read({restoration:null,interrupted,...delta}));
+ }
  for(const change of [{alarmAt:1110000},{capsulePresent:false},{armReceiptPresent:false},{materialAcknowledged:false},
   ...[{receiptHash:null},{observedAt:909999},{observedAt:1090000},{authorizesEffects:true},{deploymentId:'other'}]
    .map(delta=>({restoration:{...restoration,...delta}}))])assert.throws(()=>read(change));

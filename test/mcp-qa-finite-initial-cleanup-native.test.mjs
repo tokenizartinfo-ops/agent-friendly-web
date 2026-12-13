@@ -134,6 +134,32 @@ test('compact deployment ACK requires matching independent readback for activati
  assert.equal(record(await f.stub.snapshot(),'restore-ack').deploymentId,'77777777-7777-4777-8777-777777777777');
  assert.equal(f.activations.length,1);assert.equal(f.restores.length,1);
 }));
+for(const mode of ['foreign','restore-ack-lost'])test('closed custody distinguishes exhausted alarm '+mode+' from a restore',()=>using(async f=>{
+ assert.equal((await f.stub.invoke(f.refs)).status,'material_recorded');
+ const plan=record(await f.stub.snapshot(),'plan');
+ if(mode==='foreign')f.pointerMode=mode;else f.alarmMode=mode;
+ for(const offset of [1,60001,120001])assert.equal((await f.alarmAt(plan.C0+offset)).status,'admin_pending');
+ const original=await f.stub.snapshot(),db=new Map(original);
+ assert.equal(await f.stub.alarmInfo(),null);
+ const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+  get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
+  list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+  getAlarm:async()=>null
+ })},check:()=>{}});
+ const r=await inspect();
+ assert.equal(r.restoration,null);
+ assert.equal(r.interrupted.stage,mode==='foreign'?'no_send_record':'send_without_ack');
+ assert.equal(r.interrupted.planHash,plan.recordHash);
+ assert.equal(r.interrupted.stateHash,record(original,'state').recordHash);
+ assert.deepEqual([...db],original);
+ assert.equal(f.restores.length,mode==='foreign'?0:1);
+ const state=record(original,'state');
+ db.set(P+'state',encodeCleanup('State',sealCleanup('State',{planHash:'1'.repeat(64),status:state.status,
+  previousHash:state.previousHash,nextAt:null,deliveries:3})));
+ await assert.rejects(inspect);
+ assert.deepEqual(await f.stub.snapshot(),original);
+}));
+
 test('closed observation links the recorded restoration to the same capsule without consuming it',()=>using(async f=>{
  f.compactDeployment='both';
  assert.equal((await f.stub.invoke(f.refs)).status,'material_recorded');
@@ -159,6 +185,16 @@ test('closed observation links the recorded restoration to the same capsule with
  await assert.rejects(inspect);
  db.delete(P+'receipt');
  assert.equal((await inspect()).restoration,null);
+ const priorState=db.get(P+'state');
+ db.set(P+'state',encodeCleanup('State',sealCleanup('State',{planHash:plan.recordHash,status:'admin_pending',
+  previousHash:record(original,'state').previousHash,nextAt:null,deliveries:3})));
+ const incomplete=await inspect();
+ assert.equal(incomplete.interrupted.stage,'ack_without_receipt');
+ assert.equal(incomplete.restoration,null);
+ db.delete(P+'restore-send');
+ await assert.rejects(inspect);
+ db.set(P+'restore-send',new Map(original).get(P+'restore-send'));
+ db.set(P+'state',priorState);
  db.set(P+'receipt',new Map(original).get(P+'receipt'));
  db.delete(P+'restore-ack');
  await assert.rejects(inspect);
