@@ -375,8 +375,8 @@ for(const effect of ['upload','activation'])for(const variant of ['ack','context
  const probe=await readFirstConnectionProbe(f);assert.equal(receipts(probe).length,0);assert.equal(f.activations.length,effect==='upload'?1:2);assert.equal((await plain(f.stub.firstConnectionContext())).status,'unavailable');
 });
 
-async function actualChoice(f,token){
- const response=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}});assert.equal(response.status,200);
+async function actualChoice(f,token,prior){
+ const response=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token,...(prior?{Cookie:prior.cookie}:{})}});assert.equal(response.status,200);
  const html=await response.text(),handle=/name="handle" value="([a-f0-9]{64})"/.exec(html)?.[1],projectRef=/name="projectRef" value="([a-f0-9]{64})"/.exec(html)?.[1],cookie=response.headers.get('set-cookie')?.split(';')[0];assert(handle&&projectRef&&cookie);return {handle,projectRef,cookie};
 }
 const choicePost=(f,form,token,{body=new URLSearchParams({handle:form.handle,projectRef:form.projectRef,decision:'approve'}).toString(),headers={},url='/connections/finite-prepare'}={})=>f.call(url,{method:'POST',headers:{Origin:O,'Content-Type':'application/x-www-form-urlencoded','Cf-Access-Jwt-Assertion':token,Cookie:form.cookie,...headers},body});
@@ -385,6 +385,9 @@ test('T3 identity and choice cannot mint admission',{timeout:120000},async t=>{
  const invalid=[['signature',badSignature],['issuer',await f.firstConnectionToken(source,{issuer:'https://foreign.invalid'})],['audience',await f.firstConnectionToken(source,{audience:'SYN-foreign-audience'})],['subject',await f.firstConnectionToken(source,{subject:'SYN-foreign-owner'})],['expiry',await f.firstConnectionToken(source,{expiresAt:Math.floor(Date.now()/1000)-1})]];
  for(const [label,token]of invalid){const r=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}});assert.notEqual(r.status,200,label);await r.body?.cancel();const p=await readFirstConnectionProbe(f);assert.equal(ticketUses(p).length,0,label);assert.equal(effectRows(p).length,0,label);}
  const form=await actualChoice(f,valid),normal=new URLSearchParams({handle:form.handle,projectRef:form.projectRef,decision:'approve'}).toString();
+ const priorRows=(await readFirstConnectionProbe(f)).rows;
+ assert.deepEqual(await actualChoice(f,valid,form),form,'same cookie returns only its original read form');
+ assert.deepEqual((await readFirstConnectionProbe(f)).rows,priorRows,'reload writes no approval or ticket');
  const cases=[['Origin',{headers:{Origin:'https://foreign.invalid'}}],['cookie repeat',{headers:{Cookie:form.cookie+'; '+form.cookie}}],['cookie list',{headers:{Cookie:form.cookie+'; bad name=x'}}],['handle',{body:normal.replace(form.handle,'f'.repeat(64))}],['projectRef',{body:normal.replace(form.projectRef,'e'.repeat(64))}],['decision',{body:normal.replace('approve','deny')}],['extra',{body:normal+'&extra=x'}],['duplicate',{body:normal+'&decision=approve'}],['escape',{body:normal+'&x=%ZZ'}],['oversize',{body:normal+'x'.repeat(1025)}],['UTF8',{body:new Uint8Array([0xff])}]];
  for(const [label,patch]of cases){const r=await choicePost(f,form,valid,patch);assert.notEqual(r.status,200,label);await r.body?.cancel();const p=await readFirstConnectionProbe(f);assert.equal(ticketUses(p).length,0,label);assert.equal(effectRows(p).length,0,label);}
  const ticketBaseline=(await readFirstConnectionProbe(f)).rows;
@@ -524,7 +527,7 @@ for(const fault of ['upload-module','upload-config','upload-pointer','upload-con
 });
 
 import {sealFiniteOwnerCleanupRecord as sealOwnerRecord,encodeFiniteOwnerCleanupRecord as encodeOwnerRecord} from '../lib/mcp-qa-finite-owner-cleanup-records.mjs';
-import {alarmPreparation,verifyAlarmChain} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {alarmPreparation,verifyAlarmChain,readPreparation,verifyReadChain} from '../lib/mcp-qa-finite-independent-history.mjs';
 
 test('closed custody 49113969144 requires all four deployments and the original alarm',()=>{
  const p=alarmPreparation,rows=[
@@ -649,3 +652,17 @@ async function checkAlarmArchive(f,probe,receipt){
  await assert.rejects(attempt(m=>m.set('afw.finite-preparation-issuer.v1:grant','present')));
  await assert.rejects(attempt(undefined,t));
 }
+
+test('expired read form requires exactly the observed restoration and no intervening installation',()=>{
+ const p=readPreparation,rows=[["62ccd574-1302-4324-adf7-b96472cc19c5","2026-12-13T14:30:31.719527Z","2607abae-cec3-4e35-89eb-8b8572262b54","afw-finite-initial-restore-c447a26308d36cd93dbfe43bdbebac9aed4d673383563f1b8a664f46655bf5e3"],["d4788f5d-03e9-491e-9cb9-59d3df0ab896","2026-12-13T14:15:46.380474Z","5ad8f999-2d78-423c-8a3f-454426852baa","afw-finite-initial-activate-c447a26308d36cd93dbfe43bdbebac9aed4d673383563f1b8a664f46655bf5e3"],["6934e45d-a03a-4216-957b-56a0450c0b7f","2026-12-13T12:33:04.609373Z","2607abae-cec3-4e35-89eb-8b8572262b54","afw-finite-initial-restore-921e9604eaf24d176c2a17b66b3090e6014241427803c0a756ae29ca8c56e759"]].map(([id,created_on,version_id,message])=>({
+  id,created_on,strategy:'percentage',annotations:{'workers/message':message},versions:[{version_id,percentage:100}]
+ }));
+ const before=p.observedAt+1;
+ assert.deepEqual(verifyReadChain(rows,before),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyReadChain(rows,before-1));
+ assert.throws(()=>verifyReadChain(rows.slice(0,2),before));
+ assert.throws(()=>verifyReadChain([...rows,rows[0]],before));
+ for(let i=0;i<3;i++)for(const edit of [d=>d.id='other',d=>d.versions[0].percentage=99,d=>d.annotations={},d=>d.versions.push(d.versions[0]),d=>d.created_on=p.endedAt]){
+  const copy=structuredClone(rows);edit(copy[i]);assert.throws(()=>verifyReadChain(copy,before));
+ }
+});
