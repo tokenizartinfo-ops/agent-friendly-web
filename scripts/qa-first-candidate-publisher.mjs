@@ -1,3 +1,4 @@
+import {publicationFailure,publicationFailureReceipt} from '../lib/mcp-qa-publication-diagnostic.mjs';
 import process from 'node:process';
 import {readFile,writeFile,stat} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -18,9 +19,11 @@ export async function runQaFirstCandidatePublisherCli({prepareOnly=false}={}){
  const signal=AbortSignal.timeout(Math.max(1,admission.expiresAt-now()));
  const prepared=await prepareQaCandidatePublication({admission,githubToken:githubCredential,credential,r2Credential,fetchImpl,now,signal});
  assertQaCandidatePublicationAdmission(admission);
- const result=await runQaCandidatePublication({admission,credential,githubCredential,fetchImpl,now,prepared,prepareOnly});
- assertQaCandidatePublicationAdmission(admission,'cleanup');
- return result;
+ try{
+  const result=await runQaCandidatePublication({admission,credential,githubCredential,fetchImpl,now,prepared,prepareOnly});
+  assertQaCandidatePublicationAdmission(admission,'cleanup');
+  return result;
+ }catch(error){throw publicationFailure('controller',error);}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
@@ -29,9 +32,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(Buffer.byteLength(text)>32768)fail();
   await writeFile('afw-qa-first-candidate-publication-result.json',text,{flag:'wx',mode:0o600});
   console.log(text.trim());if(!['verified','prepared'].includes(r.status))process.exitCode=1;
- }catch{
-  const r={purpose:'afw.qa-candidate-publication-entry.v1',status:'blocked',authorizesEffects:false,operationalReadiness:false,mayRetry:false};
+ }catch(error){
+  const r=publicationFailureReceipt(error);
   try{await writeFile('afw-qa-first-candidate-publication-entry-failure.json',JSON.stringify(r)+'\n',{flag:'wx',mode:0o600});}catch{/* Preserve existing receipt. */}
-  console.error('QA candidate publication blocked; no automatic retry');process.exitCode=1;
+  console.error('QA candidate publication blocked; no automatic retry',r.stage);process.exitCode=1;
  }
 }
