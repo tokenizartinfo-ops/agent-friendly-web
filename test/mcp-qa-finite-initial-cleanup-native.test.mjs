@@ -209,6 +209,31 @@ test('closed observation links the recorded restoration to the same capsule with
   assert.equal(JSON.stringify(observed).includes('private-fixture'),false);
   assert.deepEqual(observed.restoration,result.restoration);
  }
+ // Closing the issuer can insert its own fence. It cannot advance the GET.
+ const sdk='afw.finite-owner-issuer-provenance.v1:'+preconnectionId+':';
+ const issuer='afw.finite-preparation-issuer.v1:'+preconnectionId+':';
+ const opening=[sdk+'root',sdk+'sdk_begin:send',sdk+'sdk_begin:observed',issuer+'reservation',
+  issuer+'open_fence:send',issuer+'open_fence:ack',issuer+'authorization:send',issuer+'authorization:ack'];
+ const closing=[issuer+'freeze',issuer+'close_fence:send',issuer+'close_fence:ack'];
+ const other=issuer.replace(preconnectionId,(preconnectionId[0]==='f'?'e':'f').repeat(64))+'reservation';
+ db.set(other,'foreign-private-fixture');
+ assert.deepEqual((await inspect()).oauthJournalKeys,{forward:'absent',cleanup:'absent'});
+ for(const k of opening.slice(0,4))db.set(k,'private-fixture');
+ for(const k of closing)db.set(k,'private-fixture');
+ const current=await inspect();
+ assert.deepEqual(current.oauthJournalKeys,{forward:'reservation',cleanup:'close_ack'});
+ assert(!JSON.stringify(current).includes('private-fixture'));
+ assert(!JSON.stringify(current).includes(preconnectionId));
+ db.delete(closing[1]);await assert.rejects(inspect);db.set(closing[1],'private-fixture');
+ db.delete(opening[3]);await assert.rejects(inspect);db.set(opening[3],'private-fixture');
+ db.set(opening[5],'private-fixture');await assert.rejects(inspect);db.delete(opening[5]);
+ for(const [n,forward] of ['open_send','open_ack','authorization_send','authorization_ack'].entries()){
+  db.set(opening[4+n],'private-fixture');
+  const before=[...db];
+  assert.deepEqual((await inspect()).oauthJournalKeys,{forward,cleanup:'close_ack'});
+  assert.deepEqual([...db],before);
+ }
+ for(const k of [...opening,...closing,other])db.delete(k);
  for(const name of ['send','ack','receipt'])db.delete(key+name);
  for(const name of ['send','ack'])db.delete(uploadKey+name);
  assert.deepEqual([...db],original);
