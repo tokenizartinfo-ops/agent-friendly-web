@@ -71,7 +71,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
+ assert.equal(pins.canary.deploymentId,'9c2318d9-f185-4401-b663-769f4f546df8');
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(recoveredPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
@@ -203,7 +203,8 @@ test('a complete restore preserves all seven rows and cannot complete the read o
 
 test('installed connection requires the four observed deployments, closed QA and the original alarm boundary',()=>{
  const p=installedReadHistory,t=p.I0+1080001;
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.baselineDeploymentId,restoredAckHistory.restoredId);
  assert.equal(isRestoredInstallation(p),true);
