@@ -70,6 +70,12 @@ function fixture(){
  const ready=[],requests=[];
  const advance=ms=>{state.now+=ms;state.mono+=ms;};
  const sleep=async ms=>{
+  if(state.phase==='restore'){
+   assert.equal(state.removed,true);
+   assert(ms>0&&ms<=2000);
+   advance(ms);
+   return;
+  }
   assert.equal(ms,restoreAt-start);
   assert.equal(ready.length,1);
   assert.equal(state.phase,'preflight');
@@ -92,7 +98,15 @@ function fixture(){
   case 'GET '+service:return cfResponse(token);
   case 'GET '+policies:
    if(state.failure==='forbidden')return response({},403);
-   return state.removed?missing():cfResponse(policy);
+   if(state.removed){
+    if(state.failure==='delayed'&&state.now<restoreAt+1000)return cfResponse(policy);
+    if(state.failure==='replaced')return cfResponse({...policy,updated_at:'replacement'});
+    if(state.failure==='stuck')return cfResponse(policy);
+    if(state.failure==='null_policy')return cfResponse(null);
+    if(state.failure==='unreadable')return response({},403);
+    return missing();
+   }
+   return cfResponse(policy);
   case 'GET '+versionPath+pin.versionId+'?include=modules':return cfResponse(closed);
   case 'GET '+versionPath+liveVersion+'?include=modules':return cfResponse(live);
   case 'GET '+deploymentPath+'?per_page=1':return cfResponse({deployments:[{
@@ -113,7 +127,11 @@ function fixture(){
   }
   case 'DELETE '+policies:
    assert.equal(init.body,undefined);
+   if(state.failure==='denied')return response({},403);
    state.removed=true;
+   if(state.failure==='wrong_ack')return response({success:true,result:{id:liveVersion},errors:[],messages:[]},202);
+   if(['delayed','replaced','stuck','null_policy','unreadable'].includes(state.failure))
+    return response({success:true,result:{id:policyId},errors:[],messages:[]},202);
    if(state.failure==='delete_ack_lost')throw Error('timeout');
    return cfResponse({id:policyId});
   default:throw Error('unexpected mock route');
@@ -214,4 +232,27 @@ for(const failure of ['post_ack_lost','delete_ack_lost','post_not_applied'])test
   assert.equal(result[failure==='post_ack_lost'?'workerAck':'policyAck'],false);
   assert.deepEqual(f.effects().map(value=>value.method),['POST','DELETE']);
  }
+});
+
+test('202 for the exact policy requires observed absence after bounded readback',async()=>{
+ const f=fixture();f.state.failure='delayed';
+ const r=await f.run();
+ assert.equal(r.status,'restored_observed');
+ assert.equal(r.policyAck,true);
+ assert.equal(r.policyRemoved,true);
+ assert(f.state.now>=restoreAt+1000);
+ assert.deepEqual(f.effects().map(v=>v.method),['POST','DELETE']);
+});
+for(const failure of ['stuck','replaced','denied','null_policy','unreadable','wrong_ack'])test('never repeats a write or infers success on '+failure,async()=>{
+ const f=fixture();f.state.failure=failure;
+ const r=await f.run();
+ assert.equal(r.status,failure==='wrong_ack'?'closed_observed_uncertain':'admin_pending');
+ assert.equal(r.workerClosed,true);
+ assert.equal(r.policyRemoved,failure==='wrong_ack');
+ assert.equal(r.policyAck,!['denied','wrong_ack'].includes(failure));
+ assert.equal(r.mayRetry,false);
+ assert.deepEqual(f.effects().map(v=>v.method),['POST','DELETE']);
+ const after=f.requests.slice(f.requests.findIndex(x=>x.method==='DELETE')+1);
+ assert.equal(after.filter(x=>x.url===policies).length,failure==='stuck'?5:1);
+ assert(!JSON.stringify(r).includes(tokenId));
 });
