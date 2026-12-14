@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
+import {unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -117,6 +118,13 @@ function ackFixture(p=ackHistory){
   const identityHash=effectId({kind:'connection',stage:'connection',preconnectionId,sourceRevision,effect});
   const send={purpose:'afw.finite-connection-send.v1',preconnectionId,sourceRevision,stage:'connection',effect,contextHash,requestHash:h(7),
     baselineVersionId:p.versionId,baselineDeploymentId:p.activationId,issuedAt,deadline:issuedAt+5000};
+  if(p===unacknowledgedRead&&effect==='activation'){
+   const {method,path,body}=describeFiniteCanaryPolicyActivation(p.connectionVersionId);
+   send.requestHash=hash('afw.finite-policy-request.v1',{method,path,body,baselineVersionId:p.versionId,baselineDeploymentId:p.activationId});
+   effects.set(prefix+identityHash+':send',encode('ConnectionSend',send));
+   effects.set(prefix+'writer-head',JSON.stringify({identityHash,sendHash:digest('ConnectionSend',send)}));
+   continue;
+  }
   const sendHash=digest('ConnectionSend',send);
   const received={purpose:'afw.finite-connection-ack.v1',sendHash,resourceId,acknowledgedAt:issuedAt+1000};
   effects.set(prefix+identityHash+':send',encode('ConnectionSend',send));
@@ -166,8 +174,8 @@ test('the restored read ACK binds its own deployment and previous alarm chain',(
  }
 });
 
-function restoredReadFixture(){
- const p=restoredAckHistory,x=ackFixture(p);
+function restoredReadFixture(p=restoredAckHistory){
+ const x=ackFixture(p);
  const {preconnectionId,C0}=x.capsule,own=owner+preconnectionId+':';
  x.plan.baselineVersionId=p.baselineVersionId;x.plan.baselineDeploymentId=p.baselineDeploymentId;
  x.restoreAck.recordHash=h(9);
@@ -237,5 +245,47 @@ test('installed connection requires the four observed deployments, closed QA and
   r=>r[2].annotations={},r=>r[1].annotations=r[0].annotations,r=>r[0].versions[0].percentage=0,
   r=>r[2].created_on=p.connectionAt,r=>r.push(r[0]),r=>r.reverse()]){
   const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyInstalledReadChain(r,v,t));
+ }
+});
+
+test('a recorded activation send cannot substitute for any acknowledgment or grant',()=>{
+ const p=unacknowledgedRead,x=restoredReadFixture(p),rows=new Map([...x.effects,...x.closure]);
+ const copies=ackHistoryCopies(x);
+ assert.equal(copies.length,6);
+ assert.ok(copies.some(([,d])=>d==='history:spent-activation-send'));
+ assert.ok(!copies.some(([,d])=>d==='history:spent-activation-ack'));
+ assert.deepEqual(new Map(copies.map(([k,,v])=>[k,v])),rows);
+ assert.deepEqual(new Map([...x.effects,...x.closure]),rows);
+ for(const key of rows.keys()){
+  const y=restoredReadFixture(p);y.effects.delete(key);y.closure.delete(key);
+  assert.throws(()=>ackHistoryCopies(y));
+ }
+ for(const mutate of [y=>y.proof={...p},y=>y.proof=restoredAckHistory,y=>y.restoration.receiptHash=h(4),
+  y=>y.plan.baselineDeploymentId=p.activationId,y=>y.capsule.qaVersionId=p.versionId,
+  y=>y.closure.set('foreign','x'),y=>y.effects.set('foreign','x'),y=>y.effects.set('afw.finite-policy-effect.v1:writer-head','{}'),
+  y=>{const [k,v]=[...y.effects].find(([k,v])=>k.endsWith(':send')&&JSON.parse(v).effect==='activation');
+   const send={...JSON.parse(v),requestHash:h(1)};
+   y.effects.set(k,encode('ConnectionSend',send));
+   y.effects.set('afw.finite-policy-effect.v1:writer-head',JSON.stringify({identityHash:k.split(':')[1],sendHash:digest('ConnectionSend',send)}));}]){
+  const y=restoredReadFixture(p);mutate(y);assert.throws(()=>ackHistoryCopies(y));
+ }
+});
+test('only the exact closed timeline without a connection deployment can retire the unacknowledged send',()=>{
+ const p=unacknowledgedRead,prior=installedReadHistory,t=p.I0+1080001;
+ const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  versions:[{version_id,percentage:100}],annotations:{'workers/message':'afw-finite-initial-'+msg}}));
+ assert.deepEqual(verifyUnacknowledgedRead(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyUnacknowledgedRead(rows,v,t-1));
+ assert.throws(()=>verifyUnacknowledgedRead(rows,{...v,urls:['unexpected']},t));
+ assert.throws(()=>verifyUnacknowledgedRead(rows,{...v,id:p.versionId},t));
+ for(const mutate of [r=>r.pop(),r=>r.splice(1,0,r[1]),r=>r[2].id=p.activationId,r=>r[1].annotations={},
+  r=>r[0].versions[0].percentage=99,r=>r[1].versions[0].version_id=p.connectionVersionId,
+  r=>r[1].versions.push({version_id:p.connectionVersionId,percentage:1}),r=>r[0].created_on=p.activationAt]){
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyUnacknowledgedRead(r,v,t));
  }
 });
