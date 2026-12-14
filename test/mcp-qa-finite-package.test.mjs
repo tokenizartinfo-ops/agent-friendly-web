@@ -163,7 +163,14 @@ test('offline candidate ZIP review verifies private staging bytes while the rele
    assert.equal(address,url.href);assert.equal(request.method,'GET');
    return new Response(archive,{headers:{'content-type':'application/zip','content-length':String(archive.length)}});
   }};
- assert.deepEqual(await verifyFiniteR2CandidateArchive(remote),receipt);
+ const deadlines=[];
+ const timer=globalThis.setTimeout;
+ try{
+  globalThis.setTimeout=(fn,ms,...args)=>{deadlines.push(ms);return timer(fn,ms,...args);};
+  assert.deepEqual(await verifyFiniteR2CandidateArchive(remote),receipt);
+ }finally{globalThis.setTimeout=timer;}
+ assert.equal(deadlines.filter(ms=>ms===15000).length,1);
+ assert.ok(deadlines.includes(30000)&&deadlines.includes(5000));
  assert.equal(reads,1);
  await assert.rejects(()=>verifyFiniteR2CandidateArchive({...remote,expectedArchiveSha256:'0'.repeat(64)}),
   {message:'Finite package unavailable'});
@@ -749,7 +756,7 @@ test('first QA publisher CLI preparation has zero claims or provider writes',asy
  const x=await admittedCandidateFixture(true);try{const r=await x.run(true);assert.equal(r.status,'prepared',JSON.stringify(r));assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}finally{await x.close();}
 });
 test('first QA publisher CLI signer mismatch blocks before any claim or effect',async()=>{
- const x=await admittedCandidateFixture(true);try{x.state.mode='signer';await assert.rejects(x.run());assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}finally{await x.close();}
+ const x=await admittedCandidateFixture(true);try{x.state.mode='signer';await assert.rejects(x.run(),e=>x.failure(e).stage==='credential');assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});assert.equal(x.f.claims.size,0);}finally{await x.close();}
 });
 
 test('first QA publisher CLI duplicate consumed command and uncertain claim cannot receive another effect budget',async()=>{
@@ -762,7 +769,7 @@ test('first QA publisher CLI duplicate consumed command and uncertain claim cann
  }
 });
 for(const mode of ['artifact-digest','artifact-revision','receipt-drift'])test('first QA publisher CLI primary '+mode+' denies before claim',async()=>{
- const x=await admittedCandidateFixture(true);try{x.base.state.mode=mode;await assert.rejects(x.run());assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
+ const x=await admittedCandidateFixture(true);try{x.base.state.mode=mode;await assert.rejects(x.run(),e=>x.failure(e).stage===(mode==='receipt-drift'?'receipt_match':'github_artifact'));assert.equal(x.f.claims.size,0);assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});}finally{await x.close();}
 });
 for(const mode of ['witness-unavailable','witness-version','witness-tag','witness-wrapper','witness-archive','witness-deployment','witness-binding','witness-github-binding','witness-other-history-db','witness-foreign-history-namespace'])test('first QA publisher CLI denies '+mode+' before claim',async()=>{
  const x=await admittedCandidateFixture(true);
