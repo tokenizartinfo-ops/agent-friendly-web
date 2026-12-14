@@ -235,6 +235,19 @@ test('compact provider receipt at owner connection matches the active deployment
  finally{await response.body?.cancel();}
 });
 
+for(const variant of ['ok','issuer','notice'])test('pre-reservation schema pair joins independently after activation: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('schema-pair-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.independentSessions,true);
+  assert.equal(seen.issuerJoined,true);assert.equal(seen.noticeJoined,true);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
+
 test('a changed second active module read cannot produce the connection receipt',{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
  f.compactDeployment='both';f.ioDelay=1;f.activeModuleDelay=1;
