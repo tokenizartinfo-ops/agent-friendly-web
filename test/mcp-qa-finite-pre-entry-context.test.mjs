@@ -74,7 +74,15 @@ test('closed custody reads a historical restore as evidence only within its orig
   assert.equal(observation.authorizesEffects,false);
   assert.equal(observation.mayRetry,false);
  }
- for(const change of [{readJournal:'approved'},{readJournal:null},{readJournal:'ack',trialHeadPresent:true},
+ for(const readUpload of ['absent','send','ack']){
+  const pair=read({readJournal:'absent',readUpload});
+  assert.equal(pair.priorPreparation.readUpload,readUpload);
+  assert.equal(pair.authorizesEffects,false);assert.equal(pair.mayRetry,false);
+ }
+ assert.equal(read({readUpload:'ack',readJournal:'receipt'}).priorPreparation.readJournal,'receipt');
+ for(const change of [{readUpload:'ack'},{readUpload:'receipt',readJournal:'absent'},
+    {readUpload:'send',readJournal:'send'},{readUpload:'absent',readJournal:'ack'},
+    {readUpload:null,readJournal:'absent'},{readJournal:'approved'},{readJournal:null},{readJournal:'ack',trialHeadPresent:true},
     {readJournal:'receipt',restoration:null}])assert.throws(()=>read(change));
  assert.equal(r.authorizesEffects,false);
  assert.equal(r.mayRetry,false);

@@ -183,6 +183,21 @@ test('closed observation links the recorded restoration to the same capsule with
  assert.equal(result.readJournal,'absent');
  const {preconnectionId,sourceRevision}=JSON.parse(db.get('afw.finite-initial-preparation.v1:capsule'));
  const key='afw.finite-policy-effect.v1:'+observationIdentity({kind:'connection',preconnectionId,sourceRevision,stage:'connection',effect:'activation'})+':';
+ const uploadKey='afw.finite-policy-effect.v1:'+observationIdentity({kind:'connection',preconnectionId,sourceRevision,stage:'connection',effect:'upload'})+':';
+ assert.equal(result.readUpload,'absent');
+ db.set(uploadKey+'ack','private-fixture');
+ await assert.rejects(inspect);
+ db.delete(uploadKey+'ack');
+ db.set(uploadKey+'send','private-fixture');
+ assert.equal((await inspect()).readUpload,'send');
+ db.set(key+'send','private-fixture');
+ await assert.rejects(inspect);
+ db.delete(key+'send');
+ db.set(uploadKey+'ack','private-fixture');
+ assert.equal((await inspect()).readUpload,'ack');
+ db.set(uploadKey+'receipt','private-fixture');
+ await assert.rejects(inspect);
+ db.delete(uploadKey+'receipt');
  db.set(key+'ack','private-fixture');
  await assert.rejects(inspect);
  db.delete(key+'ack');
@@ -190,10 +205,12 @@ test('closed observation links the recorded restoration to the same capsule with
   db.set(key+name,'private-fixture');
   const observed=await inspect();
   assert.equal(observed.readJournal,name);
+  assert.equal(observed.readUpload,'ack');
   assert.equal(JSON.stringify(observed).includes('private-fixture'),false);
   assert.deepEqual(observed.restoration,result.restoration);
  }
  for(const name of ['send','ack','receipt'])db.delete(key+name);
+ for(const name of ['send','ack'])db.delete(uploadKey+name);
  assert.deepEqual([...db],original);
  const done=record(original,'receipt');
  const rest={planHash:done.planHash,outcome:done.outcome,deploymentId:done.deploymentId,observedAt:done.observedAt};
