@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
-import {expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -311,5 +311,57 @@ test('only the original alarm and exact restored chain qualify the expired prepa
   r=>r[1].created_on=p.createdOn,r=>r[2].annotations={},r=>r[0].versions[0].percentage=99,
   r=>r[1].versions[0].version_id=p.baselineVersionId,r=>r[0].versions.push(r[1].versions[0])]){
   const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyExpiredFormChain(copy,t));
+ }
+});
+
+test('prepared read requires its own separately observed restoration and the exact prior expired form',()=>{
+ const p=preparedReadHistory,prior=expiredFormHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7710389993);
+ assert.equal(p.qaVersionId,'a3f2bc66-2cbb-4a64-aac1-981f9d3eb3e5');
+ assert.equal(p.stateHash,'45b12b131ed4b4769254520c894e9039347f60d94de9c9a7b37711de83ab586c');
+ assert.equal('receiptHash' in p,false);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(isRestoredInstallation(p),false);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal(isRestoredInstallation(prior),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [p.baselineDeploymentId,p.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',
+  versions:[{version_id,percentage:100}],annotations:message?{'workers/message':message}:{}}));
+ const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyPreparedReadChain(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyPreparedReadChain(rows,v,t-1));
+ assert.throws(()=>verifyPreparedReadChain(rows,{...v,urls:['unexpected']},t));
+ assert.throws(()=>verifyPreparedReadChain(rows,{...v,id:restoredAckHistory.connectionVersionId},t));
+ assert.throws(()=>verifyAckHistory(rows,v,t,restoredAckHistory));
+ for(const mutate of [r=>r[3].annotations['workers/message']='afw-finite-initial-restore-'+p.planHash,
+  r=>r[1].id=installedReadHistory.connectionId,r=>r[3].id=prior.baselineDeploymentId,r=>r[1].versions[0].version_id=installedReadHistory.connectionVersionId,r=>r[0].id=prior.restoredId,r=>r[3].id=ackHistory.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
+  r=>r[2].annotations={},r=>r[1].annotations=r[0].annotations,r=>r[0].versions[0].percentage=0,
+  r=>r[2].created_on=p.connectionAt,r=>r.push(r[0]),r=>r.reverse()]){
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyPreparedReadChain(r,v,t));
+ }
+ assert.throws(()=>verifyPreparedReadChain(rows,v,NaN));
+ assert.throws(()=>verifyPreparedReadChain(rows,{...v,created_on:p.connectionAt},t));
+});
+
+test('the spent installation cannot supply a missing alarm receipt or accept another deployment',()=>{
+ const p=preparedReadHistory;
+ const body=JSON.stringify({strategy:'percentage',versions:[{version_id:p.baselineVersionId,percentage:100}],
+  annotations:{'workers/message':'afw-finite-initial-restore-'+p.planHash}});
+ const send={issuedAt:p.alarmAt,deadline:p.alarmAt+30000,planHash:p.planHash,
+  recordHash:h(2),bodyHash:createHash('sha256').update(body).digest('hex')};
+ const ack={deploymentId:p.restoredId,sendHash:send.recordHash,planHash:p.planHash,acknowledgedAt:p.alarmAt+20000};
+ const x={proof:p,restoreSend:send,restoreAck:ack,restoration:null,closure:new Map([['identity',1]])};
+ assert.doesNotThrow(()=>verifyPreparedReadAck(x));
+ for(const change of [{proof:{...p}},{restoration:{}},{closure:new Map()},
+  {closure:new Map([['identity',1],['grant',1]])},{restoreSend:{...send,bodyHash:h(5)}},
+  {restoreSend:{...send,issuedAt:p.alarmAt-1}},{restoreAck:{...ack,sendHash:h(4)}},
+  {restoreAck:{...ack,acknowledgedAt:send.deadline}},{restoreAck:{...ack,deploymentId:p.baselineDeploymentId}}]){
+  assert.throws(()=>verifyPreparedReadAck({...x,...change}));
  }
 });
