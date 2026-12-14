@@ -74,6 +74,29 @@ test('named QA requires complete enumeration, live self, intact archive and fres
   calls.length=0;pages=rows.slice();
   return readFiniteInitialOldGuard(options,{signal:new AbortController().signal,assertCurrent:()=>{}},id);
  };
+ // The 100th workflow returned a cursor to a zero-row page with the same total.
+ const full=[own,...Array.from({length:99},(_,i)=>({...prior,id:'history-'+i}))];
+ const exact=page(full,{cursor:'a/b'}),emptyEnd=page([],{total_count:100});
+ const terminalProof=await probe([exact,emptyEnd]);
+ assert.deepEqual(calls,[list,list+'&cursor=a%2Fb',base]);
+ assert.equal(terminalProof.guardVerified,true);
+ assert.equal(terminalProof.authorizesEffects,false);
+ assert.equal(terminalProof.operationalReadiness,false);
+ assert.equal((await probe([page(full)])).guardVerified,true);
+ const more=page(full,{total_count:101,cursor:'a/b'});
+ assert.equal((await probe([more,page([prior],{total_count:101})])).guardVerified,true);
+ for(const rows of [
+  [exact],[exact,page([],{total_count:99})],[exact,page([prior],{total_count:100})],
+  [exact,page([],{total_count:100,cursor:'a/b'})],[exact,page([],{total_count:100,count:1})],
+  [exact,page([],{total_count:100,page:2})],[more,page([],{total_count:101})],
+  [page(full.slice(0,99),{cursor:'a/b'}),page([],{total_count:99})],
+  [page([prior,...full.slice(1)],{cursor:'a/b'}),emptyEnd],
+  [page([...full.slice(0,99),own],{cursor:'a/b'}),emptyEnd],
+  [page([...full.slice(0,99),{...prior,status:'running'}],{cursor:'a/b'}),emptyEnd],
+  [page([...full.slice(0,99),{...prior,id:archive.historicalInstanceId}],{cursor:'a/b'}),emptyEnd]
+ ]){
+  await assert.rejects(probe(rows));assert.ok(!calls.includes(base));assert.ok(!calls.includes(historical));
+ }
  const good=page([own,prior]);
  const first=page([prior],{total_count:2,cursor:'a/b'});
  const second=page([own],{total_count:2});
