@@ -255,6 +255,23 @@ export function extendFirstConnectionPublication(entry){
   this.firstRestore?.();this.firstState={mode,trace:[],fetchHeld:false,fetchSettled:false,readHeld:false,readSettled:false,cancelHeld:false,cancelSettled:false};globalThis.__t3NativeTrace=this.firstState.trace;this.firstRelease={};
   const owner=this,state=this.firstState,s=this.ctx.storage,env=this.env,native={get:s.get,list:s.list,transaction:s.transaction,sync:s.sync,getAlarm:s.getAlarm},fetcher=globalThis.fetch,wall=Date.now;
   let writes=[],receiptRead=false,shift=0;const committedValues=new Map();const originalMetadata=env.AFW_QA_VERSION,originalQaId=originalMetadata.id,originalPrepare=env.RELEASE_DB.prepare,originalNode=env.AFW_RELEASE_EVENTS_NODE,nodeName=originalNode.idFromName,originalSelf=env.AFW_INDEPENDENT_CLOSURE,selfGet=originalSelf.get,originalKv=env.AFW_FINITE_OWNER_OAUTH_KV,kvGet=originalKv.get,originalReader=env.AFW_MCP_CLOSURE_READ_TOKEN;state.afterDriftIo={get:0,list:0,db:0,node:0,self:0,kv:0,fetch:0};const afterDrift=kind=>{if(state.holderChanged)state.afterDriftIo[kind]++;};state.counts={get:0,list:0,transaction:0,sync:0,firstPrimary:0,sql:0};const db=env.RELEASE_DB,withSession=db.withSession;
+  let sendRecorded=false;
+  const entered=new Set(),release=new Map();
+  async function pendingRead(part,session){
+   if(!mode.startsWith('send-join-')||!sendRecorded||state.activationAdmission)return;
+   state.sendsObserved??={};
+   state.sendsObserved[part]=(state.sendsObserved[part]??0)+1;
+   if(entered.has(part))return;
+   entered.add(part);let timer;
+   try{
+    await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('SYN serial SEND reads')),1100);
+     release.set(session,resolve);
+     if(release.size===3){state.sendJoined=true;for(const go of release.values())go();}
+    });
+   }finally{clearTimeout(timer);}
+   if(mode==='send-join-'+part)throw Error('SYN unavailable before activation');
+  }
   let projectRelease,pointerRelease;
   const rendezvous=async part=>{
    if(!mode.startsWith('project-pointer-')||!state.uploadAdmission||state[part+'Entered'])return;
@@ -300,6 +317,18 @@ export function extendFirstConnectionPublication(entry){
    };
   };
   db.withSession=(...args)=>{afterDrift('db');if(args[0]==='first-primary')state.counts.firstPrimary++;const session=Reflect.apply(withSession,db,args),prepare=session.prepare;session.prepare=(...a)=>{state.counts.sql++;const statement=Reflect.apply(prepare,session,a);probeSchema(String(a[0]),session,statement);
+   if(mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission){
+    const sql=String(a[0]),part=sql.includes('site_projects')?'project':
+     sql.includes('sqlite_schema')?(sql.includes('dossier_monitoring_owner_tickets')?'notice':sql.includes('name=?')?'issuer':null):null;
+    if(part){
+     const bind=statement.bind;
+     statement.bind=(...values)=>{
+      const bound=Reflect.apply(bind,statement,values),method=part==='notice'?'all':'first',read=bound[method];
+      bound[method]=async(...args)=>{await pendingRead(part,session);return Reflect.apply(read,bound,args);};
+      return bound;
+     };
+    }
+   }
    if(mode.startsWith('project-pointer-')&&String(a[0]).includes('site_projects')){
     const originalBind=statement.bind;
     statement.bind=(...params)=>{
@@ -330,7 +359,9 @@ export function extendFirstConnectionPublication(entry){
    const actual=Reflect.apply(native.transaction,s,[async tx=>{
     const result=await fn({get:(...a)=>get(tx.get,tx,a,'transaction',transactionId,currentReads),list:tx.list.bind(tx),put:async(k,v)=>{note('put-enter',k,v,'transaction',transactionId);const out=await tx.put(k,v);note('put-settled',k,v,'transaction',transactionId);currentValues.set(k,v);currentWrites.push(k);return out;}});
     return result;
-   }]).then(value=>{writes=currentWrites;for(const key of writes){const raw=currentValues.get(key);if(target(key))committedValues.set(key,raw);note('transaction-settled',key,raw,'transaction',transactionId);}if(currentWrites.length===0)for(const [key,raw]of currentReads)note('readback-transaction-settled',key,raw,'transaction',transactionId);return value;});
+   }]).then(value=>{writes=currentWrites;for(const key of writes){const raw=currentValues.get(key);
+    if(mode.startsWith('send-join-')&&key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':send')&&JSON.parse(raw).effect==='activation')sendRecorded=true;
+    if(target(key))committedValues.set(key,raw);note('transaction-settled',key,raw,'transaction',transactionId);}if(currentWrites.length===0)for(const [key,raw]of currentReads)note('readback-transaction-settled',key,raw,'transaction',transactionId);return value;});
    return actual.then(async value=>{
     if(mode==='enrollment-transaction-lost'&&writes.includes('afw.finite-preparation-cleanup.v1:enrollment')||mode==='upload-send-transaction-lost'&&writes.some(k=>k.startsWith('afw.finite-policy-effect.v1:')&&k.endsWith(':send'))||mode==='receipt-transaction-lost'&&writes.some(k=>k.startsWith('afw.finite-policy-effect.v1:')&&k.endsWith(':receipt')))throw Error('SYN native transaction result lost');
     if(mode==='enrollment-transaction-held'&&writes.includes('afw.finite-preparation-cleanup.v1:enrollment')||mode==='upload-ack-held'&&writes.some(key=>key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':ack'))||mode==='receipt-transaction-held'&&writes.some(key=>key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':receipt')))return held('work',value);

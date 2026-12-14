@@ -714,3 +714,16 @@ test('expired read form requires exactly the observed restoration and no interve
   const copy=structuredClone(rows);edit(copy[i]);assert.throws(()=>verifyReadChain(copy,before));
  }
 });
+
+for(const variant of ['ok','issuer','notice','project'])test('unacknowledged activation joins fresh primary reads under its own lease: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('send-join-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.sendJoined,true);
+  if(variant==='ok')for(const part of ['issuer','notice','project'])assert.equal(seen.sendsObserved[part],2);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.activations.length,variant==='ok'?2:1);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
