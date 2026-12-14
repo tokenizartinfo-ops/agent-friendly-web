@@ -72,7 +72,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'793fccdb-1a49-4996-9eb1-f1c086f0b0b7');
+ assert.equal(pins.canary.deploymentId,'a6dea87c-9eb9-4687-8186-f95fe75fd5d1');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -297,7 +297,8 @@ test('only the original alarm and exact restored chain qualify the expired prepa
  assert.equal(p.commandId,7707032609);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'793fccdb-1a49-4996-9eb1-f1c086f0b0b7');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  const rows=[
   [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
   [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
