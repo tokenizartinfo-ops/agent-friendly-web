@@ -139,7 +139,10 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
    const at=current(),date=Date.parse(response.headers.get('date')??'');
    const absent=missing&&response.status===404;
-   if((!absent&&(method==='GET'?response.status!==200:![200,201].includes(response.status)))||
+   // The application policy DELETE can acknowledge asynchronously. Never
+   // extend this exception to a deployment, or treat acceptance as removal.
+   const accepted=method==='DELETE'&&url===policyUrl&&response.status===202;
+   if((!absent&&!accepted&&(method==='GET'?response.status!==200:![200,201].includes(response.status)))||
       !Number.isFinite(date)||Math.abs(at-date)>5000||
       ![null,'0'].includes(response.headers.get('age'))||
       ['HIT','REVALIDATED','STALE','UPDATING'].includes(response.headers.get('cf-cache-status')?.toUpperCase())||
@@ -150,7 +153,9 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     if(value?.success!==false||!Array.isArray(value.errors)||!value.errors.length||value.result!=null)deny();
     return null;
    }
-   return url===mainUrl?value:finiteCfEnvelope(value);
+   const result=url===mainUrl?value:finiteCfEnvelope(value);
+   if(missing&&result==null)deny(); // Only the validated 404 above proves absence.
+   return result;
   }
   const getVersion=id=>request(versionUrl(id),{max:3145728});
   const getPointer=async()=>readPointer(await request(deployments+'?per_page=1',{max:65536}));
@@ -223,20 +228,35 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   if(workerAck&&actual.id!==deploymentAck)deny();
   workerClosed=true;
 
-  stage='remove_policy';
+  stage='policy_pointer';
   const beforeDelete=await getPointer();
   assertClosed(beforeDelete);
   if(beforeDelete.id!==actual.id)deny();
+  stage='policy_identity';
   const beforePolicy=await getAccess();
   if(beforePolicy.policy!==access.policy||beforePolicy.audience!==access.audience||beforePolicy.client!==access.client)deny();
   effectWindow();
+  stage='remove_policy';
   try{
    const ack=await request(policyUrl,{method:'DELETE'});
    policyAck=ack?.id===scope.policy_id;
-  }catch{/* Read the exact policy once. Never repeat an ambiguous DELETE. */}
-  if(validateApplication(await request(appUrl))!==access.audience||
-     await request(policyUrl,{missing:true})!==null)deny();
-  policyRemoved=true;
+  }catch{/* Reconcile by reading. Never repeat an ambiguous DELETE. */}
+  // Allow a short propagation delay only after a matching acknowledgement.
+  // Identity drift, authorization errors and malformed responses fail closed.
+  stage='policy_readback';
+  for(const wait of [0,250,500,1000,2000]){
+   if(wait){
+    if(!policyAck||current()+wait>=end)deny();
+    await sleep(wait);
+    effectWindow();
+   }
+   if(validateApplication(await request(appUrl))!==access.audience)deny();
+   const observedPolicy=await request(policyUrl,{missing:true});
+   if(observedPolicy===null){policyRemoved=true;break;}
+   if(validatePolicy(observedPolicy,scope)!==access.policy)deny();
+  }
+  if(!policyRemoved)deny();
+  stage='terminal_pointer';
   const terminal=await getPointer();
   assertClosed(terminal);
   if(terminal.id!==actual.id)deny();
