@@ -248,6 +248,11 @@ for(const snapshot of ['first','second'])test('owned recheck still requires orig
  if(snapshot==='first')f.ownerFault='original-open';else{f.phaseObservation=0;f.phaseDrift='original-open';}
  await f.stub.sdkReleaseHeld();assert.equal(await status(pending),503);assert(!has(await observe(f),'sdk_begin:observed'));
 }));
+test('a changed QA module during SDK begin prevents its ACK and the consent form',()=>world(async f=>{
+ await f.stub.sdkConfigure('hold-put');const pending=f.get();await held(f);
+ f.ownerFault='qa-module';
+ await f.stub.sdkReleaseHeld();assert.equal(await status(pending),503);assert(!has(await observe(f),'sdk_begin:observed'));
+}));
 test('absent original issuer schema denies handler before any actual SDK lookup or claim',()=>world(async f=>{
  await f.stub.sdkCorrupt('absent-schema');assert.equal(await status(f.get()),503);const s=await observe(f);assert.equal(s.calls.length,0);assert.equal(s.rows.length,0);
 }));
@@ -440,9 +445,10 @@ test('localized OAuth GET rereads active state, reuses only the two twice-verifi
  const state=await plain(f.stub.ioObservation());
  const count=category=>state.rows.filter(row=>row.category===category).length;
  const primaries=count('qa-deployment');
- assert(primaries>2&&primaries%2===0);
+ assert(primaries>6&&primaries%2===0);
  for(const key of ['verify-reader','verify-publisher','m-deployment','m-current-version'])assert.equal(count(key),primaries,key);
- for(const key of ['qa-version','m-initial-version'])assert.equal(count(key),2,key);
+ // Two full reads at entry, after SDK begin, and before form rendering.
+ for(const key of ['qa-version','m-initial-version'])assert.equal(count(key),6,key);
  assert.equal(state.active,0);
  assert(state.rows.every(r=>r.outcome==='fulfilled'));
  const prior=await plain(f.stub.snapshot());
