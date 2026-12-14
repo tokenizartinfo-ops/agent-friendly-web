@@ -89,6 +89,14 @@ async function fixture({effect,transport,custody=false,changedArtifact=false}={}
     if(mode==='documentedForeignObjectParams')readParams.observationId='0'.repeat(64);
     if(mode!=='externalStartTimeout')workflow={params:readParams,status:'complete',success:mode!=='unsuccessfulWorkflow',
      output,versionId:'opaque-native-version'};
+    if(mode?.startsWith('fallback-')){
+     workflow.output={contract:'afw-private-admin-bootstrap/v1',state:'unavailable'};
+     workflow.step_count=0;workflow.steps=[];
+     if(mode==='fallback-step')workflow.step_count=1;
+     if(mode==='fallback-list')workflow.steps=[{name:'PRIVATE'}];
+     if(mode==='fallback-extra')workflow.output.note='PRIVATE';
+     if(mode==='fallback-mismatch')workflow.params={...JSON.parse(parameters),observationId:'0'.repeat(64)};
+    }
     const date=new Date(f.wall).toUTCString();
     if(mode==='externalStartTimeout')f.wall=admission.expiresAt;
     return new Response(JSON.stringify({ref,object:{sha:source,type:'commit'}}),{status:201,headers:{'content-type':'application/json',date}});
@@ -394,6 +402,20 @@ test('closed custody observes the exact ZIP and restores QA with the Queue incid
  assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});
  assert.equal(x.workflowPosts,1);
  assert.equal(JSON.stringify(r).includes('content_base64'),false);
+});
+
+for(const variant of ['empty','step','list','extra','mismatch'])test('closed custody fallback stays blocked and restores QA: '+variant,async()=>{
+ const x=await fixture({custody:true});x.setMode('fallback-'+variant);
+ const r=await x.run();
+ assert.equal(r.workflowObservationRejection,variant==='empty'?'bootstrap_unavailable_without_step':variant==='mismatch'?'selector_mismatch':'matched');
+ assert.equal(r.nativeCustodyObservationVerified,false);
+ assert.equal(r.nativeResult,null);
+ assert.equal(r.finalClosedVerified,true);
+ assert.equal(r.posts.restore,1);
+ assert.equal(r.posts.createWorkflow,0);
+ assert.equal(r.mayRetry,false);
+ assert.equal(r.authorizesEffects,false);
+ assert.equal(JSON.stringify(r).includes('PRIVATE'),false);
 });
 
 test('closed custody accepts the documented params object for the same instance',async()=>{
