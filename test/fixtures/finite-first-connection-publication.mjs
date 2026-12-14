@@ -255,6 +255,21 @@ export function extendFirstConnectionPublication(entry){
   this.firstRestore?.();this.firstState={mode,trace:[],fetchHeld:false,fetchSettled:false,readHeld:false,readSettled:false,cancelHeld:false,cancelSettled:false};globalThis.__t3NativeTrace=this.firstState.trace;this.firstRelease={};
   const owner=this,state=this.firstState,s=this.ctx.storage,env=this.env,native={get:s.get,list:s.list,transaction:s.transaction,sync:s.sync,getAlarm:s.getAlarm},fetcher=globalThis.fetch,wall=Date.now;
   let writes=[],receiptRead=false,shift=0;const committedValues=new Map();const originalMetadata=env.AFW_QA_VERSION,originalQaId=originalMetadata.id,originalPrepare=env.RELEASE_DB.prepare,originalNode=env.AFW_RELEASE_EVENTS_NODE,nodeName=originalNode.idFromName,originalSelf=env.AFW_INDEPENDENT_CLOSURE,selfGet=originalSelf.get,originalKv=env.AFW_FINITE_OWNER_OAUTH_KV,kvGet=originalKv.get,originalReader=env.AFW_MCP_CLOSURE_READ_TOKEN;state.afterDriftIo={get:0,list:0,db:0,node:0,self:0,kv:0,fetch:0};const afterDrift=kind=>{if(state.holderChanged)state.afterDriftIo[kind]++;};state.counts={get:0,list:0,transaction:0,sync:0,firstPrimary:0,sql:0};const db=env.RELEASE_DB,withSession=db.withSession;
+  let projectRelease,pointerRelease;
+  const rendezvous=async part=>{
+   if(!mode.startsWith('project-pointer-')||!state.uploadAdmission||state[part+'Entered'])return;
+   state[part+'Entered']=true;
+   let timer;
+   try{
+    await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('SYN serial project/pointer reads')),1200);
+     if(part==='project')projectRelease=resolve;else pointerRelease=resolve;
+     if(projectRelease&&pointerRelease){projectRelease();pointerRelease();}
+    });
+   }finally{clearTimeout(timer);}
+   state[part+'Joined']=true;
+   if(mode==='project-pointer-'+part)throw Error('SYN paired read unavailable');
+  };
   let schemaRelease,schemaSession;
   const probeSchema=(sql,session,statement)=>{
    if(!mode.startsWith('schema-pair-')||!state.activationAdmission||!sql.includes('sqlite_schema'))return;
@@ -284,7 +299,16 @@ export function extendFirstConnectionPublication(entry){
     return bound;
    };
   };
-  db.withSession=(...args)=>{afterDrift('db');if(args[0]==='first-primary')state.counts.firstPrimary++;const session=Reflect.apply(withSession,db,args),prepare=session.prepare;session.prepare=(...a)=>{state.counts.sql++;const statement=Reflect.apply(prepare,session,a);probeSchema(String(a[0]),session,statement);if(mode==='source-sql-held'&&String(a[0]).includes('site_projects')){const bind=statement.bind;statement.bind=(...values)=>{const bound=Reflect.apply(bind,statement,values),first=bound.first;bound.first=async(...params)=>{const actual=Reflect.apply(first,bound,params),value=await actual;if(state.sqlHeld)return value;state.sqlHeld=true;return held('work',value);};return bound;};}return statement;};return session;};
+  db.withSession=(...args)=>{afterDrift('db');if(args[0]==='first-primary')state.counts.firstPrimary++;const session=Reflect.apply(withSession,db,args),prepare=session.prepare;session.prepare=(...a)=>{state.counts.sql++;const statement=Reflect.apply(prepare,session,a);probeSchema(String(a[0]),session,statement);
+   if(mode.startsWith('project-pointer-')&&String(a[0]).includes('site_projects')){
+    const originalBind=statement.bind;
+    statement.bind=(...params)=>{
+     const bound=Reflect.apply(originalBind,statement,params),first=bound.first;
+     bound.first=async(...values)=>{await rendezvous('project');return Reflect.apply(first,bound,values);};
+     return bound;
+    };
+   }
+   if(mode==='source-sql-held'&&String(a[0]).includes('site_projects')){const bind=statement.bind;statement.bind=(...values)=>{const bound=Reflect.apply(bind,statement,values),first=bound.first;bound.first=async(...params)=>{const actual=Reflect.apply(first,bound,params),value=await actual;if(state.sqlHeld)return value;state.sqlHeld=true;return held('work',value);};return bound;};}return statement;};return session;};
   s.list=(...args)=>{afterDrift('list');state.counts.list++;return Reflect.apply(native.list,s,args);};
   const target=key=>typeof key==='string'&&(key.startsWith('afw.finite-preparation-cleanup.v1:')||key.startsWith('afw.finite-policy-effect.v1:'));
   const rawHash=value=>typeof value==='string'?firstTraceHash('sha256').update(value).digest('hex'):null;
@@ -321,6 +345,7 @@ export function extendFirstConnectionPublication(entry){
   };
   globalThis.fetch=async(...args)=>{
    const url=String(args[0]),method=args[1]?.method??'GET',effect=method==='POST'?(url.endsWith('/versions?deploy=false')?'upload':url.endsWith('/deployments')?'activation':null):null;
+   if(method==='GET'&&url.endsWith('/agent-friendly-web-delegated-canary/deployments?per_page=1')&&mode.startsWith('project-pointer-'))await rendezvous('pointer');
    afterDrift('fetch');if(effect){state[effect+'Admission']={...owner.firstBoundary,originalMethod:owner.firstOriginalMethod,enteredAt:Date.now()};state.trace.push({kind:'native-invocation',effect,requestId:owner.firstRequestId,method,url,bodyHash:rawHash(args[1]?.body),at:Date.now()});}const response=await Reflect.apply(fetcher,globalThis,args);if(url.endsWith('/cdn-cgi/access/certs'))state.jwkFetched=true;if(!effect)return response;
    state.trace.push({kind:'native-result-enter',effect,requestId:owner.firstRequestId,status:response.status,at:Date.now()});
    if(effect==='upload'){
