@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
-import {unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -289,5 +289,26 @@ test('only the exact closed timeline without a connection deployment can retire 
   r=>r[0].versions[0].percentage=99,r=>r[1].versions[0].version_id=p.connectionVersionId,
   r=>r[1].versions.push({version_id:p.connectionVersionId,percentage:1}),r=>r[0].created_on=p.activationAt]){
   const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyUnacknowledgedRead(r,v,t));
+ }
+});
+
+test('only the original alarm and exact restored chain qualify the expired preparation form',()=>{
+ const p=expiredFormHistory,prior=unacknowledgedRead,t=p.I0+1080001;
+ assert.equal(p.commandId,7707032609);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  versions:[{version_id,percentage:100}],annotations:{'workers/message':'afw-finite-initial-'+msg}}));
+ assert.deepEqual(verifyExpiredFormChain(rows,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ for(const early of [p.observedAt,t-1,NaN])assert.throws(()=>verifyExpiredFormChain(rows,early));
+ for(const mutate of [r=>r.pop(),r=>r.reverse(),r=>r.splice(1,0,r[1]),r=>r[0].id=prior.restoredId,
+  r=>r[1].created_on=p.createdOn,r=>r[2].annotations={},r=>r[0].versions[0].percentage=99,
+  r=>r[1].versions[0].version_id=p.baselineVersionId,r=>r[0].versions.push(r[1].versions[0])]){
+  const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyExpiredFormChain(copy,t));
  }
 });
