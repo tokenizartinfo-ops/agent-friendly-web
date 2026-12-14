@@ -235,6 +235,18 @@ test('compact provider receipt at owner connection matches the active deployment
  finally{await response.body?.cancel();}
 });
 
+for(const variant of ['ok','pointer','project'])test('post-upload pointer and project are both required before activation: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('project-pointer-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const state=await plain(f.stub.firstConnectionState());
+  assert.equal(state.pointerJoined,true);assert.equal(state.projectJoined,true);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.activations.length,variant==='ok'?2:1);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
+
 for(const variant of ['ok','issuer','notice'])test('pre-reservation schema pair joins independently after activation: '+variant,{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('schema-pair-'+variant);
  const r=await approveFirstConnection(f);
