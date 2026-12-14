@@ -203,12 +203,14 @@ test('a complete restore preserves all seven rows and cannot complete the read o
 
 test('installed connection requires the four observed deployments, closed QA and the original alarm boundary',()=>{
  const p=installedReadHistory,t=p.I0+1080001,prior=previousInstalledReadHistory;
- assert.equal(prior.restoredId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
- assert.equal(prior.baselineDeploymentId,restoredAckHistory.restoredId);
- assert.equal(p.commandId,7682993586);
- assert.equal(p.receiptHash,'f7be9ec0e2bd2b7b1047f4064d8bbd1837733692025241dda8a60bde06fc1daa');
- assert.equal(p.restoredId,'9c2318d9-f185-4401-b663-769f4f546df8');
- assert.notEqual(p.restoredId,pins.canary.deploymentId);
+ assert.equal(prior.baselineDeploymentId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
+ assert.equal(prior.commandId,7682993586);
+ assert.equal(prior.receiptHash,'f7be9ec0e2bd2b7b1047f4064d8bbd1837733692025241dda8a60bde06fc1daa');
+ assert.equal(prior.restoredId,'9c2318d9-f185-4401-b663-769f4f546df8');
+ assert.equal(p.commandId,7684918239);
+ assert.equal(p.receiptHash,'6aa4ec3116d9f14c996463f25eed187db33be9b83ca9ec4524157d2693816549');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(prior.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(isRestoredInstallation(p),true);
@@ -229,7 +231,8 @@ test('installed connection requires the four observed deployments, closed QA and
  assert.throws(()=>verifyInstalledReadChain(rows,{...v,urls:['unexpected']},t));
  assert.throws(()=>verifyInstalledReadChain(rows,{...v,id:restoredAckHistory.connectionVersionId},t));
  assert.throws(()=>verifyAckHistory(rows,v,t,restoredAckHistory));
- for(const mutate of [r=>r[3].id=prior.baselineDeploymentId,r=>r[1].versions[0].version_id=prior.connectionVersionId,r=>r[0].id=prior.restoredId,r=>r[3].id=ackHistory.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
+ for(const mutate of [r=>r[3].annotations['workers/message']='afw-finite-initial-restore-'+p.planHash,
+  r=>r[1].id=prior.connectionId,r=>r[3].id=prior.baselineDeploymentId,r=>r[1].versions[0].version_id=prior.connectionVersionId,r=>r[0].id=prior.restoredId,r=>r[3].id=ackHistory.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
   r=>r[2].annotations={},r=>r[1].annotations=r[0].annotations,r=>r[0].versions[0].percentage=0,
   r=>r[2].created_on=p.connectionAt,r=>r.push(r[0]),r=>r.reverse()]){
   const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyInstalledReadChain(r,v,t));
