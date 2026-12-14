@@ -79,7 +79,21 @@ test('closed custody reads a historical restore as evidence only within its orig
   assert.equal(pair.priorPreparation.readUpload,readUpload);
   assert.equal(pair.authorizesEffects,false);assert.equal(pair.mayRetry,false);
  }
- assert.equal(read({readUpload:'ack',readJournal:'receipt'}).priorPreparation.readJournal,'receipt');
+ const installed={readUpload:'ack',readJournal:'receipt'};
+ assert.equal(read(installed).priorPreparation.readJournal,'receipt');
+ assert.equal('oauthJournalKeys' in read(installed).priorPreparation,false);
+ const oauthJournalKeys={forward:'reservation',cleanup:'close_ack'};
+ const diagnostic=read({...installed,oauthJournalKeys});
+ assert.deepEqual(diagnostic.priorPreparation.oauthJournalKeys,oauthJournalKeys);
+ assert(Object.isFrozen(diagnostic.priorPreparation.oauthJournalKeys));
+ assert.equal(diagnostic.mayRetry,false);assert.equal(diagnostic.authorizesEffects,false);
+ assert.equal(diagnostic.operationalReadiness,false);
+ for(const value of [null,{...oauthJournalKeys,forward:'approved'},{...oauthJournalKeys,cleanup:'verified'},
+  {...oauthJournalKeys,forward:'begin_observed'},{...oauthJournalKeys,grant:'private'}])
+  assert.throws(()=>read({...installed,oauthJournalKeys:value}));
+ for(const change of [{},{readJournal:'receipt'},{...installed,readJournal:'ack'},
+  {...installed,trialHeadPresent:true},{...installed,restoration:null}])
+  assert.throws(()=>read({...change,oauthJournalKeys}));
  for(const change of [{readUpload:'ack'},{readUpload:'receipt',readJournal:'absent'},
     {readUpload:'send',readJournal:'send'},{readUpload:'absent',readJournal:'ack'},
     {readUpload:null,readJournal:'absent'},{readJournal:'approved'},{readJournal:null},{readJournal:'ack',trialHeadPresent:true},
