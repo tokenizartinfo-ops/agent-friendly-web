@@ -71,7 +71,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'361e4061-3cc7-4263-8572-d2d419256ddd');
+ assert.equal(pins.canary.deploymentId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(recoveredPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
@@ -209,7 +209,8 @@ test('installed connection requires the four observed deployments, closed QA and
  assert.equal(prior.restoredId,'9c2318d9-f185-4401-b663-769f4f546df8');
  assert.equal(p.commandId,7684918239);
  assert.equal(p.receiptHash,'6aa4ec3116d9f14c996463f25eed187db33be9b83ca9ec4524157d2693816549');
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'361e4061-3cc7-4263-8572-d2d419256ddd');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.notEqual(prior.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
