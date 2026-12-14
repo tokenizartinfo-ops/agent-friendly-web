@@ -413,8 +413,9 @@ for(const drift of ['owner','pointer','module','configuration']){
  },{observed:false,io:true}));
 }
 
-test('cross-site localized GET waits for Strict cookie and only the approved scope is issued',()=>world(async f=>{
- f.query.set('scope','afw:evidence:read afw:project:read');
+for(const scope of ['afw:evidence:read afw:project:read','afw:project:read afw:evidence:read'])
+test('cross-site localized GET waits for Strict cookie and issues only the approved scope for '+scope,()=>world(async f=>{
+ f.query.set('scope',scope);
  f.query.set('ui_locales','es-419');
  const before=await plain(f.stub.snapshot());
  const first=await f.get({'Sec-Fetch-Site':'cross-site','X-SYN-Navigation':'document','Sec-Fetch-Dest':'document',Cookie:'other=1'});
@@ -429,3 +430,26 @@ test('cross-site localized GET waits for Strict cookie and only the approved sco
  assert.deepEqual(form.identity.requestedScopes,['afw:project:read','afw:evidence:read']);
  await issued(f,form,await f.post(form));
 },{observed:false}));
+
+test('localized OAuth GET rereads active state, reuses only the two twice-verified immutable versions and forgets them on return',{timeout:120000},()=>world(async f=>{
+ f.query.set('scope','afw:project:read afw:evidence:read');
+ f.query.set('ui_locales','es-419');
+ await f.stub.ioConfigure();
+ const form=await consent(f);
+ assert.deepEqual(form.identity.requestedScopes,['afw:project:read','afw:evidence:read']);
+ const state=await plain(f.stub.ioObservation());
+ const count=category=>state.rows.filter(row=>row.category===category).length;
+ const primaries=count('qa-deployment');
+ assert(primaries>2&&primaries%2===0);
+ for(const key of ['verify-reader','verify-publisher','m-deployment','m-current-version'])assert.equal(count(key),primaries,key);
+ for(const key of ['qa-version','m-initial-version'])assert.equal(count(key),2,key);
+ assert.equal(state.active,0);
+ assert(state.rows.every(r=>r.outcome==='fulfilled'));
+ const prior=await plain(f.stub.snapshot());
+ await f.stub.ioConfigure();
+ f.ownerFault='qa-module';
+ assert.equal(await status(f.get()),503);
+ const fresh=await plain(f.stub.ioObservation());
+ assert(fresh.rows.some(r=>r.category==='qa-version'));
+ assert.deepEqual(await plain(f.stub.snapshot()),prior);
+},{observed:false,io:true}));
