@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -202,21 +202,24 @@ test('a complete restore preserves all seven rows and cannot complete the read o
 });
 
 test('installed connection requires the four observed deployments, closed QA and the original alarm boundary',()=>{
- const p=installedReadHistory,t=p.I0+1080001;
- assert.equal(p.restoredId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
- assert.notEqual(p.restoredId,pins.canary.deploymentId);
+ const p=installedReadHistory,t=p.I0+1080001,prior=previousInstalledReadHistory;
+ assert.equal(prior.restoredId,'26b6cda9-f034-40ab-98cf-cf992bb3bb38');
+ assert.equal(prior.baselineDeploymentId,restoredAckHistory.restoredId);
+ assert.equal(p.commandId,7682993586);
+ assert.equal(p.receiptHash,'f7be9ec0e2bd2b7b1047f4064d8bbd1837733692025241dda8a60bde06fc1daa');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineVersionId,pins.canary.id);
- assert.equal(p.baselineDeploymentId,restoredAckHistory.restoredId);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(isRestoredInstallation(p),true);
  assert.equal(isRestoredInstallation(alarmPreparation),true);
- for(const foreign of [{...p},ackHistory,restoredAckHistory,readPreparation,recoveredPreparation,undefined]){
+ for(const foreign of [{...p},prior,ackHistory,restoredAckHistory,readPreparation,recoveredPreparation,undefined]){
   assert.equal(isRestoredInstallation(foreign),false);
  }
  const rows=[
   [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
   [p.connectionId,p.connectionVersionId,p.connectionAt,null],
   [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
-  [p.baselineDeploymentId,p.baselineVersionId,restoredAckHistory.recoveredAt,'afw-finite-initial-restore-'+restoredAckHistory.planHash]
+  [p.baselineDeploymentId,p.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
  ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',
   versions:[{version_id,percentage:100}],annotations:message?{'workers/message':message}:{}}));
  const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
@@ -225,7 +228,7 @@ test('installed connection requires the four observed deployments, closed QA and
  assert.throws(()=>verifyInstalledReadChain(rows,{...v,urls:['unexpected']},t));
  assert.throws(()=>verifyInstalledReadChain(rows,{...v,id:restoredAckHistory.connectionVersionId},t));
  assert.throws(()=>verifyAckHistory(rows,v,t,restoredAckHistory));
- for(const mutate of [r=>r[3].id=ackHistory.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
+ for(const mutate of [r=>r[3].id=prior.baselineDeploymentId,r=>r[1].versions[0].version_id=prior.connectionVersionId,r=>r[0].id=prior.restoredId,r=>r[3].id=ackHistory.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
   r=>r[2].annotations={},r=>r[1].annotations=r[0].annotations,r=>r[0].versions[0].percentage=0,
   r=>r[2].created_on=p.connectionAt,r=>r.push(r[0]),r=>r.reverse()]){
   const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyInstalledReadChain(r,v,t));
