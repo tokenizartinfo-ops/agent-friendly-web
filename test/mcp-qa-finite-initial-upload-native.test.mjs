@@ -1,3 +1,4 @@
+import {qualifyUnpostedMaterial} from '../lib/mcp-qa-finite-initial-history.mjs';
 import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -87,6 +88,21 @@ for(const [mode,stage,status] of [['baseline-read-rejected','baseline',503],['do
  assert.equal(f.uploads.length,0);
  assert.equal(f.activations.length,0);
 }));
+test('B2a the pinned interruption requires the original entry and the exact terminal denial',()=>{
+ const entry={commandId:7739236234,entryHash:'ac3747dbd533a48dbfffe43bab7af1802fa83b3b808761c211ced54ed16267e3',createdAt:1797346787917};
+ const output={status:'admin_pending',diagnosticStage:'actor_candidate_upload',httpStatus:null,mayRetry:false,operationalReadiness:false};
+ const run={status:'complete',success:true,queued:'2026-12-15T14:59:47.917Z',end:'2026-12-15T15:00:09.507Z',output};
+ assert.equal(qualifyUnpostedMaterial(entry,run),'c8cbda247d784a480da57dae562b4305728ab8b5a0dd681cca6e6e7977174ac7');
+ for(const change of [{commandId:entry.commandId+1},{entryHash:'0'.repeat(64)},{createdAt:entry.createdAt+1}]){
+  assert.throws(()=>qualifyUnpostedMaterial({...entry,...change},run));
+ }
+ for(const change of [{status:'running'},{success:false},{queued:run.end},{end:run.queued},{output:null}]){
+  assert.throws(()=>qualifyUnpostedMaterial(entry,{...run,...change}));
+ }
+ for(const change of [{status:'material_recorded'},{diagnosticStage:'actor_upload_send'},{httpStatus:200},{mayRetry:true},{operationalReadiness:true}]){
+  assert.throws(()=>qualifyUnpostedMaterial(entry,{...run,output:{...output,...change}}));
+ }
+});
 test('B2a exact pre-upload material is archived only with its own pins and an empty upload journal',()=>using('donor-read-rejected',async f=>{
  await f.stub.configure('normal');
  const {result}=await f.workflow(f.refs);
