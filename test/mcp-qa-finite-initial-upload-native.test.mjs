@@ -67,6 +67,51 @@ for(const fault of ['reader-wrong-id','reader-inactive','reader-expired','reader
 test('B2a baseline mismatch never adopts pointer or dispatches upload',()=>using('baseline-drift',async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,0);assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
+test('B2a the immutable donor starts before the baseline read completes',()=>using('parallel-upload-pair',async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.status,'material_recorded',JSON.stringify(result));
+ assert.equal(f.uploads.length,1);
+}));
+for(const [mode,stage,status] of [['baseline-read-rejected','baseline',503],['donor-read-rejected','donor',403]])test('B2a '+mode+' blocks both upload and activation without leaking the response',()=>using(mode,async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.status,'admin_pending');
+ assert.equal(result.diagnosticStage,'actor_upload_'+stage);
+ assert.equal(result.httpStatus,status);
+ assert.equal(result.mayRetry,false);
+ const rows=await f.stub.snapshot();
+ assert.equal(uploadRows(rows).length,0);
+ assert.equal(JSON.stringify([result,rows]).includes('SYNTHETIC_SHOULD_NEVER_PERSIST'),false);
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ assert.equal(f.uploads.length,0);
+ assert.equal(f.activations.length,0);
+}));
+test('B2a exact pre-upload material is archived only with its own pins and an empty upload journal',()=>using('donor-read-rejected',async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.diagnosticStage,'actor_upload_donor');
+ const prefix='afw.finite-initial-preparation.v1:',rows=new Map(await f.stub.snapshot());
+ const previousEntry=rows.get(prefix+'entry'),entry=JSON.parse(previousEntry),claim=JSON.parse(rows.get(prefix+'once'));
+ const archive='afw.finite-initial-history.v1:'+entry.entryHash+':',materialKey=[...rows.keys()].find(k=>k.startsWith(prefix+'material:'));
+ const fingerprint=sha(['afw.finite-interrupted-records.v1',entry.entryHash,claim.claimHash].join('\n'));
+ const options={previousEntry,fingerprint,unpostedMaterialHash:JSON.parse(rows.get(materialKey)).materialHash,
+  successor:{I0:entry.I0+1080001,commandId:entry.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
+ for(const change of [{unpostedMaterialHash:'0'.repeat(64)},{fingerprint:'0'.repeat(64)},{acceptedUpload:{}},
+  {successor:{...options.successor,I0:entry.I0+1080000}}]){
+  assert.equal(await f.stub.archiveInactiveUpload({...options,...change}),false);
+ }
+ assert.deepEqual(await f.stub.snapshot(),[...rows]);
+ assert.equal(await f.stub.archiveInactiveUpload(options),true);
+ const archived=new Map(await f.stub.snapshot());
+ for(const key of [prefix+'once',prefix+'selector',prefix+'ack',materialKey]){
+  assert.equal(archived.has(key),false);
+  assert.equal(archived.get(archive+key.slice(prefix.length)),rows.get(key));
+ }
+ assert.equal(archived.has(archive+'inactive-upload'),false);
+ assert.equal(f.uploads.length,0);
+ assert.equal(f.activations.length,0);
+}));
 test('B2a failed version GET after durable ACK only reports stage and status, never repeats the POST',()=>using('upload-readback-rejected',async f=>{
  await f.stub.configure('normal');
  const {result}=await f.workflow(f.refs);
@@ -159,6 +204,9 @@ for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preser
  const fingerprint=sha(['afw.finite-interrupted-records.v1',entry.entryHash,claim.claimHash].join('\n'));
  const options={previousEntry,fingerprint,acceptedUpload,
   successor:{I0:entry.I0+1080001,commandId:entry.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
+ const {acceptedUpload:ignored,...bare}=options;
+ assert.ok(ignored);
+ assert.equal(await f.stub.archiveInactiveUpload({...bare,unpostedMaterialHash:backup.materialHash}),false);
  assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...acceptedUpload,sendHash:'0'.repeat(64)}}),false);
  if(uploadAck){
   assert.equal(await f.stub.archiveInactiveUpload({...options,fingerprint:'0'.repeat(64)}),false);
