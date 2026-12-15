@@ -75,6 +75,15 @@ test('closed custody reads a historical restore as evidence only within its orig
   return validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
    output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation}});
  };
+ const arm=patch=>{
+  const priorPreparation={...prior,capsulePresent:false,neverActivatedHash:'5'.repeat(64),...patch};
+  delete priorPreparation.restoration;
+  return validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
+   output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation}});
+ };
+ assert.equal(arm({}).priorPreparation.neverActivatedHash,'5'.repeat(64));
+ for(const patch of [{neverActivatedHash:'bad'},{neverActivatedHash:null},{alarmAt:1100000},
+  {armReceiptPresent:false},{capsulePresent:true},{pendingUpload:seen},{trialHeadPresent:true}])assert.throws(()=>arm(patch));
  const stopped=pending({});
  assert.deepEqual(stopped.priorPreparation.pendingUpload,seen);
  assert.ok(Object.isFrozen(stopped.priorPreparation.pendingUpload));
