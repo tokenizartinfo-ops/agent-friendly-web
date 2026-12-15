@@ -16,15 +16,16 @@ for(const mode of ['id','inactive','expiry','notbefore','receipt','groups','hash
 test('malformed envelope cannot leak provider extras',()=>{for(const value of [{success:true,errors:[],messages:null,result:{}},{success:true,errors:[],messages:[],result:{},token:'secret'}])assert.throws(()=>finiteCfEnvelope(value));});
 
 test('finite QA custody accepts the renewed protected identity and refuses the expired identity',async()=>{
- const custody=finiteGhaCustody(),now=Date.parse("2026-12-08T18:03:29.016Z");
- assert.equal(custody.id,"2953216dee93f0ee77650d0003c77e1b");
- assert.equal(custody.expiresAt,Date.parse("2026-12-15T02:59:59Z"));
+ const custody=finiteGhaCustody(),now=Date.parse("2026-12-15T11:26:53.824Z");
+ assert.equal(custody.id,"562e05d5df46772053223e9701b0a069");
+ assert.equal(custody.expiresAt,Date.parse("2026-12-22T02:59:59Z"));
  assert.equal(custody.policyHash,"9b44285e0eaf0b0d5d5c9e2018aac576563a2a7ffb76c20c62cf0941b5dfbc69");
  const request=result=>async()=>({value:{success:true,errors:[],messages:[],result}});
  const setup={custody,check:()=>{},now:()=>now,R1:now+480000};
- const active={id:custody.id,status:'active',expires_on:"2026-12-15T02:59:59Z"};
+ const active={id:custody.id,status:'active',expires_on:"2026-12-22T02:59:59Z"};
  assert.equal((await verifyFiniteGhaCustody({...setup,request:request(active)})).scopeVerified,false);
  await assert.rejects(verifyFiniteGhaCustody({...setup,request:request({...active,id:'761a5d01ef28afce589fac0b2da0f6d4',expires_on:'2026-12-08T02:59:59Z'})}));
+ await assert.rejects(verifyFiniteGhaCustody({...setup,request:request({...active,id:'2953216dee93f0ee77650d0003c77e1b',expires_on:'2026-12-15T02:59:59Z'})}));
  await assert.rejects(verifyFiniteGhaCustody({...setup,R1:custody.expiresAt+1,request:request(active)}));
  await assert.rejects(verifyFiniteGhaCustody({...setup,now:()=>custody.expiresAt,R1:custody.expiresAt,request:request(active)}));
 });

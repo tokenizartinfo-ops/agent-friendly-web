@@ -459,3 +459,21 @@ test('localized OAuth GET rereads active state, reuses only the two twice-verifi
  assert(fresh.rows.some(r=>r.category==='qa-version'));
  assert.deepEqual(await plain(f.stub.snapshot()),prior);
 },{observed:false,io:true}));
+
+test('OAuth GET separates reservation and authorization from the original paired SQL deadlines',{timeout:90000},()=>world(async f=>{
+ await f.stub.ioConfigure();f.ioDelay=50;
+ const {identity}=await consent(f);
+ const state=await plain(f.stub.ioObservation());
+ const rows=await plain(f.stub.snapshot()),prefix='afw.finite-preparation-issuer.v1:'+identity.preconnectionId+':';
+ const read=k=>JSON.parse(rows.find(([key])=>key===prefix+k)[1]);
+ let prior=read('reservation').issuedAt;
+ for(const op of ['open_fence','authorization']){
+  const send=read(op+':send'),ack=read(op+':ack');
+  assert(send.issuedAt>=prior&&send.deadline-send.issuedAt<=5000);
+  assert.equal(ack.sendHash,send.recordHash);assert.equal(ack.outcome,'applied');
+  assert(ack.observedAt<send.deadline);prior=ack.observedAt;
+ }
+ assert.equal(state.active,0);
+ assert.equal(state.rows.filter(row=>row.category==='qa-deployment').length,32);
+ assert(!rows.some(([k])=>k.startsWith(prefix+'grant:')));
+},{observed:false,io:true}));
