@@ -498,7 +498,9 @@ for(const sent of [false,true,'recovered'])test(sent==='recovered'
   const uncertain={...closedArm};
   delete uncertain.activationSendHash;
   assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:uncertain}}),false);
-  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:{...closedArm,activationSendHash:'0'.repeat(64)}}}),false);
+  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{
+  materialHash:plan.materialHash,versionId:plan.candidateVersionId,requireNeverActivated:true}}),false);
+ assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{...acceptedUpload,closedArm:{...closedArm,activationSendHash:'0'.repeat(64)}}}),false);
   await f.stub.seed([[P+'activation-ack','unexpected later ACK']]);
   assert.equal(await f.stub.archiveInactiveUpload(input),false);
   await f.stub.mutateCleanup('activation-ack','delete');
@@ -517,5 +519,47 @@ for(const sent of [false,true,'recovered'])test(sent==='recovered'
  assert.equal(archived.get(history+'entry'),previousEntry);
  assert.equal(archived.get(upload+'receipt'),prior.get(upload+'receipt'));
  assert.equal(f.activations.length,sent==='recovered'?1:0);
+ assert.equal(f.restores.length,0);
+},'archive-unissued-activation'));
+
+test('sealed never-activated alarm releases only the exact inactive upload after C1',()=>using(async f=>{
+ const plan=await prepared(f);
+ assert.equal((await f.alarmAt(plan.C0+1)).status,'never_activated');
+ const db=new Map(await f.stub.snapshot()),initial='afw.finite-initial-preparation.v1:';
+ const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+  get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
+  list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+  getAlarm:async()=>null
+ })},check:()=>{}});
+ const seen=await inspect();
+ assert.equal(seen.inactiveArm.outcome,'never_activated');
+ assert.equal(seen.inactiveArm.closeHash,JSON.parse(db.get(P+'receipt')).recordHash);
+ assert.equal(seen.inactiveArm.activationSendHash,null);
+ const claim=JSON.parse(db.get(initial+'once'));
+ const fingerprint=createHash('sha256').update(['afw.finite-interrupted-records.v1',plan.entryHash,claim.claimHash].join('\n')).digest('hex');
+ const acceptedUpload={versionId:plan.candidateVersionId,materialHash:plan.materialHash,requireNeverActivated:true};
+ const opts={previousEntry:db.get(initial+'entry'),acceptedUpload,fingerprint,
+  successor:{I0:plan.C1+1,commandId:plan.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
+ for(const patch of [{fingerprint:'0'.repeat(64)},{successor:{...opts.successor,I0:plan.C1}},
+    {acceptedUpload:{...acceptedUpload,versionId:plan.baselineVersionId}},
+    {acceptedUpload:{...acceptedUpload,materialHash:'0'.repeat(64)}}])
+  assert.equal(await f.stub.archiveInactiveUpload({...opts,...patch}),false);
+ await f.stub.seed([[P+'activation-send','unexpected']]);
+ assert.equal(await f.stub.archiveInactiveUpload(opts),false);
+ await f.stub.mutateCleanup('activation-send','delete');
+ const state=JSON.parse(db.get(P+'state'));
+ const damaged=sealCleanup('State',{planHash:state.planHash,status:'complete',deliveries:state.deliveries,nextAt:null,previousHash:'0'.repeat(64)});
+ await f.stub.seed([[P+'state',encodeCleanup('State',damaged)]]);
+ assert.equal(await f.stub.archiveInactiveUpload(opts),false);
+ await f.stub.seed([[P+'state',db.get(P+'state')]]);
+ assert.deepEqual(new Map(await f.stub.snapshot()),db);
+ assert.equal(await f.stub.archiveInactiveUpload(opts),true);
+ const after=new Map(await f.stub.snapshot()),history='afw.finite-initial-history.v1:'+plan.entryHash+':';
+ for(const k of ['plan','state','arm-ack','receipt']){
+  assert.equal(after.get(history+'cleanup-'+k),db.get(P+k));
+  assert.equal(after.has(P+k),false);
+ }
+ assert.equal(await f.stub.archiveInactiveUpload(opts),false);
+ assert.equal(f.activations.length,0);
  assert.equal(f.restores.length,0);
 },'archive-unissued-activation'));
