@@ -255,6 +255,25 @@ export function extendFirstConnectionPublication(entry){
   this.firstRestore?.();this.firstState={mode,trace:[],fetchHeld:false,fetchSettled:false,readHeld:false,readSettled:false,cancelHeld:false,cancelSettled:false};globalThis.__t3NativeTrace=this.firstState.trace;this.firstRelease={};
   const owner=this,state=this.firstState,s=this.ctx.storage,env=this.env,native={get:s.get,list:s.list,transaction:s.transaction,sync:s.sync,getAlarm:s.getAlarm},fetcher=globalThis.fetch,wall=Date.now;
   let writes=[],receiptRead=false,shift=0;const committedValues=new Map();const originalMetadata=env.AFW_QA_VERSION,originalQaId=originalMetadata.id,originalPrepare=env.RELEASE_DB.prepare,originalNode=env.AFW_RELEASE_EVENTS_NODE,nodeName=originalNode.idFromName,originalSelf=env.AFW_INDEPENDENT_CLOSURE,selfGet=originalSelf.get,originalKv=env.AFW_FINITE_OWNER_OAUTH_KV,kvGet=originalKv.get,originalReader=env.AFW_MCP_CLOSURE_READ_TOKEN;state.afterDriftIo={get:0,list:0,db:0,node:0,self:0,kv:0,fetch:0};const afterDrift=kind=>{if(state.holderChanged)state.afterDriftIo[kind]++;};state.counts={get:0,list:0,transaction:0,sync:0,firstPrimary:0,sql:0};const db=env.RELEASE_DB,withSession=db.withSession;
+  // A synthetic four-way barrier catches serial reads even on fast runners.
+  // Never retain headers or token values in the fixture state.
+  const earlyReaders=new Map();
+  async function joinLiveReads(path){
+   if(!mode.startsWith('live-read-')||!state.uploadAdmission||earlyReaders.size===4)return;
+   const part=path.endsWith('/tokens/verify')?(earlyReaders.has('credential1')?'credential2':'credential1'):
+    path.endsWith('/agent-friendly-web-independent-closure-qa/deployments?per_page=1')?'qa':
+    path.endsWith('/agent-friendly-web-delegated-canary/deployments?per_page=1')?'canary':null;
+   if(!part||earlyReaders.has(part))return;
+   let timer;
+   try{
+    await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('SYN serial live checks')),1400);
+     earlyReaders.set(part,resolve);
+     if(earlyReaders.size===4){state.liveJoined=true;for(const resume of earlyReaders.values())resume();}
+    });
+   }finally{clearTimeout(timer);}
+   if(mode==='live-read-'+part)throw Error('SYN unavailable primary');
+  }
   let sendRecorded=false;
   const joinPhase=()=>mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
    mode.startsWith('ack-join-')&&state.activationAdmission&&!receiptRead||
@@ -379,6 +398,7 @@ export function extendFirstConnectionPublication(entry){
   };
   globalThis.fetch=async(...args)=>{
    const url=String(args[0]),method=args[1]?.method??'GET',effect=method==='POST'?(url.endsWith('/versions?deploy=false')?'upload':url.endsWith('/deployments')?'activation':null):null;
+   if(method==='GET'&&mode.startsWith('live-read-'))await joinLiveReads(url);
    if(method==='GET'&&url.endsWith('/agent-friendly-web-delegated-canary/deployments?per_page=1')&&mode.startsWith('project-pointer-'))await rendezvous('pointer');
    afterDrift('fetch');if(effect){state[effect+'Admission']={...owner.firstBoundary,originalMethod:owner.firstOriginalMethod,enteredAt:Date.now()};state.trace.push({kind:'native-invocation',effect,requestId:owner.firstRequestId,method,url,bodyHash:rawHash(args[1]?.body),at:Date.now()});}const response=await Reflect.apply(fetcher,globalThis,args);if(url.endsWith('/cdn-cgi/access/certs'))state.jwkFetched=true;if(!effect)return response;
    state.trace.push({kind:'native-result-enter',effect,requestId:owner.firstRequestId,status:response.status,at:Date.now()});
