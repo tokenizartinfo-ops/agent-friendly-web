@@ -249,6 +249,25 @@ test('closed observation links the recorded restoration to the same capsule with
  const incomplete=await inspect();
  assert.equal(incomplete.interrupted.stage,'ack_without_receipt');
  assert.equal(incomplete.restoration,null);
+ assert.equal('oauthJournalKeys' in incomplete,false);
+ for(const k of [uploadKey+'send',uploadKey+'ack',key+'send',key+'ack',key+'receipt',
+   ...opening.slice(0,4),...closing])db.set(k,'private-fixture');
+ const owner='afw.finite-owner-cleanup.v1:'+preconnectionId+':';
+ db.set(owner+'receipt','private-fixture');
+ await assert.rejects(inspect);
+ db.delete(owner+'receipt');
+ for(const phase of ['absent','identity','receipt']){
+  if(phase!=='absent')db.set(owner+phase,'private-fixture');
+  const before=[...db],observation=await inspect();
+  assert.deepEqual(observation.interrupted,incomplete.interrupted);
+  assert.equal(observation.restoration,null);
+  assert.deepEqual(observation.oauthJournalKeys,{forward:'reservation',cleanup:'close_ack'});
+  assert.equal(observation.ownerCleanupKeys,phase);
+  assert(!JSON.stringify(observation).includes('private-fixture'));
+  assert.deepEqual([...db],before);
+ }
+ for(const k of [uploadKey+'send',uploadKey+'ack',key+'send',key+'ack',key+'receipt',
+   ...opening.slice(0,4),...closing,owner+'identity',owner+'receipt'])db.delete(k);
  db.delete(P+'restore-send');
  await assert.rejects(inspect);
  db.set(P+'restore-send',new Map(original).get(P+'restore-send'));
