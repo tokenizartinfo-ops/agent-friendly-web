@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
-import {reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -394,5 +394,35 @@ test('closed reconnect history requires the exact predecessor, time window and s
   r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
   r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
   const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyReconnectChain(copy,version,t));
+ }
+});
+
+test('closed reservation-only history requires the exact predecessor, time window and single-version chain',()=>{
+ const p=reservedReadHistory,prior=reconnectHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7716394160);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,'f4570ada-b377-4e81-9c19-49a3d39b57bf');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(isRestoredInstallation(p),false);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal('receiptHash' in p,false);
+ assert.equal('stateHash' in p,true);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':'afw-finite-initial-'+msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyReservedReadChain(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyReconnectChain(rows,version,t));
+ assert.throws(()=>verifyReservedReadChain(rows,version,t-1));
+ assert.throws(()=>verifyReservedReadChain(rows,{...version,id:prior.connectionVersionId},t));
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[1].annotations=r[0].annotations,r=>r[2].id=prior.activationId,
+  r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
+  r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyReservedReadChain(copy,version,t));
  }
 });
