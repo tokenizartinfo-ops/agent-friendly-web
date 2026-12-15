@@ -491,10 +491,15 @@ if(f.compactDeployment==='both')result={id:result.id};
     if(f.alarmMode==='custody-drift')result.expires_on=new Date(approval+60001).toISOString();
     f.tokenReads++;const role=req.headers.get('authorization')==='Bearer synthetic-native-reader'?'reader':'publisher';
     if(role==='publisher')f.publisherReads++;
-    if(mode==='parallel-custody'&&role==='reader'){
-     const n=f.readerReads=(f.readerReads??0)+1;
-     for(let i=0;i<100&&f.publisherReads<n;i++)await new Promise(resolve=>setTimeout(resolve,10));
-     assert.ok(f.publisherReads>=n,'publisher GET was serialized behind reader GET');
+    // Only the entry pair and the post-upload pairs are under test. Material
+    // collection has its own independent credential checks between them.
+    if(mode==='parallel-custody'&&(f.tokenReads<=2||f.uploads.length&&!f.activations.length)){
+     const counts=f.pairCounts??={reader:0,publisher:0};
+     const n=++counts[role];
+     if(role==='reader'){
+      for(let i=0;i<100&&counts.publisher<n;i++)await new Promise(resolve=>setTimeout(resolve,10));
+      assert.ok(counts.publisher>=n,'publisher GET was serialized behind reader GET');
+     }
     }
     if(mode==='first-'+role+'-refused'&&f.tokenReads<=2)
      return respond({success:false,errors:[{message:'synthetic error'}],result:null},{status:role==='reader'?403:503,headers:{date:new Date().toUTCString()}});

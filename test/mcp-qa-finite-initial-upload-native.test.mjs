@@ -72,8 +72,8 @@ test('B1 each credential pair overlaps without skipping the final check',()=>usi
  await f.stub.configure('normal');
  const {result}=await f.workflow(f.refs);
  assert.equal(result.status,'material_recorded',JSON.stringify(result));
- assert.ok(f.readerReads>=6);
- assert.equal(f.publisherReads,f.readerReads);
+ // Entry, post-upload readback, activation admission, final activation.
+ assert.deepEqual(f.pairCounts,{reader:4,publisher:4});
  assert.equal(f.activations.length,1);
 }));
 for(const [role,status] of [['reader',403],['publisher',503]])test('B1 attributes a rejected '+role+' GET only to that role',()=>using('first-'+role+'-refused',async f=>{
