@@ -1,3 +1,4 @@
+import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -109,7 +110,10 @@ test('B2a verifies the named Cloudflare Container and the reordered binding mirr
 
 for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preserves the exact inactive upload journal after '+mode,()=>using(mode,async f=>{
  await f.stub.configure('normal');
- assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ const failed=await f.workflow(f.refs);
+ assert.equal(failed.result.status,'admin_pending');
+ assert.equal(failed.result.mayRetry,false);
+ assert.equal(failed.result.diagnosticStage,mode==='lost-http-ack'?'actor_upload_post':'actor_upload_verify');
  assert.equal(f.uploads.length,1);
  const prefix='afw.finite-initial-preparation.v1:',rows=new Map(await f.stub.snapshot());
  const previousEntry=rows.get(prefix+'entry'),entry=JSON.parse(previousEntry),claim=JSON.parse(rows.get(prefix+'once'));
@@ -119,6 +123,21 @@ for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preser
  const send=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':send'))[1]);
  const uploadAck=uploadRows([...rows]).find(([key])=>key.endsWith(':ack'));
  assert.equal(Boolean(uploadAck),mode==='unexpected-container-name');
+ const inspect=entries=>inspectPriorFinitePreparation({check(){},storage:{transaction:fn=>fn({
+  get:async key=>Array.isArray(key)?new Map(key.filter(k=>entries.has(k)).map(k=>[k,entries.get(k)])):entries.get(key),
+  getAlarm:async()=>null,list:async({prefix,limit})=>new Map([...entries].filter(([k])=>k.startsWith(prefix)).slice(0,limit))
+ })}});
+ const key='afw.finite-initial-upload.v1:'+entry.entryHash+':';
+ const diagnostic=await inspect(rows);
+ assert.deepEqual(diagnostic.pendingUpload,{backupHash:backup.recordHash,sendHash:send.recordHash,
+  ackHash:uploadAck?JSON.parse(uploadAck[1]).recordHash:null,receiptHash:null,versionId:uploadAck?f.uploaded.id:null});
+ const stale=new Map([...rows].filter(([k])=>!k.startsWith(key)));
+ stale.set('afw.finite-initial-upload.v1:other:send','stale');
+ assert.equal(Object.hasOwn(await inspect(stale),'pendingUpload'),false);
+ const gap=new Map(rows);gap.delete(key+'backup');
+ await assert.rejects(inspect(gap));
+ const malformed=new Map(rows);malformed.set(key+'send',rows.get(key+'send')+' ');
+ await assert.rejects(inspect(malformed));
  const before=[...rows];
  const acceptedUpload={materialHash:backup.materialHash,backupHash:backup.recordHash,sendHash:send.recordHash,versionId:f.uploaded.id};
  if(uploadAck)acceptedUpload.ackHash=JSON.parse(uploadAck[1]).recordHash;
