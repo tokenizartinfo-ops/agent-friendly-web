@@ -217,11 +217,11 @@ test('closed observation links the recorded restoration to the same capsule with
  const closing=[issuer+'freeze',issuer+'close_fence:send',issuer+'close_fence:ack'];
  const other=issuer.replace(preconnectionId,(preconnectionId[0]==='f'?'e':'f').repeat(64))+'reservation';
  db.set(other,'foreign-private-fixture');
- assert.deepEqual((await inspect()).oauthJournalKeys,{forward:'absent',cleanup:'absent'});
+ assert.deepEqual((await inspect()).oauthJournalKeys,'absent/absent/absent');
  for(const k of opening.slice(0,4))db.set(k,'private-fixture');
  for(const k of closing)db.set(k,'private-fixture');
  const current=await inspect();
- assert.deepEqual(current.oauthJournalKeys,{forward:'reservation',cleanup:'close_ack'});
+ assert.deepEqual(current.oauthJournalKeys,'reservation/close_ack/absent');
  assert(!JSON.stringify(current).includes('private-fixture'));
  assert(!JSON.stringify(current).includes(preconnectionId));
  db.delete(closing[1]);await assert.rejects(inspect);db.set(closing[1],'private-fixture');
@@ -230,7 +230,7 @@ test('closed observation links the recorded restoration to the same capsule with
  for(const [n,forward] of ['open_send','open_ack','authorization_send','authorization_ack'].entries()){
   db.set(opening[4+n],'private-fixture');
   const before=[...db];
-  assert.deepEqual((await inspect()).oauthJournalKeys,{forward,cleanup:'close_ack'});
+  assert.deepEqual((await inspect()).oauthJournalKeys,forward+'/close_ack/absent');
   assert.deepEqual([...db],before);
  }
  for(const k of [...opening,...closing,other])db.delete(k);
@@ -261,8 +261,7 @@ test('closed observation links the recorded restoration to the same capsule with
   const before=[...db],observation=await inspect();
   assert.deepEqual(observation.interrupted,incomplete.interrupted);
   assert.equal(observation.restoration,null);
-  assert.deepEqual(observation.oauthJournalKeys,{forward:'reservation',cleanup:'close_ack'});
-  assert.equal(observation.ownerCleanupKeys,phase);
+  assert.deepEqual(observation.oauthJournalKeys,'reservation/close_ack/'+phase);
   assert(!JSON.stringify(observation).includes('private-fixture'));
   assert.deepEqual([...db],before);
  }

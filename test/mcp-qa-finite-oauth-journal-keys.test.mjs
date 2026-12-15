@@ -5,22 +5,22 @@ import {inspectOAuthJournalKeys} from '../lib/mcp-qa-finite-oauth-journal-keys.m
 test('closed OAuth diagnostics accept only contiguous prefixes and keep cleanup independent',async()=>{
  const id='c'.repeat(64);
  let accepted=0;
- for(let bits=0;bits<2048;bits++){
+ for(let bits=0;bits<8192;bits++){
   const tx={get:async keys=>{
-   assert.equal(keys.length,11);
-   assert.equal(new Set(keys).size,11);
+   assert.equal(keys.length,13);
+   assert.equal(new Set(keys).size,13);
    assert(keys.every(k=>k.includes(':'+id+':')));
    return new Map(keys.flatMap((k,i)=>(bits&(1<<i))?[[k,'private']]:[]));
   }};
-  const open=bits&255,close=bits>>8;
+  const open=bits&255,close=(bits>>8)&7,owner=bits>>11;
   const contiguous=n=>(n&(n+1))===0;
-  if(contiguous(open)&&contiguous(close)&&(!close||open>=15)){
+  if(contiguous(open)&&contiguous(close)&&contiguous(owner)&&(!close||open>=15)){
    const result=await inspectOAuthJournalKeys(tx,id,()=>{});
-   assert.deepEqual(Object.keys(result).sort(),['cleanup','forward']);
+   assert.equal(result.split('/').length,3);assert.equal(result.split('/')[2],['absent','identity',null,'receipt'][owner]);
    assert(!JSON.stringify(result).includes('private'));accepted++;
   }else await assert.rejects(inspectOAuthJournalKeys(tx,id,()=>{}),/journal observation unavailable/);
  }
- assert.equal(accepted,24);
+ assert.equal(accepted,72);
 });
 
 test('closed OAuth diagnostics refuse a changed key set and check the lease after reading',async()=>{
