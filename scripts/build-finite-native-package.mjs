@@ -88,7 +88,7 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
     resolve(args.importer)===resolve(cwd,'lib/mcp-qa-finite-stage-work.mjs')
      ?{path:resolve(args.resolveDir,args.path),sideEffects:false}:undefined);
   }}],
-  legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,keepNames:true,metafile:true});
+  legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:true,metafile:true});
  const outputs=Object.values(compiled.metafile.outputs);
  if(outputs.length!==1||compiled.outputFiles.length!==1||!compiled.metafile.inputs[custodyProbeEntry]||
     !compiled.metafile.inputs['lib/mcp-qa-finite-initial-custody-profile.mjs'])fail();
