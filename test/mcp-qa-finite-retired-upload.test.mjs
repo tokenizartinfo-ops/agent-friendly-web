@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
-import {spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -474,3 +474,36 @@ test('the 7746307911 installation cannot supply a missing alarm receipt or accep
  }
 });
 
+
+test('closed read installation with a complete alarm receipt requires the exact predecessor, time window and single-version chain',()=>{
+ const p=timedReadHistory,prior=spentReadHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7750982193);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,'52aa60c1-2628-43aa-b6cc-7e4cbef527ca');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal('receiptHash' in p,true);
+ assert.equal('stateHash' in p,false);
+ assert.equal(p.receiptHash,'9c51a13a064068f9b476407e960ea5c62e52400024c71cf2333d3e0b1c3ece23');
+ assert.equal(p.observedAt,1797372438730);
+ assert.equal(p.operationDeadline,1797371423157);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':'afw-finite-initial-'+msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyTimedReadChain(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifySpentReadChain(rows,version,t));
+ assert.throws(()=>verifyTimedReadChain(rows,version,t-1));
+ assert.throws(()=>verifyTimedReadChain(rows,{...version,id:prior.connectionVersionId},t));
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[1].annotations=r[0].annotations,r=>r[2].id=prior.activationId,
+  r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
+  r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyTimedReadChain(copy,version,t));
+ }
+});
