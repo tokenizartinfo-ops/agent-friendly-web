@@ -68,6 +68,23 @@ test('closed custody reads a historical restore as evidence only within its orig
   output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation:{...prior,...changes}}});
  const r=read({});
  assert.deepEqual(r.priorPreparation.restoration,restoration);
+ const seen={backupHash:'a'.repeat(64),sendHash:'b'.repeat(64),ackHash:null,receiptHash:null,versionId:null};
+ const pending=changes=>{
+  const priorPreparation={...prior,capsulePresent:false,cleanupJournalPresent:false,armReceiptPresent:false,pendingUpload:seen,...changes};
+  delete priorPreparation.restoration;
+  return validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
+   output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation}});
+ };
+ const stopped=pending({});
+ assert.deepEqual(stopped.priorPreparation.pendingUpload,seen);
+ assert.ok(Object.isFrozen(stopped.priorPreparation.pendingUpload));
+ assert.equal(stopped.authorizesEffects,false);assert.equal(stopped.mayRetry,false);
+ const acknowledged={...seen,ackHash:'c'.repeat(64),versionId:restoration.deploymentId};
+ assert.deepEqual(pending({pendingUpload:acknowledged}).priorPreparation.pendingUpload,acknowledged);
+ for(const patch of [{backupHash:null},{sendHash:'wrong'},{ackHash:'c'.repeat(64)},{receiptHash:'d'.repeat(64)},
+    {versionId:restoration.deploymentId},{raw:'private'}])assert.throws(()=>pending({pendingUpload:{...seen,...patch}}));
+ for(const change of [{capsulePresent:true},{alarmAt:25000},{cleanupJournalPresent:true},{trialHeadPresent:true},
+  {materialAcknowledged:false},{uploadJournalPresent:false}])assert.throws(()=>pending(change));
  for(const readJournal of ['absent','send','ack','receipt']){
   const observation=read({readJournal});
   assert.equal(observation.priorPreparation.readJournal,readJournal);
