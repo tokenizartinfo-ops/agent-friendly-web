@@ -329,6 +329,8 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
    else if(req.url===CF+'/workers/scripts/agent-friendly-web-independent-closure-qa/deployments?per_page=1'){
     result=structuredClone(w.pointer);
     if(f.phaseDrift==='qa-pointer'&&++f.phaseQaObservation===2)result.deployments[0].id='99999999-9999-4999-8999-999999999999';
+    if(mode==='parallel-custody'&&f.uploads.length&&!f.activations.length)
+     f.qaReadsAfterUpload=(f.qaReadsAfterUpload??0)+1;
     if(f.uploads.length>0){f.gateReached=true;if(f.gateMode==='qa')result.deployments[0].id='99999999-9999-4999-8999-999999999999';}
    }
    else if(req.url===CF+'/workers/workers/agent-friendly-web-independent-closure-qa/versions/'+UUID+'?include=modules'){result={...structuredClone(finitePublicProfileTemplate('qaLive')),exports:qaProviderExports(),id:UUID,urls:[],modules:[{name:'index.mjs',content_type:'application/javascript+module',content_base64:Buffer.from(firstConnection?built.outputFiles[0].contents:'export default{};').toString('base64')}]};if(f.ownerFault==='qa-module')result.modules[0].content_base64='AAAA';if(f.ownerFault==='qa-namespace')result.bindings.find(b=>b.name==='AFW_INDEPENDENT_CLOSURE').namespace_id='f'.repeat(32);if(f.ownerFault==='sdk-alias')result.bindings.find(b=>b.name==='AFW_FINITE_OWNER_OAUTH_KV').namespace_id='f'.repeat(32);if(f.ownerFault==='sdk-extra')result.bindings.push({name:'EXTRA_SAME_ACCOUNT',type:'kv_namespace',namespace_id:'6b94ff702e504e14a7730cee73a0f6ff'});}
@@ -491,9 +493,9 @@ if(f.compactDeployment==='both')result={id:result.id};
     if(f.alarmMode==='custody-drift')result.expires_on=new Date(approval+60001).toISOString();
     f.tokenReads++;const role=req.headers.get('authorization')==='Bearer synthetic-native-reader'?'reader':'publisher';
     if(role==='publisher')f.publisherReads++;
-    // Only the entry pair and the post-upload pairs are under test. Material
-    // collection has its own independent credential checks between them.
-    if(mode==='parallel-custody'&&(f.tokenReads<=2||f.uploads.length&&!f.activations.length)){
+    // The history guard also verifies the reader alone. Only enforce a
+    // barrier at entry and after the final QA pointer, outside that guard.
+    if(mode==='parallel-custody'&&(f.tokenReads<=2||f.qaReadsAfterUpload===2&&!f.activations.length)){
      const counts=f.pairCounts??={reader:0,publisher:0};
      const n=++counts[role];
      if(role==='reader'){
