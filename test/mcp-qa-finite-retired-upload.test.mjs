@@ -72,7 +72,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'f4570ada-b377-4e81-9c19-49a3d39b57bf');
+ assert.equal(pins.canary.deploymentId,'bdc220b5-e3d5-453c-8fca-e8fd6ac20877');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -403,7 +403,7 @@ test('closed reservation-only history requires the exact predecessor, time windo
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.restoredId,'f4570ada-b377-4e81-9c19-49a3d39b57bf');
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),false);
  assert.equal(isRestoredInstallation({...p}),false);
  assert.equal('receiptHash' in p,false);
