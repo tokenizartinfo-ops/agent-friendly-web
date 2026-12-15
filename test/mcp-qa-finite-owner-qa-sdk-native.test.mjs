@@ -436,7 +436,7 @@ test('cross-site localized GET waits for Strict cookie and issues only the appro
  await issued(f,form,await f.post(form));
 },{observed:false}));
 
-test('localized OAuth GET rereads active state, reuses only the two twice-verified immutable versions and forgets them on return',{timeout:120000},()=>world(async f=>{
+test('localized OAuth GET rereads active state, reuses only twice-verified immutable versions and forgets them on return',{timeout:120000},()=>world(async f=>{
  f.query.set('scope','afw:project:read afw:evidence:read');
  f.query.set('ui_locales','es-419');
  await f.stub.ioConfigure();
@@ -446,9 +446,15 @@ test('localized OAuth GET rereads active state, reuses only the two twice-verifi
  const count=category=>state.rows.filter(row=>row.category===category).length;
  const primaries=count('qa-deployment');
  assert(primaries>6&&primaries%2===0);
- for(const key of ['verify-reader','verify-publisher','m-deployment','m-current-version'])assert.equal(count(key),primaries,key);
+ for(const key of ['verify-reader','verify-publisher','m-deployment'])assert.equal(count(key),primaries,key);
  // Two full reads at entry, after SDK begin, and before form rendering.
- for(const key of ['qa-version','m-initial-version'])assert.equal(count(key),6,key);
+ const full=state.rows.filter(r=>r.category==='qa-version').map(r=>r.snapshot);
+ assert.equal(full.length,6);
+ assert.deepEqual(full.slice(0,2),[1,2]);
+ assert.deepEqual(full.slice(-2),[primaries-1,primaries]);
+ assert(full[2]>2&&full[3]===full[2]+1&&full[3]<primaries-1);
+ for(const key of ['m-initial-version','m-current-version'])assert.deepEqual(state.rows.filter(r=>r.category===key).map(r=>r.snapshot),full,key);
+ assert(state.peak>=3&&state.peak<=4,'fresh credential and deployment reads overlap only after the opening pair');
  assert.equal(state.active,0);
  assert(state.rows.every(r=>r.outcome==='fulfilled'));
  const prior=await plain(f.stub.snapshot());
@@ -476,4 +482,40 @@ test('OAuth GET separates reservation and authorization from the original paired
  assert.equal(state.active,0);
  assert.equal(state.rows.filter(row=>row.category==='qa-deployment').length,32);
  assert(!rows.some(([k])=>k.startsWith(prefix+'grant:')));
+},{observed:false,io:true}));
+
+for(const [fail,failAt] of [['verify-reader',3],['verify-publisher',4],['qa-deployment',3],['m-deployment',4],['m-current-version',31],['m-current-version',32]]){
+ test('consent GET refuses '+fail+' failure at primary '+failAt+' without a form or a grant',{timeout:60000},()=>world(async f=>{
+  await f.stub.ioConfigure({fail,failAt});
+  const response=await f.get();
+  assert.equal(response.status,503);
+  assert.equal(response.headers.get('Location'),null);
+  assert.doesNotMatch(await response.text(),/<form|name="handle"/);
+  const s=await ioWait(f,state=>state.active===0);
+  assert.equal(s.snapshots,failAt);
+  assert(s.rows.some(r=>r.snapshot===failAt&&r.category===fail&&r.outcome==='rejected'));
+  assert.equal((await plain(f.stub.sdkGrants())).length,f.history.length);
+  const rows=await plain(f.stub.snapshot());
+  assert(!rows.some(([k])=>k.endsWith(':grant:send')||k.endsWith(':sdk_approve:send')));
+  if(failAt<=4)assert(!rows.some(([k])=>k.startsWith('afw.finite-preparation-issuer.v1:')));
+ },{observed:false,io:true}));
+}
+
+test('sealed consent GET declines deployment drift on the same immutable version before SDK begin',{timeout:60000},()=>world(async f=>{
+ await f.stub.ioConfigure({checkpoint:'before-join',checkpointAt:3,pendingCategory:'m-deployment'});
+ const pending=f.get();
+ try{
+  const at=await ioWait(f,s=>s.checkpointHeld==='before-join');
+  assert.equal(at.snapshots,3);
+  assert.equal(at.rows.filter(r=>r.category==='m-current-version'&&r.outcome==='fulfilled').length,2);
+  f.phaseCurrent.receipt.deploymentId='99999999-9999-4999-8999-999999999999';
+  await f.stub.ioRelease('checkpoint');
+  await ioDeny(f,await pending);
+  const done=await ioWait(f,s=>s.active===0);
+  assert.equal(done.snapshots,3);
+  assert.equal(done.rows.filter(r=>r.category==='m-current-version').length,2);
+ }finally{
+  await f.stub.ioRelease('all');
+  await pending.then(async r=>{if(r.body&&!r.body.locked)await r.body.cancel();},()=>{});
+ }
 },{observed:false,io:true}));

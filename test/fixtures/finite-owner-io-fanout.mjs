@@ -14,7 +14,7 @@ const ioBegin=(path,token,reader,snapshot)=>{
 };
 const ioResponse=async(response,row)=>{
  const s=ioState();if(!s||!row)return response;
- if(s.fail===row.category){await response.body.cancel();return new Response(null,{status:503,headers:response.headers});}
+ if(s.fail===row.category&&(!s.failAt||row.snapshot===s.failAt)){await response.body.cancel();return new Response(null,{status:503,headers:response.headers});}
  if(s.hold!==row.category||s.holdUsed)return response;
  s.holdUsed=true;const bytes=new Uint8Array(await response.arrayBuffer());let pulled=false;
  return new Response(new ReadableStream({
@@ -29,14 +29,14 @@ const ioResponse=async(response,row)=>{
  },{highWaterMark:0}),{status:response.status,headers:response.headers});
 };
 const ioCheckpoint=async name=>{
- const s=ioState();if(!s||s.checkpoint!==name||s.snapshots!==1)return;
+ const s=ioState();if(!s||s.checkpoint!==name||s.snapshots!==s.checkpointAt)return;
  s.checkpointHeld=name;await new Promise(resolve=>{s.releaseCheckpoint=()=>{s.releaseCheckpoint=null;s.checkpointHeld=null;resolve();};if(s.autoRelease)s.releaseCheckpoint();});
 };
 const ioEnd=row=>{if(!row)return;row.endedAt=Date.now();row.endMono=performance.now();ioState().active--;};
 `;
  once("const CF='https://api.cloudflare.com",runtime+"\nconst CF='https://api.cloudflare.com");
  once("const request=(path,cap=65536,token=reader)=>child(async l=>{\n    let response,stream;","let ioSnapshot=0;\n   const request=(path,cap=65536,token=reader)=>child(async l=>{\n    const io=ioBegin(path,token,reader,ioSnapshot);let response,stream;");
- once("response=await retain(fetcher(CF+path,{method:'GET',redirect:'manual',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache'}}));current(l);","if(io&&ioState().pendingCategory===io.category&&ioState().snapshots===1)await ioCheckpoint('before-join');if(io)io.fetchStarted=true;response=await retain(fetcher(CF+path,{method:'GET',redirect:'manual',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache'}}));response=await ioResponse(response,io);current(l);");
+ once("response=await retain(fetcher(CF+path,{method:'GET',redirect:'manual',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache'}}));current(l);","if(io&&ioState().pendingCategory===io.category&&ioState().snapshots===ioState().checkpointAt)await ioCheckpoint('before-join');if(io)io.fetchStarted=true;response=await retain(fetcher(CF+path,{method:'GET',redirect:'manual',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Authorization:'Bearer '+token,Accept:'application/json','Cache-Control':'no-cache'}}));response=await ioResponse(response,io);current(l);");
  once("if(length!==null&&Number(length)!==size)fail();","if(io)io.bytes=size;if(length!==null&&Number(length)!==size)fail();");
  once("return {value:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size))),date};","const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));if(io)io.outcome='fulfilled';return {value,date};");
  once("}finally{if(stream)await retain(stream.cancel()).catch(()=>{});else if(response?.body&&!response.body.locked)await retain(response.body.cancel()).catch(()=>{});}","}finally{try{if(io){io.cancelStartedAt=performance.now();if(io.outcome==='pending')io.outcome='rejected';}if(stream)await retain(stream.cancel()).catch(()=>{});else if(response?.body&&!response.body.locked)await retain(response.body.cancel()).catch(()=>{});}finally{if(io)io.cancelSettledAt=performance.now();ioEnd(io);}}");
@@ -59,7 +59,7 @@ export function extendFiniteOwnerIo(entry){
  return entry.replace(needle,needle+String.raw`
  async ioConfigure(options={}){
   await this.sdkPrimaryObserve();globalThis.__finiteIoOwner=this;
-  globalThis.__finiteIo={rows:[],active:0,peak:0,snapshots:0,child:null,fail:options.fail??null,hold:options.hold??null,checkpoint:options.checkpoint??null,pendingCategory:options.pendingCategory??null,branches:{}};
+  globalThis.__finiteIo={rows:[],active:0,peak:0,snapshots:0,child:null,fail:options.fail??null,failAt:options.failAt??null,hold:options.hold??null,checkpoint:options.checkpoint??null,checkpointAt:options.checkpointAt??1,pendingCategory:options.pendingCategory??null,branches:{}};
  }
 
  async ioRelease(kind='all'){
