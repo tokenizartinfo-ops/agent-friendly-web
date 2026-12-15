@@ -188,7 +188,7 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
      }catch{return false;}
     }`);
  }
- if(['lost-http-ack','unexpected-container-name','archive-unissued-activation'].includes(mode)){
+ if(['lost-http-ack','unexpected-container-name','archive-unissued-activation','donor-read-rejected'].includes(mode)){
   entry=entry.replace('export class Initial extends FiniteClosure{',`
    import {archiveInterruptedInitialEntry} from './lib/mcp-qa-finite-initial-history.mjs';
    export class Initial extends FiniteClosure{
@@ -446,6 +446,8 @@ if(f.compactDeployment==='both')result={id:result.id};
      f.held='body';return new Response(new ReadableStream({start(controller){f.release=()=>{controller.enqueue(new TextEncoder().encode(JSON.stringify({success:true,errors:[],messages:[],result})));controller.close();};}}),{headers:{date:new Date().toUTCString(),'content-type':'application/json'}});
     }
    }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/7d4ec845-c1d0-4006-824d-d69e98c84221?include=modules'){
+    if(mode==='donor-read-rejected')return respond({success:false,errors:[{message:'SYNTHETIC_SHOULD_NEVER_PERSIST'}],result:null},{status:403,headers:{date:new Date().toUTCString()}});
+    if(mode==='parallel-upload-pair')f.donorStarted=true;
     result=structuredClone(x.metadata);result.id='7d4ec845-c1d0-4006-824d-d69e98c84221';
     if(mode!=='missing-callback-donor-binding')result.bindings.push({name:'AFW_DOSSIER_FINITE_CALLBACK_SECRET',type:'secret_text'});
    }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/55555555-5555-4555-8555-555555555555?include=modules'){assert.ok(f.uploaded);result=structuredClone(f.uploaded);
@@ -471,6 +473,11 @@ if(f.compactDeployment==='both')result={id:result.id};
    else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/'+x.archive.id){assert.equal(req.method,'GET');result=structuredClone(x.archive);}
    else{assert.equal(req.method,'GET');assert.equal(req.url,CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/2607abae-cec3-4e35-89eb-8b8572262b54?include=modules');result=structuredClone(x.metadata);f.baselineReads++;if(f.gateMode==='history'&&f.uploads.length>0)result.modules[0].content_base64=Buffer.from('SYN drift').toString('base64');
     if(f.baselineReads>=3){
+     if(mode==='parallel-upload-pair'&&!f.uploads.length){
+      for(let i=0;i<75&&!f.donorStarted;i++)await new Promise(resolve=>setTimeout(resolve,10));
+      assert.equal(f.donorStarted,true);
+     }
+     if(mode==='baseline-read-rejected')return respond({success:false,errors:[{message:'SYNTHETIC_SHOULD_NEVER_PERSIST'}],result:null},{status:503,headers:{date:new Date().toUTCString()}});
      if(mode==='baseline-secret')result.bindings.find(b=>b.type==='secret_text').text='SYNTHETIC_SHOULD_NEVER_PERSIST';
      if(mode==='baseline-new-resource')result.bindings.find(b=>b.name==='OAUTH_KV').namespace_id='f'.repeat(32);
      if(mode==='baseline-unknown')result.assets={};
