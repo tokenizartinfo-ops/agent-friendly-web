@@ -106,7 +106,7 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
    lease=lease.replace(childClock,()=>childClock.slice(0,-7)+"{console.info('T2 original child clock rejected',JSON.stringify({alive,aborted:c.signal.aborted,began,until,m0,wall:Date.now(),monotonic:performance.now()}));fail();}");
    sources.set('mcp-qa-finite-initial-lease.mjs',lease);
    let initial=sources.get('mcp-qa-finite-initial-entry.mjs');
-   const declaration='async function http(method,suffix,token,body,l,cap=3145728){',readLoop='for(;;){const read=await track(stream.read());guard(l);if(read.done)break;',ending='}finally{if(stream)track(stream.cancel()).catch(()=>{});else if(response?.body&&!response.body.locked)track(response.body.cancel()).catch(()=>{});}';
+   const declaration='async function http(method,suffix,token,body,l,cap=3145728,observeReadback=false){',readLoop='for(;;){const read=await track(stream.read());guard(l);if(read.done)break;',ending='}finally{if(stream)track(stream.cancel()).catch(()=>{});else if(response?.body&&!response.body.locked)track(response.body.cancel()).catch(()=>{});}';
    for(const needle of [declaration,readLoop,ending])assert.equal(initial.split(needle).length,2,'SYN original upload HTTP seam');
    initial=initial.replace(declaration,()=>declaration+"const observed={reads:0,bytes:0,readMs:0,postReadGuardMs:0};");
    initial=initial.replace(readLoop,()=>"for(;;){const readAt=performance.now(),read=await track(stream.read());observed.readMs+=performance.now()-readAt;observed.reads++;observed.bytes+=read.value?.byteLength??0;const guardAt=performance.now();try{guard(l);}finally{observed.postReadGuardMs+=performance.now()-guardAt;}if(read.done)break;");
@@ -451,6 +451,7 @@ if(f.compactDeployment==='both')result={id:result.id};
    }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/55555555-5555-4555-8555-555555555555?include=modules'){assert.ok(f.uploaded);result=structuredClone(f.uploaded);
     if(f.ownerFault==='module')result.modules[0].content_base64='AAAA';
     if(f.ownerFault==='configuration')result.bindings.find(b=>b.name==='ACCESS_AUD').text='SYN drift';if(f.ownerFault==='original-open')result.bindings.find(b=>b.name==='AFW_DELEGATED_OAUTH_ENABLED').text='true';
+    if(mode==='upload-readback-rejected')return respond({success:false,errors:[{message:'SYNTHETIC_SHOULD_NEVER_PERSIST'}],result:null},{status:404,headers:{date:new Date().toUTCString()}});
     if(mode==='wrong-uploaded-module'||f.alarmMode==='candidate-module'&&f.gateReached||f.alarmMode==='activation-completion-module'&&f.activations.length)result.modules[0].content_base64=Buffer.from(x.script).toString('base64');
     if(mode==='unexpected-container-name')result.containers[0].name='unexpected-container';
     if(mode==='missing-container-name'||f.alarmMode==='candidate-container-name'&&f.gateReached)delete result.containers[0].name;
