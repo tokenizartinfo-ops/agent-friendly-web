@@ -68,6 +68,26 @@ for(const fault of ['reader-wrong-id','reader-inactive','reader-expired','reader
 test('B2a baseline mismatch never adopts pointer or dispatches upload',()=>using('baseline-drift',async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,0);assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
+test('B1 each credential pair overlaps without skipping the final check',()=>using('parallel-custody',async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.status,'material_recorded',JSON.stringify(result));
+ assert.ok(f.readerReads>=6);
+ assert.equal(f.publisherReads,f.readerReads);
+ assert.equal(f.activations.length,1);
+}));
+for(const [role,status] of [['reader',403],['publisher',503]])test('B1 attributes a rejected '+role+' GET only to that role',()=>using('first-'+role+'-refused',async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.status,'admin_pending');
+ assert.equal(result.diagnosticStage,'actor_'+role+'_credential_headers');
+ assert.equal(result.httpStatus,status);
+ assert.equal(result.mayRetry,false);
+ assert.equal(f.tokenReads,2);
+ assert.equal(f.uploads.length,0);
+ assert.equal(f.activations.length,0);
+ assert.equal(uploadRows(await f.stub.snapshot()).length,0);
+}));
 test('B2a the immutable donor starts before the baseline read completes',()=>using('parallel-upload-pair',async f=>{
  await f.stub.configure('normal');
  const {result}=await f.workflow(f.refs);

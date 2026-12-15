@@ -491,6 +491,13 @@ if(f.compactDeployment==='both')result={id:result.id};
     if(f.alarmMode==='custody-drift')result.expires_on=new Date(approval+60001).toISOString();
     f.tokenReads++;const role=req.headers.get('authorization')==='Bearer synthetic-native-reader'?'reader':'publisher';
     if(role==='publisher')f.publisherReads++;
+    if(mode==='parallel-custody'&&role==='reader'){
+     const n=f.readerReads=(f.readerReads??0)+1;
+     for(let i=0;i<100&&f.publisherReads<n;i++)await new Promise(resolve=>setTimeout(resolve,10));
+     assert.ok(f.publisherReads>=n,'publisher GET was serialized behind reader GET');
+    }
+    if(mode==='first-'+role+'-refused'&&f.tokenReads<=2)
+     return respond({success:false,errors:[{message:'synthetic error'}],result:null},{status:role==='reader'?403:503,headers:{date:new Date().toUTCString()}});
     if(mode==='publisher-revoked-before-send'&&role==='publisher'&&f.publisherReads>=3)result.status='disabled';
     if(mode===role+'-wrong-id')result.id='0'.repeat(32);
     if(mode===role+'-inactive')result.status='disabled';
