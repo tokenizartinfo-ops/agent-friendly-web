@@ -727,3 +727,29 @@ for(const variant of ['ok','issuer','notice','project'])test('unacknowledged act
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
  }finally{await r.body?.cancel();}
 });
+
+for(const variant of ['ok','issuer','notice','project'])test('activation ACK requires all three fresh reads before recording a receipt: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('ack-join-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.sendJoined,true);
+  if(variant==='ok')for(const part of ['issuer','notice','project'])assert.equal(seen.sendsObserved[part],4);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
+
+for(const variant of ['ok','project'])test('a final check cannot erase a durable receipt or repeat activation: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('final-join-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.sendJoined,true);
+  if(variant==='ok')for(const part of ['issuer','notice','project'])assert.equal(seen.sendsObserved[part],4);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,1);
+ }finally{await r.body?.cancel();}
+});

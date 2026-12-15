@@ -256,9 +256,12 @@ export function extendFirstConnectionPublication(entry){
   const owner=this,state=this.firstState,s=this.ctx.storage,env=this.env,native={get:s.get,list:s.list,transaction:s.transaction,sync:s.sync,getAlarm:s.getAlarm},fetcher=globalThis.fetch,wall=Date.now;
   let writes=[],receiptRead=false,shift=0;const committedValues=new Map();const originalMetadata=env.AFW_QA_VERSION,originalQaId=originalMetadata.id,originalPrepare=env.RELEASE_DB.prepare,originalNode=env.AFW_RELEASE_EVENTS_NODE,nodeName=originalNode.idFromName,originalSelf=env.AFW_INDEPENDENT_CLOSURE,selfGet=originalSelf.get,originalKv=env.AFW_FINITE_OWNER_OAUTH_KV,kvGet=originalKv.get,originalReader=env.AFW_MCP_CLOSURE_READ_TOKEN;state.afterDriftIo={get:0,list:0,db:0,node:0,self:0,kv:0,fetch:0};const afterDrift=kind=>{if(state.holderChanged)state.afterDriftIo[kind]++;};state.counts={get:0,list:0,transaction:0,sync:0,firstPrimary:0,sql:0};const db=env.RELEASE_DB,withSession=db.withSession;
   let sendRecorded=false;
+  const joinPhase=()=>mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
+   mode.startsWith('ack-join-')&&state.activationAdmission&&!receiptRead||
+   mode.startsWith('final-join-')&&state.activationAdmission&&receiptRead;
   const entered=new Set(),release=new Map();
   async function pendingRead(part,session){
-   if(!mode.startsWith('send-join-')||!sendRecorded||state.activationAdmission)return;
+   if(!joinPhase())return;
    state.sendsObserved??={};
    state.sendsObserved[part]=(state.sendsObserved[part]??0)+1;
    if(entered.has(part))return;
@@ -270,7 +273,7 @@ export function extendFirstConnectionPublication(entry){
      if(release.size===3){state.sendJoined=true;for(const go of release.values())go();}
     });
    }finally{clearTimeout(timer);}
-   if(mode==='send-join-'+part)throw Error('SYN unavailable before activation');
+   if(mode==='send-join-'+part||mode==='ack-join-'+part||mode==='final-join-'+part)throw Error('SYN unavailable during publication');
   }
   let projectRelease,pointerRelease;
   const rendezvous=async part=>{
@@ -317,7 +320,7 @@ export function extendFirstConnectionPublication(entry){
    };
   };
   db.withSession=(...args)=>{afterDrift('db');if(args[0]==='first-primary')state.counts.firstPrimary++;const session=Reflect.apply(withSession,db,args),prepare=session.prepare;session.prepare=(...a)=>{state.counts.sql++;const statement=Reflect.apply(prepare,session,a);probeSchema(String(a[0]),session,statement);
-   if(mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission){
+   if(joinPhase()){
     const sql=String(a[0]),part=sql.includes('site_projects')?'project':
      sql.includes('sqlite_schema')?(sql.includes('dossier_monitoring_owner_tickets')?'notice':sql.includes('name=?')?'issuer':null):null;
     if(part){
