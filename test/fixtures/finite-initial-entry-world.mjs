@@ -451,6 +451,7 @@ if(f.compactDeployment==='both')result={id:result.id};
    }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/55555555-5555-4555-8555-555555555555?include=modules'){assert.ok(f.uploaded);result=structuredClone(f.uploaded);
     if(f.ownerFault==='module')result.modules[0].content_base64='AAAA';
     if(f.ownerFault==='configuration')result.bindings.find(b=>b.name==='ACCESS_AUD').text='SYN drift';if(f.ownerFault==='original-open')result.bindings.find(b=>b.name==='AFW_DELEGATED_OAUTH_ENABLED').text='true';
+    if(mode==='upload-readback-rejected')return respond({success:false,errors:[{message:'SYNTHETIC_SHOULD_NEVER_PERSIST'}],result:null},{status:404,headers:{date:new Date().toUTCString()}});
     if(mode==='wrong-uploaded-module'||f.alarmMode==='candidate-module'&&f.gateReached||f.alarmMode==='activation-completion-module'&&f.activations.length)result.modules[0].content_base64=Buffer.from(x.script).toString('base64');
     if(mode==='unexpected-container-name')result.containers[0].name='unexpected-container';
     if(mode==='missing-container-name'||f.alarmMode==='candidate-container-name'&&f.gateReached)delete result.containers[0].name;

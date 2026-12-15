@@ -67,6 +67,21 @@ for(const fault of ['reader-wrong-id','reader-inactive','reader-expired','reader
 test('B2a baseline mismatch never adopts pointer or dispatches upload',()=>using('baseline-drift',async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,0);assert.equal(has(await f.stub.snapshot(),'send'),false);
 }));
+test('B2a failed version GET after durable ACK only reports stage and status, never repeats the POST',()=>using('upload-readback-rejected',async f=>{
+ await f.stub.configure('normal');
+ const {result}=await f.workflow(f.refs);
+ assert.equal(result.status,'admin_pending');
+ assert.equal(result.diagnosticStage,'actor_upload_readback');
+ assert.equal(result.httpStatus,404);
+ assert.equal(result.mayRetry,false);
+ const rows=await f.stub.snapshot();
+ assert.equal(has(rows,'ack'),true);
+ assert.equal(has(rows,'receipt'),false);
+ assert.equal(JSON.stringify([result,rows]).includes('SYNTHETIC_SHOULD_NEVER_PERSIST'),false);
+ assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');
+ assert.equal(f.uploads.length,1);
+ assert.equal(f.activations.length,0);
+}));
 for(const fault of ['lost-http-ack','ack-baseline','ack-qa','ack-latest','ack-invalid','wrong-uploaded-module','qa-uploaded-module','literal-secret','new-resource','new-class','new-migration','enabled-cache','pointer-drift','unexpected-container-name','missing-container-name','unlinked-container'])test('B2a '+fault+' preserves unknown/orphan without receipt, second POST or activation',()=>using(fault,async f=>{
  await f.stub.configure('normal');assert.equal((await f.stub.invoke(f.refs)).status,'admin_pending');assert.equal(f.uploads.length,1);const rows=await f.stub.snapshot();
  assert.equal(has(rows,'send'),true);assert.equal(has(rows,'receipt'),false);assert.equal(JSON.stringify(rows).includes('SYNTHETIC_SHOULD_NEVER_PERSIST'),false);
@@ -146,6 +161,11 @@ for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preser
   successor:{I0:entry.I0+1080001,commandId:entry.commandId+1,initialInstanceId:'afw-finite-initial-'+'a'.repeat(64)}};
  assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...acceptedUpload,sendHash:'0'.repeat(64)}}),false);
  if(uploadAck){
+  assert.equal(await f.stub.archiveInactiveUpload({...options,fingerprint:'0'.repeat(64)}),false);
+  for(const change of [{versionId:'12345678-1234-4321-8123-123456789abc'},{backupHash:'0'.repeat(64)},
+   {materialHash:'0'.repeat(64)},{receiptHash:'0'.repeat(64)}]){
+   assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...acceptedUpload,...change}}),false);
+  }
   const {ackHash,...missingAck}=acceptedUpload;
   assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:missingAck}),false);
   assert.equal(await f.stub.archiveInactiveUpload({...options,acceptedUpload:{...missingAck,ackHash:'0'.repeat(64)}}),false);
