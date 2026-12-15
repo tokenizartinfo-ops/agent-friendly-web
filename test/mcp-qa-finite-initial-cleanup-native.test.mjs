@@ -502,9 +502,7 @@ for(const sent of [false,true,'recovered'])test(sent==='recovered'
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
  })},check:()=>{}});
- assert.equal(spent.inactiveArm.outcome,'admin_pending');
- assert.equal(spent.inactiveArm.closeHash,null);
- assert.equal(spent.inactiveArm.activationSendHash,closedArm.activationSendHash??null);
+ assert.equal('neverActivatedHash' in spent,false);
  if(sent){
   const uncertain={...closedArm};
   delete uncertain.activationSendHash;
@@ -541,9 +539,7 @@ test('sealed never-activated alarm releases only the exact inactive upload after
   getAlarm:async()=>null
  })},check:()=>{}});
  const seen=await inspect();
- assert.equal(seen.inactiveArm.outcome,'never_activated');
- assert.equal(seen.inactiveArm.closeHash,JSON.parse(db.get(P+'receipt')).recordHash);
- assert.equal(seen.inactiveArm.activationSendHash,null);
+ assert.equal(seen.neverActivatedHash,JSON.parse(db.get(P+'receipt')).recordHash);
  const claim=JSON.parse(db.get(initial+'once'));
  const fingerprint=createHash('sha256').update(['afw.finite-interrupted-records.v1',plan.entryHash,claim.claimHash].join('\n')).digest('hex');
  const acceptedUpload={versionId:plan.candidateVersionId,materialHash:plan.materialHash,requireNeverActivated:true};

@@ -75,23 +75,15 @@ test('closed custody reads a historical restore as evidence only within its orig
   return validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
    output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation}});
  };
- const inactiveArm={...seen,versionId:restoration.deploymentId,ackHash:'c'.repeat(64),receiptHash:'d'.repeat(64),
-  planHash:'e'.repeat(64),stateHash:'f'.repeat(64),armHash:'4'.repeat(64),
-  activationSendHash:null,closeHash:'5'.repeat(64),outcome:'never_activated'};
  const arm=patch=>{
-  const priorPreparation={...prior,capsulePresent:false,inactiveArm,...patch};
+  const priorPreparation={...prior,capsulePresent:false,neverActivatedHash:'5'.repeat(64),...patch};
   delete priorPreparation.restoration;
   return validateQaPreEntryCustodyReceipt({...binding,context,observedFrom:1100100,readAt:1100300,
    output:{...output,observationId:context.id,observedAt:1100200,reader:active,publisher:active,priorPreparation}});
  };
- assert.deepEqual(arm({}).priorPreparation.inactiveArm,inactiveArm);
- assert.ok(Object.isFrozen(arm({}).priorPreparation.inactiveArm));
- const spent={...inactiveArm,outcome:'admin_pending',closeHash:null,activationSendHash:'7'.repeat(64)};
- assert.deepEqual(arm({inactiveArm:spent}).priorPreparation.inactiveArm,spent);
- for(const patch of [{activationSendHash:'7'.repeat(64)},{outcome:'admin_pending'},{closeHash:null},
-  {armHash:'bad'},{outcome:'restored'},{raw:'private'}])assert.throws(()=>arm({inactiveArm:{...inactiveArm,...patch}}));
- for(const patch of [{alarmAt:1100000},{armReceiptPresent:false},{capsulePresent:true},{pendingUpload:seen},
-  {trialHeadPresent:true}])assert.throws(()=>arm(patch));
+ assert.equal(arm({}).priorPreparation.neverActivatedHash,'5'.repeat(64));
+ for(const patch of [{neverActivatedHash:'bad'},{neverActivatedHash:null},{alarmAt:1100000},
+  {armReceiptPresent:false},{capsulePresent:true},{pendingUpload:seen},{trialHeadPresent:true}])assert.throws(()=>arm(patch));
  const stopped=pending({});
  assert.deepEqual(stopped.priorPreparation.pendingUpload,seen);
  assert.ok(Object.isFrozen(stopped.priorPreparation.pendingUpload));
