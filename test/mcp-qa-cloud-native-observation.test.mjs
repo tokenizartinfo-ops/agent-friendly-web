@@ -36,6 +36,10 @@ async function fixture({effect,transport,custody=false,changedArtifact=false}={}
  let mode=null;const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
  const fetchImpl=async(input,init)=>{
   const url=new URL(input),p=url.pathname;
+  if(mode==='changed-during-settle'&&waits&&posts.restore===0&&p.endsWith('/'+f.pins.qaClosed.name+'/deployments')&&init.method==='GET'){
+   mode=null;
+   return response({deployments:[{id:RESTORE,strategy:'percentage',versions:[{version_id:CANDIDATE,percentage:100}],annotations:{'workers/message':annotation}}]});
+  }
   if(transport){const intercepted=await transport({url,init,f,admission,response});if(intercepted!==undefined)return intercepted;}
   if(effect&&['POST','PATCH'].includes(init.method)&&url.origin==='https://api.cloudflare.com'){
    const b=JSON.parse(init.body),kind=init.method==='PATCH'?'terminateWorkflow':p.endsWith('/versions')?'upload':p.endsWith('/instances')?'createWorkflow':b.versions?.[0]?.version_id===CANDIDATE?'activate':'restore';
@@ -173,7 +177,33 @@ async function fixture({effect,transport,custody=false,changedArtifact=false}={}
   if(mode==='finalReadbackFailure'&&posts.restore&&p.endsWith('/tails'))return response([{id:'PRIVATE_ACTIVE_TAIL'}]);
   return normal(input,init);
  };
- return{f,api,admission,admissionMono,posts,get workflowPosts(){return workflowPosts;},get terminatePosts(){return terminatePosts;},get polls(){return polls;},get workflowStatus(){return workflow?.status;},fetchImpl,setMode(v){mode=v;},run:()=>(custody?api.runQaClosedCustodyObservation:api.runQaNativeMetadataObservation)({admission,credential:'PRIVATE-cf-token-for-test',githubCredential:mode==='modernGithubCredential'?'ghs_SYNTHETIC_APPID_'+'a'.repeat(200)+'.'+'b'.repeat(280)+'.'+'c'.repeat(100):'PRIVATE-gh-token-for-test',fetchImpl,now,artifact,...custody?{readerCredential,publisherCredential}:{}}),event,context,now};
+ const invoke=()=>(custody?api.runQaClosedCustodyObservation:api.runQaNativeMetadataObservation)({admission,credential:'PRIVATE-cf-token-for-test',githubCredential:mode==='modernGithubCredential'?'ghs_SYNTHETIC_APPID_'+'a'.repeat(200)+'.'+'b'.repeat(280)+'.'+'c'.repeat(100):'PRIVATE-gh-token-for-test',fetchImpl,now,artifact,...custody?{readerCredential,publisherCredential}:{}});
+ // Advance only the dedicated stability wait. HTTP deadlines and the poller
+ // keep their real timers. No clock or delay override exists in production.
+ let waits=0;
+ async function run(){
+  if(!custody)return invoke();
+  const timer=globalThis.setTimeout,clock=performance,descriptor=Object.getOwnPropertyDescriptor(globalThis,'performance');
+  let delta=0;
+  try{
+   Object.defineProperty(globalThis,'performance',{configurable:true,value:{now:()=>clock.now()+delta}});
+   globalThis.setTimeout=(fn,ms,...args)=>{
+    if(ms!==60050)return timer(fn,ms,...args);
+    waits++;
+    assert.equal(workflowPosts,0);
+    assert.equal(f.version,CANDIDATE);
+    if(mode!=='frozen-wall')f.wall+=ms;
+    if(mode!=='frozen-mono')delta+=ms;
+    if(mode==='expired-during-settle')f.wall=admission.expiresAt-59000;
+    return timer(fn,0,...args);
+   };
+   return await invoke();
+  }finally{
+   globalThis.setTimeout=timer;
+   Object.defineProperty(globalThis,'performance',descriptor);
+  }
+ }
+ return{f,api,admission,admissionMono,posts,get workflowPosts(){return workflowPosts;},get terminatePosts(){return terminatePosts;},get polls(){return polls;},get workflowStatus(){return workflow?.status;},fetchImpl,setMode(v){mode=v;},get waits(){return waits;},run,event,context,now};
 }
 
 test('native closed lifecycle creates one correlated metadata Workflow, restores once and proves all terminal',async()=>{
@@ -388,6 +418,7 @@ test('closed custody observes the exact ZIP and restores QA with the Queue incid
  assert.equal(r.status,'verified',JSON.stringify(r));
  assert.equal(r.purpose,'afw.qa-cloud-closed-custody-observation.v1');
  assert.equal(r.nativeCustodyObservationVerified,true);
+ assert.equal(x.waits,1);
  assert.equal(r.nativeResult.releaseZipSha256,'e'.repeat(64));
  assert.equal(r.eventSubscriptionIncidentExcluded,true);
  assert.equal(r.externalStartReady,true);
@@ -404,6 +435,21 @@ test('closed custody observes the exact ZIP and restores QA with the Queue incid
  assert.equal(JSON.stringify(r).includes('content_base64'),false);
 });
 
+for(const mode of ['frozen-wall','frozen-mono','expired-during-settle','changed-during-settle']){
+ test('closed custody withholds ready and restores once on '+mode,async()=>{
+  const x=await fixture({custody:true});x.setMode(mode);
+  const r=await x.run();
+  assert.equal(x.waits,1);
+  assert.equal(r.status,'blocked');
+  assert.equal(r.stage,'custody_stability');
+  assert.equal(r.externalStartReady,false);
+  assert.equal(r.nativeCustodyObservationVerified,false);
+  assert.equal(r.finalClosedVerified,true);
+  assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});
+  assert.equal(x.workflowPosts,0);
+  assert.equal(r.mayRetry,false);
+ });
+}
 for(const variant of ['empty','step','list','extra','mismatch'])test('closed custody fallback stays blocked and restores QA: '+variant,async()=>{
  const x=await fixture({custody:true});x.setMode('fallback-'+variant);
  const r=await x.run();
