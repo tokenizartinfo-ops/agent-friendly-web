@@ -82,7 +82,7 @@ async function fixture(mode='normal'){
  }
  export {PrivateQaBootstrap};export default base;`;
  const built=await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'neutral',target:'es2022',
-  minifyWhitespace:true,minifyIdentifiers:true,keepNames:true,external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
+  minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:true,external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
   b.onResolve({filter:/^\.\/closed-rollback\.mjs$/},()=>({path:'base',namespace:'fixture'}));
   b.onResolve({filter:/^\.\/pre-entry-custody-context\.mjs$/},()=>({path:'context',namespace:'fixture'}));
   b.onLoad({filter:/[\\/]mcp-qa-finite-initial-custody-profile\.mjs$/},async ({path})=>{

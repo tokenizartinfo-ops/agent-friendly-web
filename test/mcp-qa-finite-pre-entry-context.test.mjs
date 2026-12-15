@@ -105,6 +105,20 @@ test('closed custody reads a historical restore as evidence only within its orig
  for(const stage of ['no_send_record','send_without_ack','ack_without_receipt']){
   const result=read({restoration:null,interrupted:{...interrupted,stage}});
   assert.equal(result.priorPreparation.interrupted.stage,stage);
+  const snapshot={...installed,restoration:null,interrupted:{...interrupted,stage},oauthJournalKeys};
+  assert.throws(()=>read(snapshot));
+  for(const ownerCleanupKeys of ['absent','identity','receipt']){
+   const inspect=()=>read({...snapshot,oauthJournalKeys:'reservation/close_ack/'+ownerCleanupKeys});
+   if(stage!=='ack_without_receipt'){assert.throws(inspect);continue;}
+   const observed=inspect();
+   assert.equal(observed.priorPreparation.restoration,null);
+   assert.deepEqual(observed.priorPreparation.interrupted,snapshot.interrupted);
+   assert.equal(observed.priorPreparation.oauthJournalKeys,'reservation/close_ack/'+ownerCleanupKeys);
+   assert.equal(observed.authorizesEffects,false);assert.equal(observed.mayRetry,false);
+  }
+  for(const bad of ['reservation/close_ack/restored','begin_send/close_ack/absent','reservation/close_ack','//','root/absent/identity/extra'])
+   assert.throws(()=>read({...snapshot,oauthJournalKeys:bad}));
+  assert.throws(()=>read({...installed,ownerCleanupKeys:'receipt'}));
   assert.equal(result.priorPreparation.restoration,null);
   assert.equal(result.mayRetry,false);
   assert.equal(result.authorizesEffects,false);
