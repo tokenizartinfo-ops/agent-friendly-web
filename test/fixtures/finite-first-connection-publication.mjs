@@ -274,8 +274,9 @@ export function extendFirstConnectionPublication(entry){
    }finally{clearTimeout(timer);}
    if(mode==='live-read-'+part)throw Error('SYN unavailable primary');
   }
-  let sendRecorded=false;
-  const joinPhase=()=>mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
+  let sendRecorded=false,enrollmentRecorded=false;
+  const joinPhase=()=>mode.startsWith('enrollment-join-')&&enrollmentRecorded&&!state.uploadAdmission||
+   mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
    mode.startsWith('ack-join-')&&state.activationAdmission&&!receiptRead||
    mode.startsWith('final-join-')&&state.activationAdmission&&receiptRead;
   const entered=new Set(),release=new Map();
@@ -292,7 +293,7 @@ export function extendFirstConnectionPublication(entry){
      if(release.size===3){state.sendJoined=true;for(const go of release.values())go();}
     });
    }finally{clearTimeout(timer);}
-   if(mode==='send-join-'+part||mode==='ack-join-'+part||mode==='final-join-'+part)throw Error('SYN unavailable during publication');
+   if(mode==='enrollment-join-'+part||mode==='send-join-'+part||mode==='ack-join-'+part||mode==='final-join-'+part)throw Error('SYN unavailable during publication');
   }
   let projectRelease,pointerRelease;
   const rendezvous=async part=>{
@@ -382,6 +383,7 @@ export function extendFirstConnectionPublication(entry){
     const result=await fn({get:(...a)=>get(tx.get,tx,a,'transaction',transactionId,currentReads),list:tx.list.bind(tx),put:async(k,v)=>{note('put-enter',k,v,'transaction',transactionId);const out=await tx.put(k,v);note('put-settled',k,v,'transaction',transactionId);currentValues.set(k,v);currentWrites.push(k);return out;}});
     return result;
    }]).then(value=>{writes=currentWrites;for(const key of writes){const raw=currentValues.get(key);
+    if(key==='afw.finite-preparation-cleanup.v1:enrollment')enrollmentRecorded=true;
     if(mode.startsWith('send-join-')&&key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':send')&&JSON.parse(raw).effect==='activation')sendRecorded=true;
     if(target(key))committedValues.set(key,raw);note('transaction-settled',key,raw,'transaction',transactionId);}if(currentWrites.length===0)for(const [key,raw]of currentReads)note('readback-transaction-settled',key,raw,'transaction',transactionId);return value;});
    return actual.then(async value=>{

@@ -76,7 +76,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'5e7d751f-b388-4dab-9557-8ffb2cb8803e');
+ assert.equal(pins.canary.deploymentId,'f35db5d9-a168-436e-ae59-c7e0548c8203');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -646,7 +646,7 @@ test('unused expired consent requires the exact predecessor, time window and sin
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.restoredId,'5e7d751f-b388-4dab-9557-8ffb2cb8803e');
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.notEqual(prior.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),true);
  assert.equal(isRestoredInstallation({...p}),false);
