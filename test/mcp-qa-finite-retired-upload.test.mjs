@@ -4,11 +4,11 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
-import {hashFinitePolicyEffectIdentity as effectId,encodeFinitePreparationRecord as encode,hashFinitePreparationRecord as digest} from '../lib/mcp-qa-finite-preparation-records.mjs';
+import {hashFiniteOwnerEvidence as evidence,hashFinitePolicyEffectIdentity as effectId,encodeFinitePreparationRecord as encode,hashFinitePreparationRecord as digest} from '../lib/mcp-qa-finite-preparation-records.mjs';
 import {sealFiniteOwnerCleanupRecord as seal,encodeFiniteOwnerCleanupRecord as cleanup,FINITE_OWNER_CLEANUP_PREFIX as owner} from '../lib/mcp-qa-finite-owner-cleanup-records.mjs';
 import {restoredPreparation} from '../lib/mcp-qa-finite-restored-history.mjs';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
@@ -561,14 +561,14 @@ test('interrupted authorization requires exactly one sealed primary row and no s
  await assert.rejects(read([]));await assert.rejects(read([valid,valid]));await assert.rejects(read([valid],{...p}));
 });
 
-test('interrupted authorization preserves all ten original issuer and SDK records without an ACK',async()=>{
- const p=interruptedAuthorizationHistory,r=p.reservedAt,c=p.alarmAt,t=p.fencedAt;
+function sealedReservation(p,scopes){
+ const r=p.reservedAt,c=p.alarmAt,t=p.fencedAt;
  const rows=new Map(),preconnectionId=h(1),actorId=h(2),enrollmentHash=h(3),requestHash=h(4),authorizationHash=h(5);
  const {sourceRevision,qaVersionId,capsuleHash,I0}=p;
  const shared={preconnectionId,sourceRevision,qaVersionId,capsuleHash,actorId,enrollmentHash,I0,C0:c,C1:c+180000};
  const person={subject:'test',projectId:'test',projectRevision:1,clientId:'test',resource:'https://delegated-canary.agentfriendlyweb.dev/mcp'};
  const identity=sealIssuer('Identity',{...shared,...person,authorizationHash,grantId:u(1),accessRealmHash:h(6),
-  requestedScopes:['afw:project:read'],consentExpiresAt:new Date(c).toISOString(),reservedAt:r});
+  requestedScopes:scopes,consentExpiresAt:new Date(c).toISOString(),reservedAt:r});
  const {identityHash}=identity;
  const key=(prefix,suffix)=>prefix+preconnectionId+':'+suffix;
  const put=(suffix,kind,values)=>{
@@ -599,6 +599,12 @@ test('interrupted authorization preserves all ten original issuer and SDK record
   originalRequestId:u(3),originalRequestHash:requestHash,bindingHash:requestHash,issuedAt:r-90,deadline:r+50});
  sdk('sdk_begin:observed','SdkObserved','sdk-observed',{sendHash:begin.recordHash,
   resultHash:hash('afw.finite-owner-sdk-begin-result.v1',{authorizationHash,requestHash}),observedAt:r-10,outcome:'resolved'});
+ return {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,key,put,ack,auth,opened};
+}
+
+test('interrupted authorization preserves all ten original issuer and SDK records without an ACK',async()=>{
+ const p=interruptedAuthorizationHistory;
+ const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,key,put,auth,opened}=sealedReservation(p,['afw:project:read']);
  const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...rows].filter(([k])=>k.startsWith(prefix))),
   archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{owner:{accessRealmHash:h(6)},expiresAt:c},
   material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},
@@ -632,4 +638,91 @@ test('a terminal fence with no consent cannot be substituted for a never-issued 
  write();assert.equal(interruptedAuthorizationCleanupCopies(w).length,2);
  assert.throws(()=>neverIssuedCleanupCopies(w));
  for(const k of Object.keys(facts)){write({[k]:w.receipt[k]});assert.throws(()=>interruptedAuthorizationCleanupCopies(w));}
+});
+
+test('unused expired consent requires the exact predecessor, time window and single-version chain',()=>{
+ const p=expiredConsentHistory,prior=interruptedAuthorizationHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7755879202);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,'5e7d751f-b388-4dab-9557-8ffb2cb8803e');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(prior.restoredId,pins.canary.deploymentId);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal('receiptHash' in p,true);
+ assert.equal('stateHash' in p,false);
+ assert.equal(p.receiptHash,'603cf18a5d8e7016e9987b9b9ef20882c102d496df27e1314091e0e3fc31cc00');
+ assert.equal(p.observedAt,1797385690405);
+ assert.equal(p.operationDeadline,1797384736960);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':'afw-finite-initial-'+msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyExpiredConsentChain(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyTimedReadChain(rows,version,t));
+ assert.throws(()=>verifyExpiredConsentChain(rows,version,t-1));
+ assert.throws(()=>verifyExpiredConsentChain(rows,{...version,id:prior.connectionVersionId},t));
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[1].annotations=r[0].annotations,r=>r[2].id=prior.activationId,
+  r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
+  r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyExpiredConsentChain(copy,version,t));
+ }
+});
+
+test('unused expired request needs its primary witness, exact journal and no grant or monitoring effects',async()=>{
+ const p=expiredConsentHistory,scopes=['afw:project:read','afw:evidence:read'];
+ const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth}=sealedReservation(p,scopes);
+ const consent={handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
+  client_id:person.clientId,resource:person.resource,scopes_json:JSON.stringify(scopes),expires_at:new Date(c).toISOString(),consumed_at:''};
+ const row={...barrier,...consent,consents:1,grants:0,events:0,tickets:0};
+ const primary=(results,proof=p)=>readSpentReservationBarrier({withSession(mode){
+  assert.equal(mode,'first-primary');
+  return {prepare(sql){
+   assert.match(sql,/LEFT JOIN delegated_consent_sessions c ON c.handle_hash=f.authorization_hash/);
+   return {bind(...args){assert.deepEqual(args,[p.I0,p.alarmAt]);return {all:async()=>({success:true,results})};}};
+  }};
+ }},()=>{},proof);
+ const original=await primary([row]);
+ assert.deepEqual(original,barrier);assert.ok(Object.isFrozen(original));
+ await assert.rejects(primary([]));await assert.rejects(primary([row,row]));await assert.rejects(primary([row],{...p}));
+ for(const k of ['consents','grants','events','tickets','reserved_at','fenced_at','forward_until','cleanup_until']){
+  await assert.rejects(primary([{...row,[k]:row[k]+1}]));
+ }
+ for(const edit of [{consents:0},{handle_hash:h(8)},{consumed_at:new Date(r).toISOString()},{kind:'other'},
+  {expires_at:new Date(c-1).toISOString()},{scopes_json:'["afw:project:read"]'}])await assert.rejects(primary([{...row,...edit}]));
+ ack('authorization',auth.recordHash,consent,r+40);
+ const linkKey='connection-authorization:'+authorizationHash;
+ const link={preconnectionId:shared.preconnectionId,authorizationHash,sourceRevision:p.sourceRevision,
+  subjectHash:evidence('subject',{accessRealmHash:h(6),subject:person.subject}),
+  projectRef:h(8),clientId:person.clientId,resource:person.resource,issuedAt:r+50,expiresAt:c};
+ rows.set(linkKey,encode('AuthorizationLink',link));
+ const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...rows].filter(([k])=>k.startsWith(prefix))),
+  archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{owner:{accessRealmHash:h(6)},expiresAt:c},
+  material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},ticket:{projectRef:h(8)},
+  activation:{receiptHash:h(7),completedAt:r-200},barrier:original,...extra});
+ const copies=await read();
+ assert.equal(copies.length,12);assert.equal(new Set(copies.map(v=>v[1])).size,12);
+ for(const [k,,raw] of copies)assert.equal(raw,rows.get(k));
+ for(const [k,v] of [...rows]){rows.delete(k);await assert.rejects(read());rows.set(k,v);}
+ await assert.rejects(read({barrier:{...original}}));
+ await assert.rejects(read({proof:interruptedAuthorizationHistory}));
+ for(const k of ['user_id','project_id','client_id','resource']){
+  await assert.rejects(read({barrier:await primary([{...row,[k]:'different'}])}));
+ }
+ for(const k of [I+shared.preconnectionId+':grant:send',S+shared.preconnectionId+':sdk_complete:send','connection-authorization:'+h(9)]){
+  rows.set(k,'foreign');await assert.rejects(read());rows.delete(k);
+ }
+ await assert.rejects(read({ticket:{projectRef:h(7)}}));
+ for(const edit of [{subjectHash:h(9)},{authorizationHash:h(9)},{issuedAt:r+39},{expiresAt:c-1}]){
+  rows.set(linkKey,encode('AuthorizationLink',{...link,...edit}));await assert.rejects(read());
+ }
+ rows.set(linkKey,encode('AuthorizationLink',link));
+ ack('authorization',auth.recordHash,{...consent,user_id:'wrong'},r+40);await assert.rejects(read());
+ ack('authorization',h(9),consent,r+40);await assert.rejects(read());
+ ack('authorization',auth.recordHash,consent,auth.deadline);await assert.rejects(read());
 });
