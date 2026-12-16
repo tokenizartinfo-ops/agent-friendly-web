@@ -1,6 +1,10 @@
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
-import {timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-finite-reserved-read.mjs';
+import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
+import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
+import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
+import {interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -506,4 +510,126 @@ test('closed read installation with a complete alarm receipt requires the exact 
   r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
   const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyTimedReadChain(copy,version,t));
  }
+});
+
+test('interrupted authorization with a sealed reservation requires the exact predecessor, time window and single-version chain',()=>{
+ const p=interruptedAuthorizationHistory,prior=timedReadHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7752967572);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,'882f2504-0e4a-4b74-817d-d157f11aef49');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(prior.restoredId,pins.canary.deploymentId);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal('receiptHash' in p,true);
+ assert.equal('stateHash' in p,false);
+ assert.equal(p.receiptHash,'e501bb31b6d0d51d043d1737e90392bbd36ae07aee9eb499d806b62d197b115d');
+ assert.equal(p.observedAt,1797377317589);
+ assert.equal(p.operationDeadline,1797376366967);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':'afw-finite-initial-'+msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyInterruptedAuthorizationChain(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyTimedReadChain(rows,version,t));
+ assert.throws(()=>verifyInterruptedAuthorizationChain(rows,version,t-1));
+ assert.throws(()=>verifyInterruptedAuthorizationChain(rows,{...version,id:prior.connectionVersionId},t));
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[1].annotations=r[0].annotations,r=>r[2].id=prior.activationId,
+  r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
+  r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyInterruptedAuthorizationChain(copy,version,t));
+ }
+});
+
+test('interrupted authorization requires exactly one sealed primary row and no side effects',async()=>{
+ const p=interruptedAuthorizationHistory;
+ const valid={reserved_at:p.reservedAt,fenced_at:p.fencedAt,forward_until:p.alarmAt,
+  cleanup_until:p.I0+1080000,consents:0,grants:0,events:0,tickets:0};
+ const read=(results,pin=p)=>readSpentReservationBarrier({withSession(mode){
+  assert.equal(mode,'first-primary');
+  return {prepare(){return {bind(...args){
+   assert.deepEqual(args,[p.I0,p.alarmAt]);return {all:async()=>({success:true,results})};
+  }}}};
+ }},()=>{},pin);
+ assert.equal((await read([valid])).fenced_at,p.fencedAt);
+ for(const key of Object.keys(valid))await assert.rejects(read([{...valid,[key]:valid[key]+1}]));
+ await assert.rejects(read([]));await assert.rejects(read([valid,valid]));await assert.rejects(read([valid],{...p}));
+});
+
+test('interrupted authorization preserves all ten original issuer and SDK records without an ACK',async()=>{
+ const p=interruptedAuthorizationHistory,r=p.reservedAt,c=p.alarmAt,t=p.fencedAt;
+ const rows=new Map(),preconnectionId=h(1),actorId=h(2),enrollmentHash=h(3),requestHash=h(4),authorizationHash=h(5);
+ const {sourceRevision,qaVersionId,capsuleHash,I0}=p;
+ const shared={preconnectionId,sourceRevision,qaVersionId,capsuleHash,actorId,enrollmentHash,I0,C0:c,C1:c+180000};
+ const person={subject:'test',projectId:'test',projectRevision:1,clientId:'test',resource:'https://delegated-canary.agentfriendlyweb.dev/mcp'};
+ const identity=sealIssuer('Identity',{...shared,...person,authorizationHash,grantId:u(1),accessRealmHash:h(6),
+  requestedScopes:['afw:project:read'],consentExpiresAt:new Date(c).toISOString(),reservedAt:r});
+ const {identityHash}=identity;
+ const key=(prefix,suffix)=>prefix+preconnectionId+':'+suffix;
+ const put=(suffix,kind,values)=>{
+  const v=sealIssuer(kind,{purpose:'afw.finite-preparation-issuer-'+kind.toLowerCase()+'.v1',...values});
+  rows.set(key(I,suffix),encodeIssuer(kind,v));return v;
+ };
+ const sdk=(suffix,kind,label,values)=>{
+  const v=sealSdk(kind,{purpose:'afw.finite-owner-'+label+'.v1',...values});
+  rows.set(key(S,suffix),encodeSdk(kind,v));return v;
+ };
+ const reservationHash=put('reservation','Reservation',{identity,requestHash,issuedAt:r,deadline:r+100}).recordHash;
+ const openRow={preconnection_id:preconnectionId,authorization_hash:authorizationHash,grant_id:u(1),
+  enrollment_hash:enrollmentHash,identity_hash:identityHash,reserved_at:r,forward_until:c,cleanup_until:c+180000,
+  fence_request_id:null,fenced_at:null};
+ const barrier={...openRow,fence_request_id:u(2),fenced_at:t};
+ const send=(operation,issuedAt)=>put(operation+':send','Send',{identityHash,reservationHash,operation,
+  requestId:operation==='close_fence'?u(2):null,issuedAt,deadline:issuedAt+100,
+  requestHash:operation==='close_fence'?hash('afw.finite-owner-cleanup-fence-request.v1',{identityHash}):
+   hash('afw.finite-owner-issuer-request.v1',{identityHash,operation})});
+ const ack=(operation,sendHash,row,observedAt)=>put(operation+':ack','Ack',{sendHash,observedAt,
+  rowHash:hash('afw.finite-preparation-issuer-row.v1',row),outcome:'applied'});
+ const opened=ack('open_fence',send('open_fence',r+10).recordHash,openRow,r+20);
+ const auth=send('authorization',r+30);
+ put('freeze','Freeze',{identityHash,reservationHash,frozenAt:c+100});
+ ack('close_fence',send('close_fence',t-10).recordHash,barrier,t+10);
+ const root=sdk('root','Root','issuer-root',{...shared,mVersionId:p.connectionVersionId,originalConnectionReceiptHash:h(7),createdAt:r-100});
+ const begin=sdk('sdk_begin:send','SdkSend','sdk-send',{rootHash:root.recordHash,operation:'sdk_begin',
+  originalRequestId:u(3),originalRequestHash:requestHash,bindingHash:requestHash,issuedAt:r-90,deadline:r+50});
+ sdk('sdk_begin:observed','SdkObserved','sdk-observed',{sendHash:begin.recordHash,
+  resultHash:hash('afw.finite-owner-sdk-begin-result.v1',{authorizationHash,requestHash}),observedAt:r-10,outcome:'resolved'});
+ const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...rows].filter(([k])=>k.startsWith(prefix))),
+  archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{owner:{accessRealmHash:h(6)},expiresAt:c},
+  material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},
+  activation:{receiptHash:h(7),completedAt:r-200},barrier,...extra});
+ const copies=await read();
+ assert.equal(copies.length,10);assert.equal(new Set(copies.map(v=>v[1])).size,10);
+ for(const [k,,raw] of copies)assert.equal(raw,rows.get(k));
+ for(const [k,v] of [...rows]){rows.delete(k);await assert.rejects(read());rows.set(k,v);}
+ for(const k of [key(I,'authorization:ack'),key(I,'grant:send'),key(S,'sdk_complete:send'),'connection-authorization:test']){
+  rows.set(k,'unexpected');await assert.rejects(read());rows.delete(k);
+ }
+ await assert.rejects(read({proof:reservedReadHistory}));
+ await assert.rejects(read({barrier:{...barrier,grant_id:u(2)}}));
+ for(const edit of [{issuedAt:r+15},{requestHash:h(9)},{identityHash:h(8)},{reservationHash:h(9)}]){
+  put('authorization:send','Send',{...auth,...edit});await assert.rejects(read());
+ }
+ put('authorization:send','Send',auth);
+ put('open_fence:ack','Ack',{...opened,rowHash:h(9)});await assert.rejects(read());
+});
+
+test('a terminal fence with no consent cannot be substituted for a never-issued cleanup',()=>{
+ const w=witness(),c=w.capsule;
+ const row={preconnection_id:c.preconnectionId,forward_until:c.C0,cleanup_until:c.C1,fenced_at:c.C0+1,fence_request_id:u(1)};
+ w.barrier=row;
+ assert.throws(()=>interruptedAuthorizationCleanupCopies(w));
+ const rowHash=hash('afw.finite-preparation-issuer-row.v1',row);
+ const facts={fenceHash:hash('afw.finite-owner-cleanup-fence-facts.v1',{status:'fenced',row,rowHash}),
+  grantFactHash:hash('afw.finite-owner-cleanup-grant-facts.v1',{status:'absent_after_terminal_fence',barrierHash:rowHash}),
+  noticeFactHash:hash('afw.finite-owner-cleanup-notice-facts.v1',{status:'no_original_consent',barrierHash:rowHash})};
+ const write=edit=>w.closure.set(w.own+'receipt',cleanup('Receipt',seal('Receipt',{...w.receipt,...facts,...edit})));
+ write();assert.equal(interruptedAuthorizationCleanupCopies(w).length,2);
+ assert.throws(()=>neverIssuedCleanupCopies(w));
+ for(const k of Object.keys(facts)){write({[k]:w.receipt[k]});assert.throws(()=>interruptedAuthorizationCleanupCopies(w));}
 });
