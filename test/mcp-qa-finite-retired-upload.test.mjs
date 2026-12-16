@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -124,7 +124,7 @@ function ackFixture(p=ackHistory){
   const identityHash=effectId({kind:'connection',stage:'connection',preconnectionId,sourceRevision,effect});
   const send={purpose:'afw.finite-connection-send.v1',preconnectionId,sourceRevision,stage:'connection',effect,contextHash,requestHash:h(7),
     baselineVersionId:p.versionId,baselineDeploymentId:p.activationId,issuedAt,deadline:issuedAt+5000};
-  if(p===unacknowledgedRead&&effect==='activation'){
+  if((p===unacknowledgedRead||p===inactiveRead222)&&effect==='activation'){
    const {method,path,body}=describeFiniteCanaryPolicyActivation(p.connectionVersionId);
    send.requestHash=hash('afw.finite-policy-request.v1',{method,path,body,baselineVersionId:p.versionId,baselineDeploymentId:p.activationId});
    effects.set(prefix+identityHash+':send',encode('ConnectionSend',send));
@@ -254,8 +254,9 @@ test('installed connection requires the four observed deployments, closed QA and
  }
 });
 
-test('a recorded activation send cannot substitute for any acknowledgment or grant',()=>{
- const p=unacknowledgedRead,x=restoredReadFixture(p),rows=new Map([...x.effects,...x.closure]);
+for(const [p,prior] of [[unacknowledgedRead,installedReadHistory],[inactiveRead222,interruptedReadHistory]]){
+test('a recorded activation send cannot substitute for any acknowledgment or grant '+p.commandId,()=>{
+ const x=restoredReadFixture(p),rows=new Map([...x.effects,...x.closure]);
  const copies=ackHistoryCopies(x);
  assert.equal(copies.length,6);
  assert.ok(copies.some(([,d])=>d==='history:spent-activation-send'));
@@ -276,8 +277,8 @@ test('a recorded activation send cannot substitute for any acknowledgment or gra
   const y=restoredReadFixture(p);mutate(y);assert.throws(()=>ackHistoryCopies(y));
  }
 });
-test('only the exact closed timeline without a connection deployment can retire the unacknowledged send',()=>{
- const p=unacknowledgedRead,prior=installedReadHistory,t=p.I0+1080001;
+test('only the exact closed timeline without a connection deployment can retire the unacknowledged send '+p.commandId,()=>{
+ const verify=(r,c,at)=>verifyUnacknowledgedRead(r,c,at,p),t=p.I0+1080001;
  const v={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
  const rows=[
   [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
@@ -285,16 +286,20 @@ test('only the exact closed timeline without a connection deployment can retire 
   [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
  ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
   versions:[{version_id,percentage:100}],annotations:{'workers/message':'afw-finite-initial-'+msg}}));
- assert.deepEqual(verifyUnacknowledgedRead(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
- assert.throws(()=>verifyUnacknowledgedRead(rows,v,t-1));
- assert.throws(()=>verifyUnacknowledgedRead(rows,{...v,urls:['unexpected']},t));
- assert.throws(()=>verifyUnacknowledgedRead(rows,{...v,id:p.versionId},t));
+ assert.deepEqual(verify(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyUnacknowledgedRead(rows,v,t,{...p}));
+ assert.throws(()=>verifyUnacknowledgedRead(rows,v,t,p===inactiveRead222?unacknowledgedRead:inactiveRead222));
+ assert.throws(()=>verify(rows,v,t-1));
+ assert.throws(()=>verify(rows,{...v,urls:['unexpected']},t));
+ assert.throws(()=>verify(rows,{...v,id:p.versionId},t));
  for(const mutate of [r=>r.pop(),r=>r.splice(1,0,r[1]),r=>r[2].id=p.activationId,r=>r[1].annotations={},
   r=>r[0].versions[0].percentage=99,r=>r[1].versions[0].version_id=p.connectionVersionId,
   r=>r[1].versions.push({version_id:p.connectionVersionId,percentage:1}),r=>r[0].created_on=p.activationAt]){
-  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyUnacknowledgedRead(r,v,t));
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verify(r,v,t));
  }
 });
+}
+
 
 test('only the original alarm and exact restored chain qualify the expired preparation form',()=>{
  const p=expiredFormHistory,prior=unacknowledgedRead,t=p.I0+1080001;
