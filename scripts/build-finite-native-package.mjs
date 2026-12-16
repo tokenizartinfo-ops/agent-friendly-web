@@ -88,7 +88,9 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
     resolve(args.importer)===resolve(cwd,'lib/mcp-qa-finite-stage-work.mjs')
      ?{path:resolve(args.resolveDir,args.path),sideEffects:false}:undefined);
   }}],
-  legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:true,metafile:true});
+  // Preserve the checked export and RPC names, without runtime name helpers for
+  // every private function in this read-only probe. Live packages are separate.
+  legalComments:'none',sourcemap:false,minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:false,metafile:true});
  const outputs=Object.values(compiled.metafile.outputs);
  if(outputs.length!==1||compiled.outputFiles.length!==1||!compiled.metafile.inputs[custodyProbeEntry]||
     !compiled.metafile.inputs['lib/mcp-qa-finite-initial-custody-profile.mjs'])fail();
