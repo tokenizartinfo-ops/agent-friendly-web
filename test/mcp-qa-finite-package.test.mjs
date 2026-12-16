@@ -736,6 +736,21 @@ test('first QA publisher CLI restores its owned credential-changing deployment a
 for(const mode of ['readback','activation-unknown','expired','restore-unknown'])test('first QA publisher CLI '+mode+' restores only owned QA without replay',async()=>{
  const x=await admittedCandidateFixture(true);try{x.state.mode=mode;const r=await x.run();assert.notEqual(r.status,'verified',JSON.stringify(r));assert.equal(r.publicationVerified,false);assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.mayRetry,false);if(mode.includes('unknown'))assert.equal(r.uncertain,true);}finally{await x.close();}
 });
+for(const [mode,stage] of [['inactive-source-margin','inactive_source_margin'],['activation-margin','activation_margin']]){
+ test('first QA publisher holds inactive QA when the write margin is crossed at '+stage,async()=>{
+  const x=await admittedCandidateFixture(true);x.state.mode=mode;
+  try{
+   const result=await x.run();
+   assert.equal(result.status,'blocked');
+   assert.equal(result.stage,stage);
+   assert.deepEqual(x.posts,{upload:1,activate:0,restore:0});
+   assert.deepEqual(result.publicationVersionReadFailures,[]);
+   assert.equal(result.finalClosedVerified,true);
+   assert.equal(result.mayRetry,false);
+   assert.equal(result.authorizesEffects,false);
+  }finally{await x.close();}
+ });
+}
 test('first QA publisher finishes read-only verification inside the original window after the write margin',async()=>{
  const x=await admittedCandidateFixture(true);x.state.mode='final-readback-margin';
  try{
