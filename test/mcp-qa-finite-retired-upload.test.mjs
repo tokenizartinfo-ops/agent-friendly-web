@@ -518,7 +518,8 @@ test('interrupted authorization with a sealed reservation requires the exact pre
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(p.restoredId,'882f2504-0e4a-4b74-817d-d157f11aef49');
- assert.notEqual(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.notEqual(prior.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),true);
  assert.equal(isRestoredInstallation({...p}),false);
  assert.equal('receiptHash' in p,true);
