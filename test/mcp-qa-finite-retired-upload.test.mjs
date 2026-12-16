@@ -76,7 +76,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
- assert.equal(pins.canary.deploymentId,'f35db5d9-a168-436e-ae59-c7e0548c8203');
+ assert.equal(pins.canary.deploymentId,'cbfa9bae-96a7-48a1-b574-4db78848b281');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -732,6 +732,7 @@ test('the interrupted December 16 read needs the exact closed chain and no new a
  assert.equal(p.commandId,7772803759);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'f35db5d9-a168-436e-ae59-c7e0548c8203');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.stateHash,'d0dbb5d0b02e0e6e4d329991d71c5d40fdfeb2c8dec49c7c9c7e3b308ef44278');
  assert.equal('receiptHash' in p,false);
  assert.equal(isRestoredInstallation(p),false);
