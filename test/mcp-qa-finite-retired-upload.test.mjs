@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -725,4 +725,49 @@ test('unused expired request needs its primary witness, exact journal and no gra
  ack('authorization',auth.recordHash,{...consent,user_id:'wrong'},r+40);await assert.rejects(read());
  ack('authorization',h(9),consent,r+40);await assert.rejects(read());
  ack('authorization',auth.recordHash,consent,auth.deadline);await assert.rejects(read());
+});
+
+test('the interrupted December 16 read needs the exact closed chain and no new authority',()=>{
+ const p=interruptedReadHistory,prior=expiredConsentHistory,t=p.I0+1080001;
+ assert.equal(p.commandId,7772803759);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'f35db5d9-a168-436e-ae59-c7e0548c8203');
+ assert.equal(p.stateHash,'d0dbb5d0b02e0e6e4d329991d71c5d40fdfeb2c8dec49c7c9c7e3b308ef44278');
+ assert.equal('receiptHash' in p,false);
+ assert.equal(isRestoredInstallation(p),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':'afw-finite-initial-'+msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyAckHistory(rows,version,t,p),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyAckHistory(rows,version,t-1,p));
+ for(const foreign of [ackHistory,restoredAckHistory,prior,{...p}])assert.throws(()=>verifyAckHistory(rows,version,t,foreign));
+ assert.throws(()=>verifyAckHistory(rows,{...version,urls:['unexpected']},t,p));
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[1].annotations=r[0].annotations,r=>r[2].id=prior.activationId,
+  r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},r=>r[2].created_on=p.connectionAt,
+  r=>r[0].versions[0].percentage=0,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyAckHistory(copy,version,t,p));
+ }
+});
+
+test('the two acknowledgments cannot be upgraded into receipts or moved to another plan',()=>{
+ const p=interruptedReadHistory,fixture=()=>{
+  const x=ackFixture(p);
+  Object.assign(x.plan,{baselineVersionId:p.baselineVersionId,baselineDeploymentId:p.baselineDeploymentId});
+  x.restoration=null;
+  return x;
+ };
+ const x=fixture(),original=new Map([...x.effects,...x.closure]),copies=ackHistoryCopies(x);
+ assert.equal(copies.length,6);
+ assert.ok(copies.every(([key,dest,raw])=>original.get(key)===raw&&!dest.includes('receipt')));
+ assert.deepEqual(new Map([...x.effects,...x.closure]),original);
+ for(const edit of [v=>v.proof={...p},v=>v.restoration={receiptHash:h(6)},v=>v.plan.baselineDeploymentId=u(4),
+  v=>v.restoreAck.deploymentId=u(7),v=>v.effects.set('extra:receipt','{}'),v=>v.closure.set('extra','{}'),
+  v=>v.effects.delete([...v.effects.keys()][1]),v=>v.ticketUse.consumedAt=p.alarmAt]){
+  const y=fixture();edit(y);assert.throws(()=>ackHistoryCopies(y));
+ }
 });
