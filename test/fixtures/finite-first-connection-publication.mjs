@@ -347,7 +347,16 @@ export function extendFirstConnectionPublication(entry){
      const bind=statement.bind;
      statement.bind=(...values)=>{
       const bound=Reflect.apply(bind,statement,values),method=part==='notice'?'all':'first',read=bound[method];
-      bound[method]=async(...args)=>{await pendingRead(part,session);return Reflect.apply(read,bound,args);};
+      bound[method]=async(...args)=>{
+       await pendingRead(part,session);
+       const result=await Reflect.apply(read,bound,args);
+       if(mode==='enrollment-join-malformed-'+part&&!state.badSchema){
+        state.badSchema=part;
+        if(part==='issuer')return {...result,sql:'CREATE TABLE wrong_table (id TEXT)'};
+        if(part==='notice')return {...result,results:[{type:'table',name:'wrong_table',tbl_name:'wrong_table',sql:'CREATE TABLE wrong_table (id TEXT)'}]};
+       }
+       return result;
+      };
       return bound;
      };
     }
