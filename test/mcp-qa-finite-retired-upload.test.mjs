@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -776,5 +776,39 @@ test('the two acknowledgments cannot be upgraded into receipts or moved to anoth
   v=>v.restoreAck.deploymentId=u(7),v=>v.effects.set('extra:receipt','{}'),v=>v.closure.set('extra','{}'),
   v=>v.effects.delete([...v.effects.keys()][1]),v=>v.ticketUse.consumedAt=p.alarmAt]){
   const y=fixture();edit(y);assert.throws(()=>ackHistoryCopies(y));
+ }
+});
+
+test('manual safety rollback 7784133464 archives one chain without implying an alarm receipt',()=>{
+ const p=manualRead224,prior=inactiveRead222,t=Date.parse(p.recoveredAt)+1;
+ assert.ok(Object.isFrozen(p));
+ assert.equal(p.commandId,7784133464);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'4a0d9fef-3429-4e82-8191-44e646672e0b');
+ assert.equal(p.sourceRevision,'798080f14f46bc43decd544da6b36c711268e7c7');
+ assert.equal(p.connectionVersionId,'9ced5595-8c49-4e18-9fd2-2ed04276d8fb');
+ assert.equal(p.alarmAt,p.I0+900000);
+ assert.equal('receiptHash' in p,false);
+ assert.equal(isRestoredInstallation(p),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'AFW manual safety rollback 7784133464 to closed 166'],
+  [p.connectionId,p.connectionVersionId,p.connectionAt],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,number:224,created_on:p.connectionCreatedOn,urls:[]};
+ assert.deepEqual(verifyManualRead224(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyManualRead224(rows,version,t-1));
+ assert.throws(()=>verifyManualRead224(rows,version,NaN));
+ for(const edit of [{number:223},{id:p.versionId},{created_on:p.createdOn},{urls:['unexpected']}]){
+  assert.throws(()=>verifyManualRead224(rows,{...version,...edit},t));
+ }
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[0].annotations={},r=>r[0].annotations['workers/message']='afw-finite-initial-restore-'+p.planHash,
+  r=>r[1].annotations=r[0].annotations,r=>r[2].annotations={},r=>r[3].annotations={},
+  r=>r[1].versions[0].version_id=p.versionId,r=>r[2].id=prior.activationId,r=>r[3].id=prior.baselineDeploymentId,
+  r=>r[2].created_on=p.connectionAt,r=>r[0].versions[0].percentage=0,r=>r[0].strategy='random',
+  r=>r[0].versions.push(r[1].versions[0]),r=>r.pop(),r=>r.push(r[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyManualRead224(copy,version,t));
  }
 });
