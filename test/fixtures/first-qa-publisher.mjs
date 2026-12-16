@@ -102,6 +102,10 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
    return primary(url,init);
   }
   if(p.includes('/workflows/')&&p.endsWith('/'+evidence.custody.workflowInstanceId)||p.endsWith('/deployments/'+evidence.restoration.id))return primary(url,init);
+  if(state.mode==='activation-margin'&&init.method==='GET'&&posts.upload===1&&!posts.activate&&
+     p.endsWith('/afw-own-qa-private-confirmation/instances'))f.wall=Date.parse(event.comment.created_at)+121000;
+  if(state.mode==='inactive-source-margin'&&init.method==='GET'&&posts.upload===1&&!posts.activate&&
+     p.endsWith('/'+q.name+'/deployments'))f.wall=Date.parse(event.comment.created_at)+121000;
   if(init.method==='GET'&&(p.includes('/'+resources.pin.name+'/')||p.endsWith('/afw-own-qa-private-confirmation')||p.endsWith('/afw-own-qa-private-confirmation/instances'))){resources.state.mode=state.mode.startsWith('resource-')?state.mode.slice(9):state.mode.startsWith('post-resource-')&&f.version===candidate?state.mode.slice(14):'normal';const r=await resources.read(p.slice('/client/v4/accounts/85d0d5dadac3341a564f22ce885e9eec'.length),Object.fromEntries(u.searchParams));return new Response(JSON.stringify({success:true,errors:[],messages:[],result:r.value,...r.info?{result_info:r.info}:{}}),{headers:{date:new Date(f.wall).toUTCString(),'content-type':'application/json'}});}
   if(init.method==='GET'&&p.endsWith('/deployments/'+activationDeploymentId)){
    const d=structuredClone(custodyDeployment);
@@ -183,5 +187,5 @@ export async function firstQaPublisherFixture(staging,archive,evidence){
   return f.fetch(url,init);
  };
  const transport=globalThis.fetch,realNow=Date.now;
- return {f,base,posts,state,event,failure:api.publicationFailureReceipt,async run(prepareOnly=false){if(state.mode==='final-readback-margin')f.wall=Date.parse(event.comment.created_at)+115000;Date.now=()=>['expired','final-readback-margin'].includes(state.mode)?f.wall:realNow();Object.assign(process.env,{GITHUB_EVENT_PATH:base.eventPath,GITHUB_JOB:'publish',GITHUB_ACTION:'first_qa_candidate_once',GITHUB_RUN_ID:'456',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',AFW_R2_CANDIDATE_READ_URL:base.r2,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token-for-first-publisher'});globalThis.fetch=transport;return api.runQaFirstCandidatePublisherCli({prepareOnly});},close:()=>{Date.now=realNow;return base.close();}};
+ return {f,base,posts,state,event,failure:api.publicationFailureReceipt,async run(prepareOnly=false){const margin=['activation-margin','inactive-source-margin','final-readback-margin'].includes(state.mode);if(margin)f.wall=Date.parse(event.comment.created_at)+(state.mode==='final-readback-margin'?115000:119000);Date.now=()=>(state.mode==='expired'||margin)?f.wall:realNow();Object.assign(process.env,{GITHUB_EVENT_PATH:base.eventPath,GITHUB_JOB:'publish',GITHUB_ACTION:'first_qa_candidate_once',GITHUB_RUN_ID:'456',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:staging.sourceRevision,GITHUB_REPOSITORY:'tokenizartinfo-ops/agent-friendly-web',GITHUB_REPOSITORY_ID:'1347578006',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'issue_comment',AFW_R2_CANDIDATE_READ_URL:base.r2,GITHUB_TOKEN:'SYN-github-token',AFW_QA_CLOSED_TOKEN:'SYN-gha-token-for-first-publisher'});globalThis.fetch=transport;return api.runQaFirstCandidatePublisherCli({prepareOnly});},close:()=>{Date.now=realNow;return base.close();}};
 }
