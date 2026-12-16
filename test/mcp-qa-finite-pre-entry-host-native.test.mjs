@@ -25,6 +25,8 @@ test('fixed host wrapper source exists',()=>assert.equal(hasWrapper,true));
 test('production custody template fits the closed controller admission limit',async()=>{
  const {content,descriptor}=await compileQaCustodyProbeTemplate(process.cwd(),source,'b'.repeat(40));
  assert.equal(content.length,descriptor.module.bytes);
+ assert.deepEqual(descriptor.module.exports,['IndependentClosure','PrivateQaBootstrap','PrivateQaNamedConfirmation','PrivateQaPreregistration','default']);
+ assert.equal(descriptor.authorizesEffects,false);
  assert.ok(content.length<=131072,'custody template must stay within the existing controller limit');
 });
 const hostTest=hasWrapper?test:test.skip;
@@ -82,7 +84,7 @@ async function fixture(mode='normal'){
  }
  export {PrivateQaBootstrap};export default base;`;
  const built=await build({stdin:{contents:entry,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'neutral',target:'es2022',
-  minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:true,external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
+  minifyWhitespace:true,minifyIdentifiers:true,minifySyntax:true,keepNames:false,external:['node:*','cloudflare:*'],plugins:[{name:'synthetic-base-and-context',setup(b){
   b.onResolve({filter:/^\.\/closed-rollback\.mjs$/},()=>({path:'base',namespace:'fixture'}));
   b.onResolve({filter:/^\.\/pre-entry-custody-context\.mjs$/},()=>({path:'context',namespace:'fixture'}));
   b.onLoad({filter:/[\\/]mcp-qa-finite-initial-custody-profile\.mjs$/},async ({path})=>{
