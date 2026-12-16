@@ -24,6 +24,10 @@ test('original alarm closes an installed read without OAuth under sustained prov
  assert.equal(f.activations.length,2);
  assert.equal(await f.stub.alarmInfo(),plan.C0);
  assert.equal(row(before,'restore-send'),null);
+ // The original closed version predates the fixture's two uploads. As in
+ // checkpoint recovery, seed the provider from the original cold metadata.
+ assert.equal(f.x.metadata.id,plan.baselineVersionId);
+ f.providerRegistry.versions[plan.baselineVersionId]=structuredClone(f.x.metadata);
  f.cleanupRestorePlan=plan;
  // Every provider GET (including all inventory pages) has network latency.
  // Do not replace the clock, native transport or the original alarm lease.
