@@ -310,10 +310,14 @@ async function ioWait(f,predicate){
  assert.fail('native I/O barrier did not settle within 8s');
 }
 function assertIoOrder(rows){
- // Entry, approve resolution, complete resolution and final redirect.
+ // Six complete pairs: entry, approve and complete resolution, both sides
+ // of the independent SDK grant lookup, then the final redirect.
  const modules=rows.filter(r=>r.category==='qa-version').map(r=>r.snapshot);
  const last=rows.at(-1).snapshot;
- assert.equal(modules.length,8);
+ assert.equal(modules.length,12);
+ for(const k of ['m-initial-version','m-current-version']){
+  assert.deepEqual(rows.filter(r=>r.category===k).map(r=>r.snapshot),modules,k);
+ }
  assert.deepEqual(modules.slice(0,2),[1,2]);
  assert.deepEqual(modules.slice(-2),[last-1,last]);
  for(let n=0;n<modules.length;n+=2)assert.equal(modules[n]+1,modules[n+1]);

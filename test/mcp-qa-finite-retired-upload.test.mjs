@@ -77,7 +77,8 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(ackHistory.baselineVersionId,pins.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
  assert.notEqual(pins.canary.deploymentId,'cbfa9bae-96a7-48a1-b574-4db78848b281');
- assert.equal(pins.canary.deploymentId,'4a0d9fef-3429-4e82-8191-44e646672e0b');
+ assert.notEqual(pins.canary.deploymentId,'4a0d9fef-3429-4e82-8191-44e646672e0b');
+ assert.equal(pins.canary.deploymentId,'d96c24ff-b347-47c9-be2f-7ab7a2ac391c');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
