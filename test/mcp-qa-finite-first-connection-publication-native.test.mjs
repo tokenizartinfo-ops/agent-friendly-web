@@ -787,3 +787,32 @@ for(const variant of ['ok','project'])test('a final check cannot erase a durable
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,1);
  }finally{await r.body?.cancel();}
 });
+
+test('original alarm closes an installed read without OAuth under sustained provider latency',{timeout:120000},async t=>{
+ const f=await fixture(t,{ownerCleanup:true,cleanupCheckpoint:true});
+ const response=await approveFirstConnection(f);
+ assert.equal(response.status,200);await response.body?.cancel();await firstSettled(f);
+ const prefix='afw.finite-initial-cleanup.v1:';
+ const row=(rows,suffix)=>JSON.parse(rows.find(([k])=>k===prefix+suffix)?.[1]??'null');
+ const before=await plain(f.stub.snapshot()),plan=row(before,'plan');
+ assert.equal(f.activations.length,2);
+ assert.equal(await f.stub.alarmInfo(),plan.C0);
+ assert.equal(row(before,'restore-send'),null);
+ f.cleanupRestorePlan=plan;
+ // Every provider GET (including all inventory pages) has network latency.
+ // Do not replace the clock, native transport or the original alarm lease.
+ f.ioDelay=380;
+ const start=f.providerRegistry.requests.length;
+ const result=await plain(f.alarmAt(plan.C0+1));
+ const rows=await plain(f.stub.snapshot()),requests=f.providerRegistry.requests.slice(start);
+ const state=row(rows,'state'),receipt=row(rows,'receipt'),ack=row(rows,'restore-ack');
+ assert.equal(result.status,'restored',JSON.stringify({state:state.status,reads:requests.length,restores:f.restores.length}));
+ assert.equal(state.status,'complete');assert.equal(state.deliveries,1);
+ assert.equal(f.restores.length,1);assert.equal(requests.filter(r=>r.method==='POST').length,1);
+ assert.equal(f.providerRegistry.pointer.versions[0].version_id,plan.baselineVersionId);
+ assert.equal(receipt.deploymentId,ack.deploymentId);assert.equal(receipt.restoreAckHash,ack.recordHash);
+ assert.equal(receipt.planHash,plan.recordHash);assert(receipt.observedAt<plan.C0+60000);
+ assert.equal(await f.stub.alarmInfo(),null);
+ const owner=rows.filter(([k])=>k.startsWith('afw.finite-owner-cleanup.v1:')&&k.endsWith(':receipt'));
+ assert.equal(owner.length,1);assert.equal(JSON.parse(owner[0][1]).businessAccessClosed,true);
+});
