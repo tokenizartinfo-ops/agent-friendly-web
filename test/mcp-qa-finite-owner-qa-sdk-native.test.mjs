@@ -481,6 +481,11 @@ test('OAuth GET separates reservation and authorization from the original paired
  }
  assert.equal(state.active,0);
  assert.equal(state.rows.filter(row=>row.category==='qa-deployment').length,32);
+ // Every primary reads schema + fence and the notice schema. After the
+ // reservation, each must also read consent, grant, tickets and events.
+ assert(state.overlappedFences>0,'sealed GET overlaps fresh D1 reads with provider reads');
+ assert.equal(state.factualFirst,96);
+ assert.equal(state.factualAll,64);
  assert(!rows.some(([k])=>k.startsWith(prefix+'grant:')));
 },{observed:false,io:true}));
 
@@ -519,3 +524,22 @@ test('sealed consent GET declines deployment drift on the same immutable version
   await pending.then(async r=>{if(r.body&&!r.body.locked)await r.body.cancel();},()=>{});
  }
 },{observed:false,io:true}));
+
+for(const failedRead of ['fence','events']){
+ test('sealed GET refuses failed '+failedRead+' read after SQL consent and drains the provider pair',{timeout:60000},()=>world(async f=>{
+  // Primaries 29 and 30 follow the authorization ACK. No form may escape
+  // even if the active deployment and both credentials were verified.
+  await f.stub.ioConfigure({fail:failedRead,failAt:30});
+  const response=await f.get();
+  assert.equal(response.status,503);
+  assert.equal(response.headers.get('Location'),null);
+  assert.doesNotMatch(await response.text(),/<form|name="handle"/);
+  const state=await ioWait(f,s=>s.active===0);
+  assert.equal(state.snapshots,30);
+  assert.equal(state.rows.filter(r=>r.snapshot===30&&r.outcome==='fulfilled').length,4);
+  const rows=await plain(f.stub.snapshot());
+  assert(rows.some(([key])=>key.endsWith(':authorization:ack')));
+  assert(!rows.some(([key])=>key.startsWith('connection-authorization:')||key.endsWith(':sdk_approve:send')||key.endsWith(':grant:send')));
+  assert.equal((await plain(f.stub.sdkGrants())).length,f.history.length);
+ },{observed:false,io:true}));
+}
