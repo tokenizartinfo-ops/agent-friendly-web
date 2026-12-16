@@ -235,6 +235,21 @@ test('compact provider receipt at owner connection matches the active deployment
  finally{await response.body?.cancel();}
 });
 
+for(const variant of ['ok','issuer','notice','project'])test('pre-upload owner checks join distinct primary sessions after enrollment: '+variant,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('enrollment-join-'+variant);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState()),probe=await readFirstConnectionProbe(f);
+  assert.equal(seen.sendJoined,true,'all three independent reads started before any one could finish');
+  for(const part of ['issuer','notice','project'])assert(seen.sendsObserved[part]>=1,part);
+  assert.equal(r.status,variant==='ok'?200:503);
+  assert.equal(f.uploads.length,variant==='ok'?2:1);
+  assert.equal(f.activations.length,variant==='ok'?2:1);
+  assert.equal(receipts(probe).length,variant==='ok'?1:0);
+  if(variant!=='ok')assert.equal(effectRows(probe).length,0,'no upload or activation SEND after failed read');
+ }finally{await r.body?.cancel();}
+});
+
 for(const variant of ['ok','pointer','project'])test('post-upload pointer and project are both required before activation: '+variant,{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('project-pointer-'+variant);
  const r=await approveFirstConnection(f);
