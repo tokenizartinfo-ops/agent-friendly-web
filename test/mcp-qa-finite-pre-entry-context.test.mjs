@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {QA_CLOUD_CLOSED_PINS} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
 import historical from '../scripts/mcp-qa-legacy-historical-context.json' with {type:'json'};
-import {createQaPreEntryCustodyContext,readQaPreEntryCustodyContext,renderQaPreEntryCustodyModule,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
+import {QA_PRE_ENTRY_CUSTODY_MAX_BYTES,createQaPreEntryCustodyContext,readQaPreEntryCustodyContext,renderQaPreEntryCustodyModule,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
 
 const window={sourceRevision:'b'.repeat(40),releaseZipSha256:'a'.repeat(64),startAt:1000,expiresAt:61000};
 
@@ -210,4 +210,33 @@ test('only the fixed archived guard may verify the retired version identity',asy
  assert.throws(()=>validateQaPreEntryCustodyReceipt({output,context,qaVersionId:output.qaVersionId,
   observedFrom:Date.parse(archive.workflowStartedAt),readAt:Date.parse(archive.workflowEndedAt)}));
  assert.throws(()=>assertArchivedOldGuardReceipt({...archive,observation:{...output,observationId:context.id}}));
+});
+
+test('full v3 closed OAuth journal fits the bounded transport and keeps strict field checks',()=>{
+ const {output}=custodyReceipt();
+ const I0=1800000000000,startAt=I0+1100000,observedAt=startAt+200;
+ const context=createQaPreEntryCustodyContext({...window,startAt,expiresAt:startAt+100000});
+ const role={status:'active',expiresAt:new Date(startAt+120000).toISOString(),notBefore:null};
+ const base={...output,observationId:context.id,observedAt,reader:role,publisher:role,
+  githubRead:{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200},
+  historicalGrant:{controlHash:historical.controlHash,cancellationVerified:true,revocationVerified:true},
+  priorPreparation:{entry:{entryHash:'1'.repeat(64),commandId:7000000000,sourceRevision:'c'.repeat(40),
+   initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0,operationDeadline:I0+25000},
+   claimHash:'2'.repeat(64),materialHash:'3'.repeat(64),materialRowsPresent:true,materialAcknowledged:true,
+   capsulePresent:true,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+   armReceiptPresent:true,alarmAt:null,readUpload:'ack',readJournal:'receipt',
+   restoration:{deploymentId:'77777777-7777-4777-8777-777777777777',observedAt:I0+920000,
+    planHash:'4'.repeat(64),capsuleHash:'5'.repeat(64),receiptHash:'6'.repeat(64)},
+   oauthJournalKeys:'authorization_send/close_ack/receipt'}};
+ const read=wire=>validateQaPreEntryCustodyReceipt({output:wire,context,qaVersionId:candidateVersionId,
+  observedFrom:startAt+100,readAt:startAt+300});
+ const raw=JSON.stringify(base),bytes=Buffer.byteLength(raw);
+ assert(bytes>2048&&bytes<QA_PRE_ENTRY_CUSTODY_MAX_BYTES);
+ assert.deepEqual(read(raw),base);
+ const boundary=raw+' '.repeat(QA_PRE_ENTRY_CUSTODY_MAX_BYTES-bytes);
+ assert.deepEqual(read(boundary),base);
+ assert.throws(()=>read(boundary+' '));
+ assert.throws(()=>read(JSON.stringify({...base,authorizesEffects:true})));
+ assert.throws(()=>read(JSON.stringify({...base,extra:'unsupported'})));
+ assert.throws(()=>read(raw.replace('authorization_send','authorization_unknown')));
 });

@@ -1,6 +1,6 @@
 import {IndependentClosure as BaselineClosure,PrivateQaBootstrap as BaselineBootstrap} from './closed-rollback.mjs';
 import {custodyContext} from './pre-entry-custody-context.mjs';
-import {QA_PRE_ENTRY_CUSTODY_RECEIPT_PURPOSE as purpose,readQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
+import {QA_PRE_ENTRY_CUSTODY_MAX_BYTES,QA_PRE_ENTRY_CUSTODY_RECEIPT_PURPOSE as purpose,readQaPreEntryCustodyContext,validateQaPreEntryCustodyReceipt} from '../lib/mcp-qa-finite-pre-entry-context.mjs';
 import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import {QA_GITHUB_READ_BINDING,observeClosedQaGithubRead} from '../lib/mcp-qa-github-read.mjs';
 import {readFinitePreEntryCustody} from '../lib/mcp-qa-finite-initial-custody-probe.mjs';
@@ -86,10 +86,10 @@ export class PrivateQaBootstrap extends BaselineBootstrap{
    let executed=false;
    const value=await step.do('inspect-pre-entry-custody',{retries:{limit:0,delay:'1 second',backoff:'constant'},timeout:'15 seconds'},async()=>{
     if(executed)fail();executed=true;g.check();
-    const actor=g.ns.get(g.ns.idFromName(slot)),raw=await actor.readPreEntryCustody(custodyContext.id,custodyContext.sourceRevision);g.check();if(typeof raw!=='string'||new TextEncoder().encode(raw).length>2048)fail();return raw;
+    const actor=g.ns.get(g.ns.idFromName(slot)),raw=await actor.readPreEntryCustody(custodyContext.id,custodyContext.sourceRevision);g.check();if(typeof raw!=='string'||new TextEncoder().encode(raw).length>QA_PRE_ENTRY_CUSTODY_MAX_BYTES)fail();return raw;
    });
    g.check();if(!executed||Date.now()-stamp>=15000||performance.now()-origin>=15000||
-     typeof value!=='string'||new TextEncoder().encode(value).length>2048)fail();
+     typeof value!=='string'||new TextEncoder().encode(value).length>QA_PRE_ENTRY_CUSTODY_MAX_BYTES)fail();
    const observed=JSON.parse(value);
    if(observed?.status==='blocked'){
     if(!Object.hasOwn(observed,'diagnostic'))return blocked();
