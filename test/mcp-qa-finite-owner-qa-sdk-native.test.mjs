@@ -280,8 +280,8 @@ async function fanoutMetrics(f,form,response,{peak}){
  assert.equal(response.status,302,'genuine original POST must issue code before original child expiry');
  assert(child);assert(child.endMono-child.startMono<5000);assert(child.endedAt<child.deadline);
  // Seven double observations, with a shared consume-ACK/grant precheck.
- assert.equal(full.length,98);assert.equal(narrow.length,70);
- assert.deepEqual(counts,Object.fromEntries(['verify-reader','verify-publisher','qa-deployment','qa-version','m-deployment','m-initial-version','m-current-version'].map(k=>[k,14])));
+ assert.equal(full.length,56);assert.equal(narrow.length,40);
+ assert.deepEqual(counts,Object.fromEntries(['verify-reader','verify-publisher','qa-deployment','m-deployment'].map(k=>[k,14])));
  assert.deepEqual(state.sql,{factual:112,preflight:16,writes:2});
  assert.equal(state.peak,peak);assert.equal(state.active,0);assert.deepEqual(state.same,{child:true,store:true});assertIoOrder(state.rows);
  assert(full.every(r=>r.outcome==='fulfilled'&&r.endMono>=r.cancelSettledAt&&r.cancelSettledAt>=r.cancelStartedAt&&r.bytes>0));
@@ -293,15 +293,15 @@ async function fanoutMetrics(f,form,response,{peak}){
 }
 test('fanout causal control delay0 preserves complete native child and original reads',{timeout:120000},()=>world(async f=>{
  const form=await consent(f);await f.stub.ioConfigure();
- await fanoutMetrics(f,form,await f.post(form),{peak:2});
+ await fanoutMetrics(f,form,await f.post(form),{peak:4});
 },{observed:false,io:true}));
 test('fanout 50ms preserves original five second child and actual grant',{timeout:120000},()=>world(async f=>{
  const form=await consent(f);await f.stub.ioConfigure();f.ioDelay=50;
- await fanoutMetrics(f,form,await f.post(form),{peak:2});
+ await fanoutMetrics(f,form,await f.post(form),{peak:4});
 },{observed:false,io:true}));
-test('fanout fixed two overlaps real request lifecycles',{timeout:120000},()=>world(async f=>{
+test('sealed POST overlaps four mutable reads while retaining SDK and redirect module checks',{timeout:120000},()=>world(async f=>{
  const form=await consent(f);await f.stub.ioConfigure();
- await fanoutMetrics(f,form,await f.post(form),{peak:2});
+ await fanoutMetrics(f,form,await f.post(form),{peak:4});
 },{observed:false,io:true}));
 
 
@@ -310,12 +310,28 @@ async function ioWait(f,predicate){
  assert.fail('native I/O barrier did not settle within 8s');
 }
 function assertIoOrder(rows){
+ // Six complete pairs: entry, approve and complete resolution, both sides
+ // of the independent SDK grant lookup, then the final redirect.
+ const modules=rows.filter(r=>r.category==='qa-version').map(r=>r.snapshot);
+ const last=rows.at(-1).snapshot;
+ assert.equal(modules.length,12);
+ for(const k of ['m-initial-version','m-current-version']){
+  assert.deepEqual(rows.filter(r=>r.category===k).map(r=>r.snapshot),modules,k);
+ }
+ assert.deepEqual(modules.slice(0,2),[1,2]);
+ assert.deepEqual(modules.slice(-2),[last-1,last]);
+ for(let n=0;n<modules.length;n+=2)assert.equal(modules[n]+1,modules[n+1]);
  let priorEnd=0;
  for(const snapshot of [...new Set(rows.map(r=>r.snapshot))]){
   const group=rows.filter(r=>r.snapshot===snapshot),by=k=>group.find(r=>r.category===k);
-  assert.equal(group.length,7,'all original reads in each complete primary');
+  assert.equal(group.length,modules.includes(snapshot)?7:4,'only immutable bytes may be reused');
   const reader=by('verify-reader'),publisher=by('verify-publisher'),qa=by('qa-deployment'),m=by('m-deployment');
-  assert(Math.min(reader.startMono,publisher.startMono)>=priorEnd,'no primary snapshot overlap');
+  assert(Math.min(reader.startMono,publisher.startMono,qa.startMono,m.startMono)>=priorEnd,'no primary snapshot overlap');
+  assert.equal(new Set(group.map(r=>r.category)).size,group.length);
+  if(!modules.includes(snapshot)){
+   priorEnd=Math.max(...group.map(r=>r.endMono));
+   continue;
+  }
   assert(Math.min(qa.startMono,m.startMono)>=Math.max(reader.endMono,publisher.endMono),'both credentials fully settled before descriptors');
   assert(by('qa-version').startMono>=qa.endMono);
   assert(by('m-initial-version').startMono>=m.endMono);
@@ -325,7 +341,7 @@ function assertIoOrder(rows){
  const events=rows.flatMap(r=>[[r.startMono,1],[r.endMono,-1]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let active=0;
  // Native workerd timestamps can tie; strict positive intervals carry the peak
  // assertion separately from the in-lifecycle increment/decrement counter.
- for(const [,delta]of events){active+=delta;assert(active<=2,'physical body/cancel concurrency bound');}
+ for(const [,delta]of events){active+=delta;assert(active<=4,'physical body/cancel concurrency bound');}
 }
 async function ioDeny(f,response){
  assert.equal(response.status,503);assert.doesNotMatch(await response.text(),/<form|name="handle"/);assert.equal(response.headers.get('Location'),null);
@@ -543,3 +559,32 @@ for(const failedRead of ['fence','events']){
   assert.equal((await plain(f.stub.sdkGrants())).length,f.history.length);
  },{observed:false,io:true}));
 }
+
+test('POST cannot reuse a GET proof after a QA module change',()=>world(async f=>{
+ const form=await consent(f),before=await plain(f.stub.snapshot());
+ f.ownerFault='qa-module';
+ assert.equal(await status(f.post(form)),503);
+ assert.deepEqual(await plain(f.stub.snapshot()),before);
+ assert.equal(await plain(f.stub.sdkGrant(form.identity.grantId)),null);
+}));
+test('POST rechecks complete QA bytes after SDK approval before consuming the consent',()=>world(async f=>{
+ const form=await consent(f);await f.stub.sdkConfigure('hold-get');
+ const pending=f.post(form);await held(f);
+ f.ownerFault='qa-module';await f.stub.sdkReleaseHeld();
+ assert.equal(await status(pending),503);
+ assert(!has(await observe(f),'sdk_approve:observed'));
+ const rows=await plain(f.stub.snapshot());
+ assert(!rows.some(([k])=>k.endsWith(':consume:send')||k.endsWith(':grant:send')));
+ assert.equal(await plain(f.stub.sdkGrant(form.identity.grantId)),null);
+}));
+test('sealed POST rejects loss of either mutable observation before approval',async()=>{
+ for(const [fail,failAt] of [['qa-deployment',3],['verify-publisher',4]])await world(async f=>{
+  const form=await consent(f);await f.stub.ioConfigure({fail,failAt});
+  const before=await plain(f.stub.snapshot());
+  assert.equal(await status(f.post(form)),503);
+  assert.deepEqual(await plain(f.stub.snapshot()),before);
+  const state=await plain(f.stub.ioObservation());
+  assert.equal(state.active,0);assert.equal(state.snapshots,failAt);
+  assert.equal(await plain(f.stub.sdkGrant(form.identity.grantId)),null);
+ },{observed:false,io:true});
+});
