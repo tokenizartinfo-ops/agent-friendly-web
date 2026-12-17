@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -606,7 +606,7 @@ function sealedReservation(p,scopes){
   originalRequestId:u(3),originalRequestHash:requestHash,bindingHash:requestHash,issuedAt:r-90,deadline:r+50});
  sdk('sdk_begin:observed','SdkObserved','sdk-observed',{sendHash:begin.recordHash,
   resultHash:hash('afw.finite-owner-sdk-begin-result.v1',{authorizationHash,requestHash}),observedAt:r-10,outcome:'resolved'});
- return {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,key,put,ack,auth,opened};
+ return {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,key,put,ack,auth,opened,root,sdk,identityHash,reservationHash,send};
 }
 
 test('interrupted authorization preserves all ten original issuer and SDK records without an ACK',async()=>{
@@ -681,9 +681,9 @@ test('unused expired consent requires the exact predecessor, time window and sin
  }
 });
 
-test('unused expired request needs its primary witness, exact journal and no grant or monitoring effects',async()=>{
- const p=expiredConsentHistory,scopes=['afw:project:read','afw:evidence:read'];
- const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth}=sealedReservation(p,scopes);
+for(const p of [expiredConsentHistory,expiredRead226])test('unused expired request '+p.commandId+' needs its primary witness, exact journal and no grant or monitoring effects',async()=>{
+ const scopes=['afw:project:read','afw:evidence:read'];
+ const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth,root,sdk,identityHash,reservationHash,send}=sealedReservation(p,scopes);
  const consent={handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
   client_id:person.clientId,resource:person.resource,scopes_json:JSON.stringify(scopes),expires_at:new Date(c).toISOString(),consumed_at:''};
  const row={...barrier,...consent,consents:1,grants:0,events:0,tickets:0};
@@ -713,6 +713,34 @@ test('unused expired request needs its primary witness, exact journal and no gra
   material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},ticket:{projectRef:h(8)},
   activation:{receiptHash:h(7),completedAt:r-200},barrier:original,...extra});
  const copies=await read();
+ if(p===expiredRead226){
+  const saved=new Map(rows),chosen=['afw:project:read'];
+  const request=hash('afw.finite-owner-approved-form.v1',{authorizationHash,scopes:chosen});
+  const approval={rootHash:root.recordHash,operation:'sdk_approve',originalRequestId:u(5),
+   originalRequestHash:request,bindingHash:authorizationHash,issuedAt:r+100,deadline:r+500};
+  const setApproval=v=>sdk('sdk_approve:send','SdkSend','sdk-send',v);
+  setApproval({...approval,bindingHash:h(8)});await assert.rejects(read());
+  setApproval({...approval,originalRequestHash:h(7)});await assert.rejects(read());
+  const sent=setApproval(approval);
+  assert.equal((await read()).length,13);
+  const observed={sendHash:sent.recordHash,resultHash:h(9),observedAt:r+150,outcome:'resolved'};
+  sdk('sdk_approve:observed','SdkObserved','sdk-observed',{...observed,observedAt:r+500});await assert.rejects(read());
+  sdk('sdk_approve:observed','SdkObserved','sdk-observed',observed);
+  assert.equal((await read()).length,14);
+  const expected={rootHash:root.recordHash,identityHash,reservationHash,authorizationHash,grantId:u(1),
+   approvedRequestHash:h(9),scopes:chosen,createdAt:new Date(r+160).toISOString(),expiresAt:new Date(c).toISOString()};
+  sdk('grant','ExpectedGrant','expected-grant',{...expected,grantId:u(7)});await assert.rejects(read());
+  sdk('grant','ExpectedGrant','expected-grant',expected);
+  assert.equal((await read()).length,15);
+  send('consume',r+170);
+  const archived=await read();assert.equal(archived.length,16);
+  for(const [key,,raw] of archived)assert.equal(raw,rows.get(key));
+  for(const suffix of ['sdk_approve:send','sdk_approve:observed','grant']){
+   const k=S+shared.preconnectionId+':'+suffix,v=rows.get(k);rows.delete(k);await assert.rejects(read());rows.set(k,v);
+  }
+  rows.set(I+shared.preconnectionId+':consume:ack','foreign');await assert.rejects(read());
+  rows.clear();for(const [k,v] of saved)rows.set(k,v);
+ }
  assert.equal(copies.length,12);assert.equal(new Set(copies.map(v=>v[1])).size,12);
  for(const [k,,raw] of copies)assert.equal(raw,rows.get(k));
  for(const [k,v] of [...rows]){rows.delete(k);await assert.rejects(read());rows.set(k,v);}
@@ -811,5 +839,31 @@ test('manual safety rollback 7784133464 archives one chain without implying an a
   r=>r[2].created_on=p.connectionAt,r=>r[0].versions[0].percentage=0,r=>r[0].strategy='random',
   r=>r[0].versions.push(r[1].versions[0]),r=>r.pop(),r=>r.push(r[0])]){
   const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyManualRead224(copy,version,t));
+ }
+});
+
+test('226 closes an unused authorization after a manual predecessor without turning it into an alarm receipt',()=>{
+ const p=expiredRead226,t=p.I0+1080001;
+ assert.equal(p.commandId,7788053863);
+ assert.equal(p.baselineDeploymentId,manualRead224.restoredId);
+ assert.equal(p.restoredId,'d96c24ff-b347-47c9-be2f-7ab7a2ac391c');
+ assert.equal(p.receiptHash,'52c177ff5aa9726339e098ab58c70683abaf8cbb4478deefbef429ca46b40aef');
+ assert.equal(isExpiredConsent(p),true);assert.equal(isRestoredInstallation(p),true);
+ for(const other of [manualRead224,{...p},interruptedReadHistory])assert.equal(isExpiredConsent(other),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [manualRead224.restoredId,p.baselineVersionId,manualRead224.recoveredAt,'AFW manual safety rollback 7784133464 to closed 166']
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,number:226,urls:[]};
+ assert.deepEqual(verifyExpiredRead226(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyExpiredRead226(rows,version,t-1));
+ assert.throws(()=>verifyExpiredRead226(rows,{...version,number:224},t));
+ for(const edit of [v=>v[0].id=manualRead224.restoredId,v=>v[1].annotations=v[0].annotations,v=>v[2].annotations={},
+  v=>v[3].annotations['workers/message']='afw-finite-initial-restore-'+manualRead224.planHash,v=>v[3].id=p.restoredId,
+  v=>v[1].versions[0].percentage=0,v=>v.push(v[0])]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyExpiredRead226(copy,version,t));
  }
 });
