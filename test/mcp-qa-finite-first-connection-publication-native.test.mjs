@@ -787,3 +787,19 @@ for(const variant of ['ok','project'])test('a final check cannot erase a durable
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,1);
  }finally{await r.body?.cancel();}
 });
+
+for(const part of ['ok','version1','version2','project'])test('connection ACK overlaps both independent module reads with the live owner read: '+part,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('ack-module-'+part);
+ f.compactDeployment='both';
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.sendJoined,true);
+  assert.equal(seen.sendsObserved.version1,1);
+  assert.equal(seen.sendsObserved.version2,1);
+  if(part==='ok')assert.equal(seen.sendsObserved.project,4);
+  assert.equal(r.status,part==='ok'?200:503);
+  assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,part==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
