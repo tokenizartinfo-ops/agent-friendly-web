@@ -572,5 +572,6 @@ test('custody reserves a publication slot before the upload and never signals re
  const r=await x.run();
  assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.externalStartReady,false);
  assert.equal(x.posts.upload,0);assert.equal(x.posts.activate,0);assert.equal(x.workflowPosts,0);
- assert.equal(r.finalClosedVerified,true);
+ assert.equal(r.finalReadback,null);assert.equal(r.finalClosedVerified,false);
+ assert.equal(x.f.version,x.f.pins.qaClosed.id);
 });

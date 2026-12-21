@@ -130,7 +130,8 @@ for(const [reason,latest] of [
  test('no upload when rollback cannot be reserved: '+reason,async()=>{
   const x=await fixture();x.f.latestVersions=latest;
   const r=await x.run();
-  assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.finalClosedVerified,true);
+  assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.finalClosedVerified,false);
+  assert.equal(r.finalReadback,null);assert.equal(x.f.version,x.f.pins.qaClosed.id);
   assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});
  });
 }
