@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {qualifyFiniteOwnerInstalledStage as stageFacts} from '../lib/mcp-qa-finite-owner-stage-facts.mjs';
 import {qualifyFinitePreparationEnrollmentFacts as enrollmentFacts} from '../lib/mcp-qa-finite-preparation-enrollment-facts.mjs';
-import {hashFinitePreparationRecord as hash,hashFiniteOwnerEvidence as evidence,hashFiniteOwnerPreparationProject as projectHash} from '../lib/mcp-qa-finite-preparation-records.mjs';
+import {finiteOwnerCommandBy,finiteOwnerWindowAvailable,hashFinitePreparationRecord as hash,hashFiniteOwnerEvidence as evidence,hashFiniteOwnerPreparationProject as projectHash} from '../lib/mcp-qa-finite-preparation-records.mjs';
 const h='a'.repeat(64),rev='b'.repeat(40),uuid=n=>String(n).repeat(8)+'-'+String(n).repeat(4)+'-4'+String(n).repeat(3)+'-8'+String(n).repeat(3)+'-'+String(n).repeat(12);
 const sorted=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:1)):x);
 function fixture(){
@@ -54,4 +54,15 @@ test('shared predicates never acquire source, store or QA decoder authority',asy
  for(const path of ['lib/mcp-qa-finite-owner-stage-facts.mjs','lib/mcp-qa-finite-preparation-enrollment-facts.mjs']){
   const text=await readFile(path,'utf8');assert.doesNotMatch(text,/from ['"].*(?:bootstrap|residency|owner-preparation|preparation-store)(?:\.mjs)?['"]/);assert.doesNotMatch(text,/\b(?:fetch|resolve|stageHistory)\s*\(/);
  }
+});
+
+test('owner command cutoff preserves all 510 seconds even with a shorter permission',()=>{
+ const start=Date.parse('2026-12-21T14:37:26Z'),end=start+900000;
+ assert.equal(finiteOwnerCommandBy(end),Date.parse('2026-12-21T14:43:56Z'));
+ assert.equal(finiteOwnerWindowAvailable(end,start+389999),true);
+ assert.equal(finiteOwnerWindowAvailable(end,start+390000),false);
+ assert.equal(finiteOwnerWindowAvailable(end,start+390001),false);
+ assert.equal(finiteOwnerWindowAvailable(end,NaN),false);
+ assert.equal(finiteOwnerCommandBy(end-1000),start+389000);
+ for(const invalid of [null,NaN,'900000',-1,509999,Infinity])assert.throws(()=>finiteOwnerCommandBy(invalid));
 });
