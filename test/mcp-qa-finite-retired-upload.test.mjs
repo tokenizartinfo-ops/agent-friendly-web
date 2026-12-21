@@ -85,7 +85,8 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(pins.canary.deploymentId,consumedRead230.restoredId);
  assert.equal(expiredForm231.restoredId,'1324d4c8-6ddf-4215-9ebb-7266949e1e8c');
  assert.notEqual(pins.canary.deploymentId,expiredForm231.restoredId);
- assert.equal(pins.canary.deploymentId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
+ assert.notEqual(pins.canary.deploymentId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
+ assert.equal(pins.canary.deploymentId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -358,7 +359,8 @@ test('canary 231 requires its exact restoration after 230 and a new, disjoint cl
 
 test('canary 232 requires its exact restoration after 231 and a new, disjoint clock',()=>{
  const p=expiredForm232,prior=expiredForm231,t=p.I0+1080001;
- assert.equal(pins.canary.deploymentId,p.restoredId);
+ assert.equal(p.restoredId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
+ assert.notEqual(pins.canary.deploymentId,p.restoredId);
  assert.equal(p.commandId,7905108381);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
