@@ -275,13 +275,15 @@ export function extendFirstConnectionPublication(entry){
    if(mode==='live-read-'+part)throw Error('SYN unavailable primary');
   }
   let sendRecorded=false,enrollmentRecorded=false;
-  const joinPhase=()=>mode.startsWith('enrollment-join-')&&enrollmentRecorded&&!state.uploadAdmission||
+  const joinPhase=()=>mode.startsWith('ack-module-')&&state.activationAdmission&&!receiptRead||
+   mode.startsWith('enrollment-join-')&&enrollmentRecorded&&!state.uploadAdmission||
    mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
    mode.startsWith('ack-join-')&&state.activationAdmission&&!receiptRead||
    mode.startsWith('final-join-')&&state.activationAdmission&&receiptRead;
   const entered=new Set(),release=new Map();
   async function pendingRead(part,session){
    if(!joinPhase())return;
+   if(mode.startsWith('ack-module-')&&part!=='project'&&!part.startsWith('version'))return;
    state.sendsObserved??={};
    state.sendsObserved[part]=(state.sendsObserved[part]??0)+1;
    if(entered.has(part))return;
@@ -293,6 +295,7 @@ export function extendFirstConnectionPublication(entry){
      if(release.size===3){state.sendJoined=true;for(const go of release.values())go();}
     });
    }finally{clearTimeout(timer);}
+   if(mode==='ack-module-'+part)throw Error('SYN failed connection read');
    if(mode==='enrollment-join-'+part||mode==='send-join-'+part||mode==='ack-join-'+part||mode==='final-join-'+part)throw Error('SYN unavailable during publication');
   }
   let projectRelease,pointerRelease;
@@ -409,6 +412,10 @@ export function extendFirstConnectionPublication(entry){
   };
   globalThis.fetch=async(...args)=>{
    const url=String(args[0]),method=args[1]?.method??'GET',effect=method==='POST'?(url.endsWith('/versions?deploy=false')?'upload':url.endsWith('/deployments')?'activation':null):null;
+   if(method==='GET'&&mode.startsWith('ack-module-')&&joinPhase()&&url.includes('/agent-friendly-web-delegated-canary/versions/')){
+    const part=entered.has('version1')?'version2':'version1';
+    await pendingRead(part,part);
+   }
    if(method==='GET'&&mode.startsWith('live-read-'))await joinLiveReads(url);
    if(method==='GET'&&url.endsWith('/agent-friendly-web-delegated-canary/deployments?per_page=1')&&mode.startsWith('project-pointer-'))await rendezvous('pointer');
    afterDrift('fetch');if(effect){state[effect+'Admission']={...owner.firstBoundary,originalMethod:owner.firstOriginalMethod,enteredAt:Date.now()};state.trace.push({kind:'native-invocation',effect,requestId:owner.firstRequestId,method,url,bodyHash:rawHash(args[1]?.body),at:Date.now()});}const response=await Reflect.apply(fetcher,globalThis,args);if(url.endsWith('/cdn-cgi/access/certs'))state.jwkFetched=true;if(!effect)return response;
