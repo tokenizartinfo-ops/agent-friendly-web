@@ -315,7 +315,10 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const response=await approveFirstConnection(f,{token:originalToken});
  if(response.status!==200)console.info('T3 failed continuation observation',JSON.stringify(await plain(f.stub.firstConnectionProbe())));
  assert.equal(response.status,200,'original signed choice must complete native ConnectionReceipt before success');
- await response.body?.cancel();
+ const confirmedPage=await response.text();
+ assert(confirmedPage.includes('<title>AFW · Configuración de lectura preparada</title>'));
+ assert(confirmedPage.includes('<h1>Configuración de lectura preparada</h1>'));
+ assert.doesNotMatch(confirmedPage,/<form|<button|<script|name="handle"/i);
  const p=await readFirstConnectionProbe(f);
  assert.equal(p.uploads,before.uploads+1,'new native upload');
  assert.equal(p.activations,before.activations+1,'new native activation');
@@ -360,6 +363,12 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const next=await f.call('/connections/finite-prepare',{headers:noticeHeaders});
  assert.equal(next.status,200,'the recorded notice link exposes the next owner decision');
  const nextHtml=await next.text();assert.match(nextHtml,/Autorizar este único ensayo y su cierre/);
+ assert(nextHtml.includes('<title>AFW · Preparar único ensayo finito</title>'));
+ assert(nextHtml.includes('<meta name="viewport" content="width=device-width, initial-scale=1">'));
+ assert(nextHtml.includes('<form method="post" action="/connections/finite-prepare">'));
+ assert(nextHtml.includes('<button type="submit" name="decision" value="approve">'));
+ assert.equal((nextHtml.match(/<button /g)??[]).length,1);
+ assert.doesNotMatch(nextHtml,/<script|onsubmit=|autofocus|Configuración de lectura preparada/i);
  assert(next.headers.get('set-cookie')?.startsWith('__Host-afw-finite-prepare='));
  assert.equal(f.uploads.length,3);assert.equal(f.activations.length,3);
  for(const {data} of f.uploads)assert.deepEqual(data.containers,[{class_name:'AfwOwnEventNode',name:'agent-friendly-web-delegated-canary-afwowneventnode'}]);

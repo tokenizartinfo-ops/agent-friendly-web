@@ -119,6 +119,26 @@ for(const phase of ['nominal','cleanup'])test('stalled wall clock and original '
 
 test('full fixed clone route accepts current opaque Actions credential without new key or scope',async()=>{const x=await fixture();x.setMode('modernGithubCredential');const r=await x.run();assert.equal(r.status,'verified');assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});assert.equal(r.finalClosedVerified,true);assert.equal(r.operationalReadiness,false);assert.equal(JSON.stringify(r).includes('ghs_SYNTHETIC'),false);});
 
+const recentId='abababab-abab-4bab-8bab-abababababab';
+for(const [reason,latest] of [
+ ['no result',[]],['missing number',[{id:recentId}]],['older than baseline',[{id:recentId,number:40}]],
+ ['different version with same number',[{id:recentId,number:41}]],
+ ['ambiguous result',[{id:recentId,number:44},{id:recentId,number:43}]],
+ ['would use the last spare slot',[{id:recentId,number:139}]],
+ ['baseline already last',[{id:recentId,number:140}]],
+]){
+ test('no upload when rollback cannot be reserved: '+reason,async()=>{
+  const x=await fixture();x.f.latestVersions=latest;
+  const r=await x.run();
+  assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.finalClosedVerified,true);
+  assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});
+ });
+}
+test('clone can use exactly the approved margin and rechecks the allocated version',async()=>{
+ const x=await fixture();x.f.latestVersions=[{id:recentId,number:138}];
+ const r=await x.run();assert.equal(r.status,'verified');assert.equal(x.posts.restore,1);
+});
+
 for(const mode of ['retentionLimit','retentionMargin','retentionDrift','retentionUnknown']){
  test(mode+' blocks traffic before activation even when the original bytes are readable',async()=>{
   const x=await fixture();x.setMode(mode);

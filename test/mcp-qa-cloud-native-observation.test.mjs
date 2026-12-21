@@ -565,3 +565,12 @@ test('ordinary native observation restores without the credential change flag',a
  assert.equal(Object.hasOwn(r,'forcedCredentialRestoration'),false);
 });
 
+
+test('custody reserves a publication slot before the upload and never signals ready without it',async()=>{
+ const x=await fixture({custody:true});
+ x.f.latestVersions=[{id:'abababab-abab-4bab-8bab-abababababab',number:146}];
+ const r=await x.run();
+ assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.externalStartReady,false);
+ assert.equal(x.posts.upload,0);assert.equal(x.posts.activate,0);assert.equal(x.workflowPosts,0);
+ assert.equal(r.finalClosedVerified,true);
+});
