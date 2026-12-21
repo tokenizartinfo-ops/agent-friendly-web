@@ -12,7 +12,8 @@ import {QA_PUBLISHER_RECEIVER_PIN as closedReceiver} from '../lib/mcp-qa-first-p
 test('the receiver uses the verified closed deployment after the pre-subscription window',()=>{
  assert.equal(closedReceiver.versionId,'bb5fc6cc-db92-411f-b95f-28928c068169');
  assert.notEqual(closedReceiver.deploymentId,'3afe17a8-fe2f-41b4-9758-421e896761de');
- assert.equal(closedReceiver.deploymentId,'a24dbdcd-5c04-4b4d-b3ee-424f656eb54a');
+ assert.notEqual(closedReceiver.deploymentId,'a24dbdcd-5c04-4b4d-b3ee-424f656eb54a');
+ assert.equal(closedReceiver.deploymentId,'4193d652-5a4c-49ad-a3ff-630d7e5d017c');
 });
 async function fixture(){
  const w=qaPublisherResourceWorld();
