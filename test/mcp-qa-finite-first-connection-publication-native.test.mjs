@@ -318,6 +318,9 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const confirmedPage=await response.text();
  assert(confirmedPage.includes('<title>AFW · Configuración de lectura preparada</title>'));
  assert(confirmedPage.includes('<h1>Configuración de lectura preparada</h1>'));
+ assert(confirmedPage.includes('elegí Reconectar'));
+ const cutoffMarkup='<time datetime="'+new Date(before.native.alarm-510000).toISOString()+'">';
+ assert(confirmedPage.includes(cutoffMarkup));
  assert.doesNotMatch(confirmedPage,/<form|<button|<script|name="handle"/i);
  const p=await readFirstConnectionProbe(f);
  assert.equal(p.uploads,before.uploads+1,'new native upload');
@@ -344,6 +347,8 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const verifier='v'.repeat(64),challenge=createHash('sha256').update(verifier).digest('base64url'),headers={'Cf-Access-Jwt-Assertion':await f.enrollmentToken(f.source),Cookie:f.choice.cookie};
  const authorization=await f.call('/authorize?'+new URLSearchParams({client_id:f.source.clientId,redirect_uri:'https://client.example/cb',response_type:'code',resource:f.source.resource,scope:'afw:project:read',state:'SYN-state',code_challenge:challenge,code_challenge_method:'S256'}),{redirect:'manual',headers});
  assert.equal(authorization.status,200);const authHtml=await authorization.text(),handle=/name="handle" value="([^"]+)"/.exec(authHtml)?.[1],sdkCookie=authorization.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');assert(handle&&sdkCookie);
+ assert(authHtml.includes(cutoffMarkup));assert(authHtml.includes('<title>AFW · Permitir lectura</title>'));
+ assert(authHtml.includes('Expediente de prueba de AFW'));assert(!authHtml.includes('Compartir observaciones'));
  const issued=await f.call('/authorize',{method:'POST',redirect:'manual',headers:{...headers,Origin:O,'Content-Type':'application/x-www-form-urlencoded',Cookie:f.choice.cookie+'; '+sdkCookie},body:new URLSearchParams({handle,decision:'approve',scope:'afw:project:read'})});
  assert.equal(issued.status,302);const code=new URL(issued.headers.get('Location')).searchParams.get('code');assert(code);await issued.body?.cancel();
  const beforeExchange=await plain(f.stub.snapshot()),grantAck=beforeExchange.find(([k])=>k.startsWith('afw.finite-preparation-issuer.v1:')&&k.endsWith(':grant:ack'));
@@ -363,6 +368,7 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const next=await f.call('/connections/finite-prepare',{headers:noticeHeaders});
  assert.equal(next.status,200,'the recorded notice link exposes the next owner decision');
  const nextHtml=await next.text();assert.match(nextHtml,/Autorizar este único ensayo y su cierre/);
+ assert(noticeHtml.includes(cutoffMarkup));assert(nextHtml.includes(cutoffMarkup));
  assert(nextHtml.includes('<title>AFW · Preparar único ensayo finito</title>'));
  assert(nextHtml.includes('<meta name="viewport" content="width=device-width, initial-scale=1">'));
  assert(nextHtml.includes('<form method="post" action="/connections/finite-prepare">'));

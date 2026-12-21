@@ -98,6 +98,10 @@ async function consent(f){
  const html=await response.text(),handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];assert(handle);
  const cookie=response.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');assert(cookie);
  const rows=await plain(f.stub.snapshot()),reservation=JSON.parse(rows.find(([k])=>k.startsWith('afw.finite-preparation-issuer.v1:')&&k.endsWith(':reservation'))[1]);
+ assert(html.includes('<time datetime="'+new Date(reservation.identity.C0-510000).toISOString()+'">'));
+ assert(html.includes('Expediente de prueba de AFW'));
+ assert.equal(html.includes('Compartir observaciones'),reservation.identity.requestedScopes.includes('afw:evidence:read'));
+ assert.doesNotMatch(html,/<script|autofocus|<input[^>]* checked/i);
  assert.equal(await plain(f.stub.sdkGrant(reservation.identity.grantId)),null);
  return {handle,cookie,identity:reservation.identity};
 }
