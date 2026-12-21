@@ -7,8 +7,8 @@ test('closed OAuth diagnostics accept only contiguous prefixes and keep cleanup 
  let accepted=0;
  for(let bits=0;bits<8192;bits++){
   const tx={list:async()=>new Map(),get:async keys=>{
-   assert.equal(keys.length,13);
-   assert.equal(new Set(keys).size,13);
+   assert.equal(keys.length,20);
+   assert.equal(new Set(keys).size,20);
    assert(keys.every(k=>k.includes(':'+id+':')));
    return new Map(keys.flatMap((k,i)=>(bits&(1<<i))?[[k,'private']]:[]));
   }};
@@ -36,7 +36,7 @@ test('closed OAuth diagnostics refuse a changed key set and check the lease afte
 test('closed observation distinguishes a link key after ACK without exposing its key or contents',async()=>{
  const id='a'.repeat(64),key='connection-authorization:'+'b'.repeat(64);
  const inspect=links=>inspectOAuthJournalKeys({
-  get:async keys=>new Map(keys.map(k=>[k,'private'])),
+  get:async keys=>new Map(keys.slice(0,13).map(k=>[k,'private'])),
   list:async options=>{
    assert.deepEqual(options,{prefix:'connection-authorization:',limit:2});
    return links;
@@ -47,4 +47,37 @@ test('closed observation distinguishes a link key after ACK without exposing its
  for(const v of [new Map([['foreign','private']]),new Map([[key,1],[key.replace(/b+$/,'c'.repeat(64)),2]]),[]]){
   await assert.rejects(inspect(v),/journal observation unavailable/);
  }
+});
+
+test('closed POST diagnostics report contiguous journal keys, independent of cleanup and without values',async()=>{
+ const id='1'.repeat(64),sdk='afw.finite-owner-issuer-provenance.v1:'+id+':';
+ const issuer='afw.finite-preparation-issuer.v1:'+id+':';
+ const post=[sdk+'sdk_approve:send',sdk+'sdk_approve:observed',sdk+'grant',
+  issuer+'consume:send',issuer+'consume:ack',issuer+'grant:send',issuer+'grant:ack'];
+ const stages=['authorization_link','approve_send','approve_observed','expected_grant',
+  'consume_send','consume_ack','grant_send','grant_ack'];
+ const inspect=(bits,link=true,closed=true,check=()=>{})=>inspectOAuthJournalKeys({
+  get:async keys=>{
+   assert.deepEqual(keys.slice(13),post);
+   const prefix=keys.slice(0,closed?13:8);
+   const selected=post.filter((k,i)=>bits&(1<<i));
+   return new Map([...prefix,...selected].map(k=>[k,'never-expose']));
+  },
+  list:async()=>new Map(link?[['connection-authorization:'+'2'.repeat(64),'never-expose']]:[])
+ },id,check);
+ for(let bits=0;bits<128;bits++){
+  if((bits&(bits+1))!==0){
+   await assert.rejects(inspect(bits),/journal observation unavailable/);
+   continue;
+  }
+  const expected=stages[Math.log2(bits+1)];
+  for(const closed of [true,false]){
+   const result=await inspect(bits,true,closed);
+   assert.equal(result,expected+(closed?'/close_ack/receipt':'/absent/absent'));
+   assert(result.length<=40);
+  }
+  if(bits)await assert.rejects(inspect(bits,false),/journal observation unavailable/);
+ }
+ let n=0;
+ await assert.rejects(inspect(63,true,true,()=>{if(++n===4)throw Error('expired after link read');}),/expired after link read/);
 });
