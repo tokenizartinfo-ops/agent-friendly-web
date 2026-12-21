@@ -15,6 +15,21 @@ async function fixture(){
  let mode=null;const response=(result,status=200)=>new Response(JSON.stringify({success:true,errors:[],messages:[],result}),{status,headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
  const fetchImpl=async(input,init)=>{
   const url=new URL(input),p=url.pathname;
+  if(mode?.startsWith('list:')&&init.method==='GET'&&p.endsWith('/versions')){
+   const id=f.pins.qaClosed.id;
+   const e={success:true,errors:null,messages:null,result_info:{page:1,per_page:1,count:1},
+    result:{items:[{id,number:41}]}};
+   if(mode==='list:blocked')e.success=false;
+   if(mode==='list:error')e.errors=[{code:10000}];
+   if(mode==='list:warning')e.messages=[{code:123}];
+   if(mode==='list:missing')delete e.errors;
+   if(mode==='list:partial')e.messages=[];
+   if(mode==='list:second')e.result_info.page=2;
+   if(mode==='list:mismatch')e.result_info.count=0;
+   if(mode==='list:incomplete')delete e.result_info;
+   if(mode==='list:exhausted')e.result.items=[{id:CANDIDATE,number:140}];
+   return new Response(JSON.stringify(e),{status:200,headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
+  }
   if(url.origin==='https://www.cloudflarestatus.com'){
    f.requests.push({url,init});assert.equal(p,'/api/v2/incidents/unresolved.json');assert.equal(init.method,'GET');assert.equal(Object.keys(init.headers).some(k=>k.toLowerCase()==='authorization'),false);
    return new Response(JSON.stringify({incidents:mode==='providerIncident'?[{id:'synthetic',name:'Workers errors',status:'investigating'}]:mode==='unrelatedIncident'?[{id:'other',name:'Email routing statistics',status:'investigating',components:[{name:'Email Routing'}]}]:[]}),{status:200,headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
@@ -30,6 +45,7 @@ async function fixture(){
     v.number=mode==='retentionLimit'?141:mode==='retentionMargin'?140:mode==='retentionDrift'?40:139;
     if(mode==='retentionUnknown')delete v.number;
     v.annotations=body.annotations;f.versions[CANDIDATE]=v;
+    if(mode==='null-write')return new Response(JSON.stringify({success:true,errors:null,messages:null,result_info:{page:1,per_page:1,count:1},result:{id:CANDIDATE,items:[{}]}}),{status:200,headers:{'content-type':'application/json',date:new Date(f.wall).toUTCString()}});
     if(mode==='tagMismatch')v.annotations['workers/tag']='x'.repeat(64);
     if(mode==='moduleDrift')v.modules[0].content_base64=Buffer.from('PRIVATE_WRONG_MODULE').toString('base64');
     if(mode==='openFlag'||mode==='unexpectedOpenActivation')v.bindings[0].text='true';
@@ -150,3 +166,20 @@ for(const mode of ['retentionLimit','retentionMargin','retentionDrift','retentio
   assert.equal(x.f.version,x.f.pins.qaClosed.id);
  });
 }
+
+test('Workers Scripts singleton list with paired null diagnostics can reach the normal rollback path',async()=>{
+ const x=await fixture();x.setMode('list:paired');const r=await x.run();
+ assert.equal(r.status,'verified');assert.deepEqual(x.posts,{upload:1,activate:1,restore:1});
+});
+for(const key of ['blocked','error','warning','missing','partial','second','mismatch','incomplete','exhausted']){
+ test('invalid singleton list fails before upload: '+key,async()=>{
+  const x=await fixture();x.setMode('list:'+key);const r=await x.run();
+  assert.equal(r.stage,'rollback_retention_preflight');assert.equal(r.status,'blocked');
+  assert.deepEqual(x.posts,{upload:0,activate:0,restore:0});
+ });
+}
+test('the version list exception never acknowledges a POST',async()=>{
+ const x=await fixture();x.setMode('null-write');const r=await x.run();
+ assert.notEqual(r.status,'verified');assert.equal(r.candidateVersionId,null);
+ assert.deepEqual(x.posts,{upload:1,activate:0,restore:0});
+});
