@@ -28,6 +28,10 @@ export function qaClosedHttpFixture(){
    const p=path.split('/85d0d5dadac3341a564f22ce885e9eec')[1];
    if(init.method==='POST'){
     assert.equal(p,'/workers/scripts/'+names[0]+'/deployments');const b=JSON.parse(init.body);assert.equal(b.versions[0].version_id,ids[1]);assert.equal(b.versions[0].percentage,100);f.version=ids[1];f.deployment=deployments[3];body=answer({id:f.deployment});if(f.cfAckLost)throw Error('synthetic-cf-private');
+   }else if(p==='/workers/scripts/'+names[0]+'/versions'){
+    assert.equal(init.method,'GET');assert.equal(url.search,'?per_page=1');
+    const {id,number}=f.versions[f.pins.qaClosed.id];
+    body=answer({items:f.latestVersions??[{id,number}]});
    }else if(p.endsWith('/deployments')){
     const index=names.findIndex(n=>p.includes('/'+n+'/'));assert.notEqual(index,-1);body=answer({deployments:[{id:index===0?f.deployment:deployments[index],strategy:'percentage',versions:[{version_id:index===0?f.version:ids[index+1],percentage:100}]}]});
    }else if(p.includes('/versions/')){assert.equal(url.searchParams.get('include'),'modules');body=answer(structuredClone(versions[p.split('/').at(-1)]));}

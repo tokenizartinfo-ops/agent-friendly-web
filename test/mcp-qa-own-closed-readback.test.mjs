@@ -4,7 +4,7 @@ import {build} from 'esbuild';
 import {qaClosedHttpFixture} from './fixtures/qa-closed-http.mjs';
 const transport=await import('../lib/mcp-qa-own-closed-api.mjs').catch(()=>({}));
 async function fixture(){const f=qaClosedHttpFixture(),p=f.pins;
- const qa='1d9f5c04-f468-4455-9a5d-2659a5e68f9b';
+ const qa='8870c16a-af50-42ee-abab-e55d71450ba8';
  f.versions[qa]={...f.versions[p.qaClosed.id],id:qa};
  p.qaClosed.id=qa;f.version=qa;
  const built=await build({entryPoints:['lib/mcp-qa-own-closed-readback.mjs'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'compiled-test-pins-only',setup(b){b.onResolve({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({path:'pins',namespace:'test-pins'}));b.onLoad({filter:/.*/,namespace:'test-pins'},()=>({contents:'export const QA_CLOUD_CLOSED_PINS=Object.freeze('+JSON.stringify(p)+');',loader:'js'}));}}]});
@@ -12,9 +12,9 @@ async function fixture(){const f=qaClosedHttpFixture(),p=f.pins;
 test('complete closed proof is metadata-only and uses only fixedGETs',async()=>{const x=await fixture();try{const r=await x.run();assert.equal(r.status,'closed');assert.equal(r.readOnly,true);assert.equal(r.allOwnWorkflowsTerminal,true);assert.equal(r.reads,25);assert.equal(r.workflowInstances,3);for(const k of ['authorizesEffects','guardLivenessVerified','nativeWithdrawalVerified','operationalReadiness','mayRetry'])assert.equal(r[k],false);assert.ok(x.f.requests.every(r=>r.init.method==='GET'));assert.equal(JSON.stringify(r).includes('PRIVATE'),false);assert.equal(JSON.stringify(r).includes('SYNTHETIC_SECRET'),false);}finally{x.c.close();}});
 for(const [name,attack]of Object.entries({
  'unknown namespace with absentid':({url,response})=>{if(url.pathname.endsWith('/namespaces'))response.body.result[1]={class:'Unknown',script:'agent-friendly-web-independent-closure-qa',use_sqlite:true};},
- 'the old closed image still serving while the new copy is inactive':({url,response})=>{
+ 'the retired QA 148 still serving while the new copy is inactive':({url,response})=>{
   if(url.pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')){
-   response.body.result.deployments[0].versions[0].version_id='eb3e7c6b-374a-4567-af5c-ffe0fe656702';
+   response.body.result.deployments[0].versions[0].version_id='1d9f5c04-f468-4455-9a5d-2659a5e68f9b';
   }
  },
  'unexpected migration on an identical closed copy':({url,response})=>{
