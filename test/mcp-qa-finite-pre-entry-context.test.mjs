@@ -114,6 +114,13 @@ test('closed custody reads a historical restore as evidence only within its orig
  assert(Object.isFrozen(diagnostic.priorPreparation.oauthJournalKeys));
  assert.equal(diagnostic.mayRetry,false);assert.equal(diagnostic.authorizesEffects,false);
  assert.equal(diagnostic.operationalReadiness,false);
+ for(const stage of ['approve_send','approve_observed','expected_grant','consume_send','consume_ack','grant_send','grant_ack']){
+  const value=stage+'/close_ack/receipt',out=read({...installed,oauthJournalKeys:value});
+  assert.equal(out.priorPreparation.oauthJournalKeys,value);
+  assert.equal(out.authorizesEffects,false);assert.equal(out.mayRetry,false);
+  assert.equal(out.operationalReadiness,false);
+  assert.throws(()=>read({...installed,trialHeadPresent:true,oauthJournalKeys:value}));
+ }
  for(const value of [null,{...oauthJournalKeys,forward:'approved'},{...oauthJournalKeys,cleanup:'verified'},
   {...oauthJournalKeys,forward:'begin_observed'},{...oauthJournalKeys,grant:'private'}])
   assert.throws(()=>read({...installed,oauthJournalKeys:value}));
