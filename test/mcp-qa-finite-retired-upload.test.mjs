@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -905,4 +905,100 @@ test('228 retires both ACKs only after exact recovery, with no new authority or 
   y=>y.plan.baselineDeploymentId=p.restoredId,y=>y.effects.set('foreign:receipt','{}'),y=>y.closure.delete(y.own+'receipt')]){
   const y=restoredReadFixture(p);mutate(y);assert.throws(()=>ackHistoryCopies(y));
  }
+});
+
+test('230 requires the restored 228 baseline and cannot be treated as an unused request',()=>{
+ const p=consumedRead230,prior=restoredAck228,t=p.I0+1080001;
+ assert.equal(p.commandId,7898086200);
+ assert.equal(p.forward,'grant_send');
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'72c16ae5-af2d-4f38-8ae4-ccb109d922da');
+ assert.equal(p.consumedAt,'2026-12-21T01:01:57.094Z');
+ assert.ok(isRestoredInstallation(p)&&isSealedConsent(p));
+ assert.equal(isExpiredConsent(p),false);
+ assert.equal(isSealedConsent({...p}),false);
+ const v={id:p.connectionVersionId,number:230,created_on:p.connectionCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',annotations:message?{'workers/message':message}:{},
+  versions:[{version_id,percentage:100}]}));
+ assert.deepEqual(verifyConsumedRead230(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyConsumedRead230(rows,v,t-1));
+ assert.throws(()=>verifyConsumedRead230(rows,{...v,number:228},t));
+ assert.throws(()=>verifyExpiredRead226(rows,v,t));
+ for(const mutate of [r=>r[3].id=p.restoredId,r=>r[3].annotations={},r=>r[1].id=p.activationId,
+  r=>r[0].versions[0].percentage=0,r=>r[2].created_on=p.connectionAt,r=>r.push(r[0])]){
+  const r=structuredClone(rows);mutate(r);assert.throws(()=>verifyConsumedRead230(r,v,t));
+ }
+});
+
+test('230 archives one consumed, fenced form only with the exact issuer prefix and no grant',async()=>{
+ const p=consumedRead230,scopes=['afw:project:read','afw:evidence:read'],t=Date.parse(p.consumedAt);
+ const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth,root,sdk,identityHash,reservationHash,send,put}=sealedReservation(p,scopes);
+ const consent={handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
+  client_id:person.clientId,resource:person.resource,scopes_json:JSON.stringify(scopes),expires_at:new Date(c).toISOString(),consumed_at:''};
+ const current={...consent,consumed_at:p.consumedAt};
+ const row={...barrier,...current,consents:1,grants:0,events:0,tickets:0};
+ const primary=(results,proof=p)=>readSpentReservationBarrier({withSession(mode){
+  assert.equal(mode,'first-primary');
+  return {prepare(sql){
+   assert.match(sql,/LEFT JOIN delegated_consent_sessions c ON c.handle_hash=f.authorization_hash/);
+   return {bind(...args){assert.deepEqual(args,[p.I0,p.alarmAt]);return {all:async()=>({success:true,results})};}};
+  }};
+ }},()=>{},proof);
+ const original=await primary([row]);
+ assert.deepEqual(original,barrier);assert.ok(Object.isFrozen(original));
+ await assert.rejects(primary([]));await assert.rejects(primary([row,row]));await assert.rejects(primary([row],{...p}));
+ for(const edit of [{grants:1},{events:1},{tickets:1},{consents:0},{consumed_at:''},{consumed_at:new Date(t+1).toISOString()},
+  {fenced_at:c-1},{reserved_at:r-1},{expires_at:new Date(c+1).toISOString()},{scopes_json:'["afw:project:read"]'}]){
+  await assert.rejects(primary([{...row,...edit}]));
+ }
+ ack('authorization',auth.recordHash,consent,r+40);
+ rows.set('connection-authorization:'+authorizationHash,encode('AuthorizationLink',{preconnectionId:shared.preconnectionId,
+  authorizationHash,sourceRevision:p.sourceRevision,subjectHash:evidence('subject',{accessRealmHash:h(6),subject:person.subject}),
+  projectRef:h(8),clientId:person.clientId,resource:person.resource,issuedAt:r+50,expiresAt:c}));
+ const chosen=['afw:project:read'],request=hash('afw.finite-owner-approved-form.v1',{authorizationHash,scopes:chosen});
+ const sent=sdk('sdk_approve:send','SdkSend','sdk-send',{rootHash:root.recordHash,operation:'sdk_approve',originalRequestId:u(5),
+  originalRequestHash:request,bindingHash:authorizationHash,issuedAt:t-100,deadline:t+500});
+ sdk('sdk_approve:observed','SdkObserved','sdk-observed',{sendHash:sent.recordHash,resultHash:h(9),observedAt:t-50,outcome:'resolved'});
+ const expected={rootHash:root.recordHash,identityHash,reservationHash,authorizationHash,grantId:u(1),
+  approvedRequestHash:h(9),scopes:chosen,createdAt:p.consumedAt,expiresAt:new Date(c).toISOString()};
+ const setGrant=v=>sdk('grant','ExpectedGrant','expected-grant',v);
+ setGrant(expected);
+ const consumed=send('consume',t+10);
+ ack('consume',consumed.recordHash,current,t+20);
+ const grant={identityHash,reservationHash,operation:'grant',requestId:null,issuedAt:t+30,deadline:consumed.deadline,
+  requestHash:hash('afw.finite-owner-issuer-request.v1',{identityHash,operation:'grant'})};
+ put('grant:send','Send',grant);
+ const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...rows].filter(([k])=>k.startsWith(prefix))),
+  archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{owner:{accessRealmHash:h(6)},expiresAt:c},
+  material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},ticket:{projectRef:h(8)},
+  activation:{receiptHash:h(7),completedAt:r-200},barrier:original,...extra});
+ const before=new Map(rows),copies=await read();
+ assert.deepEqual(rows,before);
+ assert.equal(copies.length,18);
+ assert.equal(new Set(copies.map(([,key])=>key)).size,rows.size);
+ assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),before);
+ await assert.rejects(read({proof:expiredRead226}));
+ await assert.rejects(read({barrier:{...original}}));
+ for(const k of ['user_id','project_id','client_id','resource']){
+  await assert.rejects(read({barrier:await primary([{...row,[k]:'other'}])}));
+ }
+ for(const [key,v] of before){rows.delete(key);await assert.rejects(read());rows.set(key,v);}
+ for(const suffix of ['grant:ack','revoke_grant:send','unknown']){
+  const k=I+shared.preconnectionId+':'+suffix;rows.set(k,'unexpected');await assert.rejects(read());rows.delete(k);
+ }
+ setGrant({...expected,createdAt:new Date(t-1).toISOString()});await assert.rejects(read());setGrant(expected);
+ ack('authorization',auth.recordHash,current,r+40);await assert.rejects(read());ack('authorization',auth.recordHash,consent,r+40);
+ ack('consume',consumed.recordHash,consent,t+20);await assert.rejects(read());
+ ack('consume',consumed.recordHash,current,consumed.deadline);await assert.rejects(read());
+ ack('consume',consumed.recordHash,current,t+20);
+ for(const change of [{deadline:grant.deadline+1},{issuedAt:t+19},{requestHash:h(2)},{identityHash:h(9)}]){
+  put('grant:send','Send',{...grant,...change});await assert.rejects(read());
+ }
+ put('grant:send','Send',grant);
+ assert.equal((await read()).length,copies.length);
 });
