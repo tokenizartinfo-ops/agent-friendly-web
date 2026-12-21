@@ -7,6 +7,13 @@ import {pathToFileURL} from 'node:url';
 import {qaPublisherResourceWorld} from './fixtures/qa-publisher-resource-world.mjs';
 import {firstQaPublisherBaselines} from './fixtures/first-qa-publisher.mjs';
 import {createHash} from 'node:crypto';
+import {QA_PUBLISHER_RECEIVER_PIN as closedReceiver} from '../lib/mcp-qa-first-publisher-resource-pins.mjs';
+
+test('the receiver uses the verified closed deployment after the pre-subscription window',()=>{
+ assert.equal(closedReceiver.versionId,'bb5fc6cc-db92-411f-b95f-28928c068169');
+ assert.notEqual(closedReceiver.deploymentId,'3afe17a8-fe2f-41b4-9758-421e896761de');
+ assert.equal(closedReceiver.deploymentId,'a24dbdcd-5c04-4b4d-b3ee-424f656eb54a');
+});
 async function fixture(){
  const w=qaPublisherResourceWorld();
  const b=await build({stdin:{contents:"export * from './lib/mcp-qa-first-publisher-resources.mjs';export * from './lib/mcp-qa-first-publisher-profile.mjs';export * from './lib/mcp-qa-own-closed-api.mjs';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{name:'explicit-SYN-resource-pin',setup(api){
