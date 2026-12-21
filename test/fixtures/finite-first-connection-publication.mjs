@@ -274,15 +274,34 @@ export function extendFirstConnectionPublication(entry){
    }finally{clearTimeout(timer);}
    if(mode==='live-read-'+part)throw Error('SYN unavailable primary');
   }
-  let sendRecorded=false,enrollmentRecorded=false;
+  let sendRecorded=false,enrollmentRecorded=false,uploadAcknowledged=false;
+  // Rendezvous only on two independent reads of the same module. No
+  // credential, URL or request is copied to the externally observed state.
+  const inactiveReaders=new Map();
+  async function joinInactiveRead(url,kind){
+   if(!uploadAcknowledged||sendRecorded||inactiveReaders.has(kind))return;
+   let timer;
+   try{
+    await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('SYN serial inactive verification')),1500);
+     inactiveReaders.set(kind,{url,resolve});
+     if(inactiveReaders.size===2){
+      state.inactiveJoined=inactiveReaders.get('engine').url===inactiveReaders.get('owner').url;
+      for(const reader of inactiveReaders.values())reader.resolve();
+     }
+    });
+   }finally{clearTimeout(timer);}
+   if(!state.inactiveJoined||mode==='inactive-read-'+kind)throw Error('SYN inactive version unavailable');
+  }
   const joinPhase=()=>mode.startsWith('ack-module-')&&state.activationAdmission&&!receiptRead||
    mode.startsWith('enrollment-join-')&&enrollmentRecorded&&!state.uploadAdmission||
-   mode.startsWith('send-join-')&&sendRecorded&&!state.activationAdmission||
+   (mode.startsWith('send-join-')||mode.startsWith('fence-join-'))&&sendRecorded&&!state.activationAdmission||
    mode.startsWith('ack-join-')&&state.activationAdmission&&!receiptRead||
    mode.startsWith('final-join-')&&state.activationAdmission&&receiptRead;
   const entered=new Set(),release=new Map();
   async function pendingRead(part,session){
    if(!joinPhase())return;
+   if(mode.startsWith('fence-join-')&&part==='issuer')return;
    if(mode.startsWith('ack-module-')&&part!=='project'&&!part.startsWith('version'))return;
    state.sendsObserved??={};
    state.sendsObserved[part]=(state.sendsObserved[part]??0)+1;
@@ -295,6 +314,7 @@ export function extendFirstConnectionPublication(entry){
      if(release.size===3){state.sendJoined=true;for(const go of release.values())go();}
     });
    }finally{clearTimeout(timer);}
+   if(mode==='fence-join-'+part)throw Error('SYN unavailable fence');
    if(mode==='ack-module-'+part)throw Error('SYN failed connection read');
    if(mode==='enrollment-join-'+part||mode==='send-join-'+part||mode==='ack-join-'+part||mode==='final-join-'+part)throw Error('SYN unavailable during publication');
   }
@@ -345,6 +365,7 @@ export function extendFirstConnectionPublication(entry){
   db.withSession=(...args)=>{afterDrift('db');if(args[0]==='first-primary')state.counts.firstPrimary++;const session=Reflect.apply(withSession,db,args),prepare=session.prepare;session.prepare=(...a)=>{state.counts.sql++;const statement=Reflect.apply(prepare,session,a);probeSchema(String(a[0]),session,statement);
    if(joinPhase()){
     const sql=String(a[0]),part=sql.includes('site_projects')?'project':
+     mode.startsWith('fence-join-')&&sql.includes('FROM finite_preparation_issuer_fences WHERE preconnection_id=?')?'fence':
      sql.includes('sqlite_schema')?(sql.includes('dossier_monitoring_owner_tickets')?'notice':sql.includes('name=?')?'issuer':null):null;
     if(part){
      const bind=statement.bind;
@@ -396,7 +417,8 @@ export function extendFirstConnectionPublication(entry){
     return result;
    }]).then(value=>{writes=currentWrites;for(const key of writes){const raw=currentValues.get(key);
     if(key==='afw.finite-preparation-cleanup.v1:enrollment')enrollmentRecorded=true;
-    if(mode.startsWith('send-join-')&&key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':send')&&JSON.parse(raw).effect==='activation')sendRecorded=true;
+    if(mode.startsWith('inactive-read-')&&key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':ack')&&state.uploadAdmission&&!state.activationAdmission)uploadAcknowledged=true;
+    if((mode.startsWith('send-join-')||mode.startsWith('fence-join-')||mode.startsWith('inactive-read-'))&&key.startsWith('afw.finite-policy-effect.v1:')&&key.endsWith(':send')&&JSON.parse(raw).effect==='activation')sendRecorded=true;
     if(target(key))committedValues.set(key,raw);note('transaction-settled',key,raw,'transaction',transactionId);}if(currentWrites.length===0)for(const [key,raw]of currentReads)note('readback-transaction-settled',key,raw,'transaction',transactionId);return value;});
    return actual.then(async value=>{
     if(mode==='enrollment-transaction-lost'&&writes.includes('afw.finite-preparation-cleanup.v1:enrollment')||mode==='upload-send-transaction-lost'&&writes.some(k=>k.startsWith('afw.finite-policy-effect.v1:')&&k.endsWith(':send'))||mode==='receipt-transaction-lost'&&writes.some(k=>k.startsWith('afw.finite-policy-effect.v1:')&&k.endsWith(':receipt')))throw Error('SYN native transaction result lost');
@@ -412,6 +434,9 @@ export function extendFirstConnectionPublication(entry){
   };
   globalThis.fetch=async(...args)=>{
    const url=String(args[0]),method=args[1]?.method??'GET',effect=method==='POST'?(url.endsWith('/versions?deploy=false')?'upload':url.endsWith('/deployments')?'activation':null):null;
+   if(method==='GET'&&mode.startsWith('inactive-read-')&&url.includes('/agent-friendly-web-delegated-canary/versions/')){
+    await joinInactiveRead(url,args[1]?.credentials==='omit'?'owner':'engine');
+   }
    if(method==='GET'&&mode.startsWith('ack-module-')&&joinPhase()&&url.includes('/agent-friendly-web-delegated-canary/versions/')){
     const part=entered.has('version1')?'version2':'version1';
     await pendingRead(part,part);
