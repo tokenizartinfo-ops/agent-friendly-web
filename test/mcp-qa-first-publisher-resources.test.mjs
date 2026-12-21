@@ -39,3 +39,22 @@ test('legacy closed API still refuses receiver reads, resource API permits only 
  for(const request of [{method:'POST',path,query:{include:'modules'}},{method:'GET',path:path.replace(x.w.pin.name,'another-worker'),query:{include:'modules'}},{method:'GET',path:path.replace(x.w.pin.versionId,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),query:{include:'modules'}}]){const api=x.api.createOwnQaPublisherResourcesApi(opts);try{await assert.rejects(()=>api.request(request));assert.equal(calls,0);}finally{api.close();}}
  const api=x.api.createOwnQaPublisherResourcesApi(opts);try{await api.request({method:'GET',path,query:{include:'modules'}});assert.equal(calls,1);}finally{api.close();}
 });
+
+for(const changedRead of [1,2])test('same receiver version on a different deployment fails at pointer read '+changedRead,async()=>{
+ const {api,w}=await fixture();
+ let pointers=0;
+ await assert.rejects(api.readQaPublisherResourceBacking({
+  read:async(path,query)=>{
+   const result=await w.read(path,query);
+   if(path==='/workers/scripts/'+w.pin.name+'/deployments'&&++pointers===changedRead){
+    const current=result.value.deployments[0];
+    assert.equal(current.id,w.pin.deploymentId);
+    assert.deepEqual(current.versions,[{version_id:w.pin.versionId,percentage:100}]);
+    current.id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+   }
+   return result;
+  },
+  assertCurrent:()=>{},now:Date.now
+ }));
+ assert.equal(pointers,changedRead);
+});
