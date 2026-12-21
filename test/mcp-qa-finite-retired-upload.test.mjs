@@ -86,7 +86,8 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.equal(expiredForm231.restoredId,'1324d4c8-6ddf-4215-9ebb-7266949e1e8c');
  assert.notEqual(pins.canary.deploymentId,expiredForm231.restoredId);
  assert.notEqual(pins.canary.deploymentId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
- assert.equal(pins.canary.deploymentId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
+ assert.notEqual(pins.canary.deploymentId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
+ assert.equal(pins.canary.deploymentId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -1072,6 +1073,7 @@ test('234 accepts only the exact restored pair after 232 and a separate window',
  assert.equal(p.receiptHash,'7a1543d375704dc11e8b917107469b13ed64b1e849d6e4ef6290f332b1180055');
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.baselineVersionId,pins.canary.id);
  assert.equal(isExpiredConsent(p),true);
  assert.equal(isSealedConsent(p),true);
