@@ -279,10 +279,18 @@ async function fanoutMetrics(f,form,response,{peak}){
  console.info('fanout actual lifecycle',JSON.stringify({status:response.status,peak:state.peak,active:state.active,child,elapsed:child?child.endMono-child.startMono:null,tail:child&&ack?child.endedAt-ack.observedAt:null,full:full.length,narrow:narrow.length,counts,sql:state.sql,delayMinimum:f.ioWaits?.length?Math.min(...f.ioWaits):0,sendPresent:!!send,ackPresent:!!ack}));
  assert.equal(response.status,302,'genuine original POST must issue code before original child expiry');
  assert(child);assert(child.endMono-child.startMono<5000);assert(child.endedAt<child.deadline);
- // Seven double observations, with a shared consume-ACK/grant precheck.
- assert.equal(full.length,56);assert.equal(narrow.length,40);
- assert.deepEqual(counts,Object.fromEntries(['verify-reader','verify-publisher','qa-deployment','m-deployment'].map(k=>[k,14])));
- assert.deepEqual(state.sql,{factual:112,preflight:16,writes:2});
+ // One original child encloses both SEND / D1 / ACK sequences. The
+ // fresh pairs directly before the first SEND and after the last ACK
+ // run on the parent. Only the five intervening pairs spend child time.
+ assert.equal(full.length,40);assert.equal(narrow.length,40);
+ assert.deepEqual(counts,Object.fromEntries(['verify-reader','verify-publisher','qa-deployment','m-deployment'].map(k=>[k,10])));
+ assert.deepEqual(state.sql,{factual:80,preflight:16,writes:2});
+ const grantSend=read(':grant:send'),consumeAck=read(':consume:ack');
+ assert.equal(send.deadline,child.deadline);assert.equal(grantSend.deadline,send.deadline);
+ assert(consumeAck.observedAt<=grantSend.issuedAt&&ack.observedAt<child.deadline);
+ const observed=state.rows.filter(r=>r.category==='qa-deployment');
+ assert.deepEqual(observed.filter(r=>full.includes(r)).map(r=>r.snapshot),[15,16,17,18,19,20,21,22,23,24]);
+ assert(observed[13].endMono<=child.startMono&&observed[24].startMono>=child.endMono);
  assert.equal(state.peak,peak);assert.equal(state.active,0);assert.deepEqual(state.same,{child:true,store:true});assertIoOrder(state.rows);
  assert(full.every(r=>r.outcome==='fulfilled'&&r.endMono>=r.cancelSettledAt&&r.cancelSettledAt>=r.cancelStartedAt&&r.bytes>0));
  if(f.ioDelay)assert(f.ioWaits.every(ms=>ms>=50));
@@ -588,3 +596,27 @@ test('sealed POST rejects loss of either mutable observation before approval',as
   assert.equal(await plain(f.stub.sdkGrant(form.identity.grantId)),null);
  },{observed:false,io:true});
 });
+
+// Fail the second observation at each boundary in the original POST.
+// A durable consume is never a reason to adopt an unfinished grant.
+for(const [boundary,failAt,progress] of [
+ ['expected grant',14,0],['consume SEND',16,1],['consume result',18,1],
+ ['consume ACK',20,2],['grant SEND',22,3],['grant result',24,3],['grant ACK',26,4]
+]){
+ test('POST stops on failed QA read after '+boundary,{timeout:60000},()=>world(async f=>{
+  const form=await consent(f);
+  await f.stub.ioConfigure({fail:'qa-deployment',failAt});
+  assert.equal(await status(f.post(form)),503);
+  const state=await plain(f.stub.ioObservation()),rows=await plain(f.stub.snapshot());
+  assert.equal(state.active,0);assert.equal(state.snapshots,failAt);
+  assert(state.rows.some(r=>r.snapshot===failAt&&r.category==='qa-deployment'&&r.outcome==='rejected'));
+  const issuer=rows.map(([key])=>key).filter(k=>k.startsWith('afw.finite-preparation-issuer.v1:'));
+  for(const [n,suffix] of [':consume:send',':consume:ack',':grant:send',':grant:ack'].entries()){
+   assert.equal(issuer.some(k=>k.endsWith(suffix)),n<progress,suffix);
+  }
+  assert.equal(!!(await plain(f.stub.sdkGrant(form.identity.grantId))),failAt>=24);
+  assert(!rows.some(([key])=>key.startsWith('connection-preparation:')&&key.endsWith(':grant')||key.endsWith(':sdk_complete:send')));
+  assert.equal(await status(f.post(form)),503);
+  assert.deepEqual(await plain(f.stub.snapshot()),rows);
+ },{observed:false,io:true}));
+}
