@@ -194,6 +194,52 @@ function assertPublicationOrderDataSensitivity(trace,rows,requests,actual){
  return {kind:'assertion discrimination on DATA copies only',nativeFailureInjected:false,checked};
 }
 
+test('initial read form checks immutable versions twice but observes both live deployments throughout',{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
+ const source=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
+ const token=await f.enrollmentToken(source),start=f.providerRegistry.requests.length;
+ const form=await actualChoice(f,token);
+ const trace=f.providerRegistry.requests.slice(start);
+ const count=part=>trace.filter(r=>r.method==='GET'&&new URL(r.url).pathname.includes(part)).length;
+ const qa='/agent-friendly-web-independent-closure-qa/',canary='/agent-friendly-web-delegated-canary/';
+ const checks=count(qa+'deployments');
+ assert.equal(count(qa+'versions/'),2);
+ assert.equal(count(canary+'versions/'),2);
+ assert.equal(checks,10,'two opening reads and two pairs around each of the limiter and ticket operations');
+ assert.equal(count(canary+'deployments'),checks);
+ assert.equal(count('/tokens/verify'),2*checks);
+ assert(!trace.some(r=>r.method==='POST'));
+ const state=await readFirstConnectionProbe(f);
+ assert.equal(ticketUses(state).length,0);
+ assert.equal(effectRows(state).length,0);
+ assert.equal(f.activations.length,1);
+ // A lost response cannot mint a second ticket, replace the original or grant access.
+ const lost=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}});
+ assert.equal(lost.status,503);assert.equal(lost.headers.get('set-cookie'),null);
+ await lost.body?.cancel();
+ assert.deepEqual((await readFirstConnectionProbe(f)).rows,state.rows);
+ // Even the same user cannot get the prepared form from an earlier request's proof.
+ f.ownerFault='qa-module';
+ const changed=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token,Cookie:form.cookie}});
+ assert.equal(changed.status,503);await changed.body?.cancel();
+ assert.deepEqual((await readFirstConnectionProbe(f)).rows,state.rows);
+});
+
+test('initial form rejects QA deployment drift on the first live check after the opening pair',{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
+ const source=(await plain(f.stub.capsuleFacts())).material.ownerSelection;
+ // The existing fixture changes the deployment when its counter reaches two.
+ f.phaseQaObservation=-1;f.phaseDrift='qa-pointer';
+ const res=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':await f.enrollmentToken(source)}});
+ assert.equal(res.status,503);assert.equal(res.headers.get('set-cookie'),null);
+ await res.body?.cancel();
+ assert.equal(f.phaseQaObservation,2);
+ const state=await readFirstConnectionProbe(f);
+ assert(!state.rows.some(([key])=>key.startsWith('owner-ticket:')));
+ assert.equal(effectRows(state).length,0);
+ assert.equal(f.activations.length,1);
+});
+
 test('compact provider receipt at owner connection matches the active deployment',{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
  f.compactDeployment='both';
