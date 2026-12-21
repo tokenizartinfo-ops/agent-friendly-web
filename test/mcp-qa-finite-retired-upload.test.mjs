@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {expiredRead234,verifyExpiredRead234,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1096,4 +1096,36 @@ test('234 accepts only the exact restored pair after 232 and a separate window',
   r=>r[1].versions[0].percentage=99,r=>r.push(r[0])]){
   const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyExpiredRead234(copy,version,t));
  }
+});
+
+test('236 has an upload ACK only and requires the exact 234 → 235 → 166 deployment history',()=>{
+ const p=inactiveUpload236,prior=expiredRead234,before=p.I0+1080001;
+ assert.equal(p.commandId,7920732381);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
+ assert.equal(p.connectionId,undefined);
+ const initial={id:p.versionId,number:235,created_on:p.createdOn,urls:[]};
+ const uploaded={id:p.inactiveVersionId,number:236,created_on:p.inactiveCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  versions:[{version_id,percentage:100}],annotations:{'workers/message':'afw-finite-initial-'+msg}}));
+ const verify=(r,a,b,t)=>verifyInactiveUpload236(r,a,b,t);
+ assert.deepEqual(verify(rows,initial,uploaded,before),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyUnacknowledgedRead(rows,uploaded,before,p));
+ assert.throws(()=>verify(rows,initial,uploaded,before-1));
+ assert.throws(()=>verify(rows.slice(0,2),initial,uploaded,before));
+ for(const patch of [{id:'other'},{number:99},{created_on:p.endedAt},{urls:['preview']}]){
+  assert.throws(()=>verify(rows,{...initial,...patch},uploaded,before));
+  assert.throws(()=>verify(rows,initial,{...uploaded,...patch},before));
+ }
+ for(const idx of [0,1,2])for(const mutate of [d=>d.id='foreign',d=>d.created_on=p.endedAt,
+  d=>d.versions[0].version_id=p.inactiveVersionId,d=>d.versions[0].percentage=99,d=>d.annotations={},
+  d=>d.versions.push({version_id:p.inactiveVersionId,percentage:1})]){
+  const copy=structuredClone(rows);mutate(copy[idx]);assert.throws(()=>verify(copy,initial,uploaded,before));
+ }
+ const bad=witness();bad.effects.set('afw.finite-policy-effect.v1:activation:send','unexpected');
+ assert.throws(()=>retiredUploadCopies(bad));
 });

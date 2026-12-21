@@ -818,3 +818,31 @@ for(const part of ['ok','version1','version2','project'])test('connection ACK ov
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,part==='ok'?1:0);
  }finally{await r.body?.cancel();}
 });
+
+for(const lane of ['ok','engine','owner'])test('both inactive module reads must settle before any activation SEND: '+lane,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('inactive-read-'+lane);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState()),probe=await readFirstConnectionProbe(f);
+  assert.equal(seen.inactiveJoined,true);
+  assert.equal(r.status,lane==='ok'?200:503);
+  const sends=effectRows(probe).filter(([k])=>k.endsWith(':send')).map(([,v])=>JSON.parse(v).effect);
+  assert.equal(sends.filter(x=>x==='upload').length,1);
+  assert.equal(sends.filter(x=>x==='activation').length,lane==='ok'?1:0);
+  assert.equal(f.activations.length,lane==='ok'?2:1);
+  assert.equal(receipts(probe).length,lane==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
+
+for(const part of ['ok','fence'])test('both pre-activation primaries check the issuer fence inside the original SEND budget: '+part,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('fence-join-'+part);
+ const r=await approveFirstConnection(f);
+ try{
+  const seen=await plain(f.stub.firstConnectionState());
+  assert.equal(seen.sendJoined,true);
+  if(part==='ok')for(const lane of ['fence','notice','project'])assert.equal(seen.sendsObserved[lane],2,lane);
+  assert.equal(r.status,part==='ok'?200:503);
+  assert.equal(f.activations.length,part==='ok'?2:1);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,part==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
