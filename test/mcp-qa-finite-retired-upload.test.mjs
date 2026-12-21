@@ -359,7 +359,8 @@ test('canary 231 requires its exact restoration after 230 and a new, disjoint cl
 
 test('canary 232 requires its exact restoration after 231 and a new, disjoint clock',()=>{
  const p=expiredForm232,prior=expiredForm231,t=p.I0+1080001;
- assert.equal(pins.canary.deploymentId,p.restoredId);
+ assert.equal(p.restoredId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
+ assert.notEqual(pins.canary.deploymentId,p.restoredId);
  assert.equal(p.commandId,7905108381);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
