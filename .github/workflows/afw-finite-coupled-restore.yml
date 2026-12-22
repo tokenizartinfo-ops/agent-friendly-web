@@ -48,6 +48,7 @@ jobs:
       - name: Restore exact QA after original owner closure
         id: coupled_restore_once
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
           GITHUB_TOKEN: ${{ github.token }}

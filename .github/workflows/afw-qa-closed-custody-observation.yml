@@ -29,10 +29,12 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Prepare exact custody wrapper from the verified R2 package inputs
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
         run: node scripts/qa-closed-custody-observation.mjs prepare
       - name: Wait for the authorized Workflow, validate its receipt, and restore closed QA
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           AFW_MCP_CLOSURE_READ_TOKEN: ${{ secrets.AFW_MCP_CLOSURE_READ_TOKEN }}
           AFW_MCP_CLOSURE_PUBLISH_TOKEN: ${{ secrets.AFW_MCP_CLOSURE_PUBLISH_TOKEN }}

@@ -62,8 +62,9 @@ test('closed custody workflow isolates compilation and runtime credentials and o
  assert.deepEqual(runs.map(s=>s.run),['npm ci --ignore-scripts --no-audit --no-fund',
   'node scripts/qa-closed-custody-observation.mjs prepare','node scripts/qa-closed-custody-observation.mjs observe']);
  assert.equal(runs[0].env,undefined);
- assert.deepEqual(runs[1].env,{AFW_R2_BACKUPS_READ_URL:expression('secrets.AFW_R2_BACKUPS_READ_URL')});
- assert.deepEqual(runs[2].env,{AFW_QA_CLOSED_TOKEN:expression('secrets.AFW_QA_CLOSED_TOKEN'),
+ const approval=expression('secrets.AFW_QA_PRIVATE_RENEWAL');
+ assert.deepEqual(runs[1].env,{AFW_QA_PRIVATE_RENEWAL:approval,AFW_R2_BACKUPS_READ_URL:expression('secrets.AFW_R2_BACKUPS_READ_URL')});
+ assert.deepEqual(runs[2].env,{AFW_QA_PRIVATE_RENEWAL:approval,AFW_QA_CLOSED_TOKEN:expression('secrets.AFW_QA_CLOSED_TOKEN'),
   AFW_MCP_CLOSURE_READ_TOKEN:expression('secrets.AFW_MCP_CLOSURE_READ_TOKEN'),
   AFW_MCP_CLOSURE_PUBLISH_TOKEN:expression('secrets.AFW_MCP_CLOSURE_PUBLISH_TOKEN'),
   AFW_QA_GITHUB_READ_TOKEN:expression('secrets.AFW_QA_GITHUB_READ_TOKEN'),GITHUB_TOKEN:expression('github.token')});

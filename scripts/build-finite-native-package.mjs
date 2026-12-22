@@ -1,3 +1,4 @@
+import {privateQaCompiler,checkQaProjection} from './qa-private-renewal-compiler.mjs';
 import assert from 'node:assert/strict';
 import {readFiniteR2Archive,storeFiniteR2Bundle,storeFiniteR2Candidate} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {createHash} from 'node:crypto';
@@ -83,7 +84,7 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
   // The closed reader uses only lifetime bookkeeping from stage-work. The
   // owner-preparation module has no registration side effects and its HTTP
   // handlers and workflow YAML parser are outside this read-only bundle.
-  plugins:[{name:'closed-reader-imports',setup(builder){
+  plugins:[privateQaCompiler(cwd,'probe'),{name:'closed-reader-imports',setup(builder){
    builder.onResolve({filter:/^\.\/mcp-qa-finite-owner-preparation\.mjs$/},args=>
     resolve(args.importer)===resolve(cwd,'lib/mcp-qa-finite-stage-work.mjs')
      ?{path:resolve(args.resolveDir,args.path),sideEffects:false}:undefined);
@@ -100,6 +101,7 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
     output.imports.some(item=>!item.external||item.kind!=='import-statement'||
      ![...assemblyInputs,'node:async_hooks','node:crypto'].includes(item.path)))fail();
  const content=Buffer.from(compiled.outputFiles[0].contents);
+ checkQaProjection('probe',content);
  if(!content.length||content.length>custodyProbeAdmissionLimit)fail();
  return {content,descriptor:Object.freeze({purpose:'afw.qa-custody-probe-template.v1',
   sourceRevision,sourceTree,module:{name:'index.mjs',bytes:content.length,sha256:hash(content),exports:expectedExports},
@@ -124,7 +126,7 @@ export async function compileFiniteNativeStaging(input){
    const config=finiteWranglerProfileTemplate(role),entry=config.main;
    if(role==='qaLive'&&!candidateResidency)fail();
    // Preserve the module byte budget while keeping source and bundle identifiers readable.
-   const compiled=await build({absWorkingDir:cwd,entryPoints:[entry],bundle:true,write:false,format:'esm',platform:'neutral',mainFields:['module','main'],target:'es2022',external:['node:*','cloudflare:*'],legalComments:'none',sourcemap:false,minifyWhitespace:true,metafile:true,define:{
+   const compiled=await build({absWorkingDir:cwd,entryPoints:[entry],plugins:[privateQaCompiler(cwd,role)],bundle:true,write:false,format:'esm',platform:'neutral',mainFields:['module','main'],target:'es2022',external:['node:*','cloudflare:*'],legalComments:'none',sourcemap:false,minifyWhitespace:true,metafile:true,define:{
     'globalThis.__AFW_QA_SOURCE_REVISION__':JSON.stringify(sourceRevision),
     'globalThis.__AFW_NODE_SOURCE_REVISION__':JSON.stringify(sourceRevision),
     'globalThis.__AFW_NODE_PROGRAM__':JSON.stringify(node.program),
@@ -141,6 +143,7 @@ export async function compileFiniteNativeStaging(input){
    const original=role==='qaLive'?'worker/independent-closure/index.mjs':'worker/mcp-own/index.mjs';
    if(!compiled.metafile.inputs[entry]||!compiled.metafile.inputs[original])fail();
    const bytes=compiled.outputFiles[0].contents;
+   checkQaProjection(role,Buffer.from(bytes));
    const bootstrapInput='lib/mcp-qa-finite-bootstrap-source.mjs';
    if(role==='qaLive'){
     if(!compiled.metafile.inputs[bootstrapInput]||Object.values(bootstrapPaths).some(p=>!Buffer.from(bytes).includes(Buffer.from(inputBefore[p]))))fail();
