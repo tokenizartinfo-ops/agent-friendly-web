@@ -10,7 +10,7 @@ on:
         description: Verify only, or preserve the exact reviewed candidate in its private R2 key
         type: choice
         default: verify_only
-        options: [verify_only, preserve_candidate]
+        options: [verify_only, preserve_candidate, check_private_input]
       candidate_sha256:
         description: SHA-256 from an independent verified-only receipt for this exact revision
         type: string
@@ -41,20 +41,28 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify isolated startup, review, withdrawal and simulated restoration
         run: node --test test/mcp-qa-finite-receiver-workerd.test.mjs
+      - name: Validate protected QA input and compiler projections without R2
+        if: inputs.operation == 'check_private_input'
+        env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
+        run: node scripts/check-qa-private-renewal.mjs
       - name: Verify pinned private backup and current compiler output
         if: inputs.operation == 'verify_only'
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
         run: node scripts/build-finite-native-package.mjs --verify-r2-draft "$GITHUB_SHA" > afw-finite-private-draft-result.json
       - name: Preserve only the independently reviewed candidate ZIP
         if: inputs.operation == 'preserve_candidate'
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
           AFW_R2_CANDIDATE_WRITE_URL: ${{ secrets.AFW_R2_CANDIDATE_WRITE_URL }}
           AFW_R2_CANDIDATE_READ_URL: ${{ secrets.AFW_R2_CANDIDATE_READ_URL }}
           AFW_EXPECTED_CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
         run: node scripts/build-finite-native-package.mjs --emit-r2-candidate "$GITHUB_SHA" "$AFW_EXPECTED_CANDIDATE_SHA256" > afw-finite-private-draft-result.json
       - uses: actions/upload-artifact@v4
+        if: inputs.operation != 'check_private_input'
         with:
           name: afw-finite-private-draft-${{ github.run_id }}-${{ github.run_attempt }}
           path: afw-finite-private-draft-result.json

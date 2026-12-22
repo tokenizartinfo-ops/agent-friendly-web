@@ -36,6 +36,7 @@ jobs:
       - name: seed-material
         id: finite_seed_once
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           AFW_R2_CANDIDATE_READ_URL: ${{ secrets.AFW_R2_CANDIDATE_READ_URL }}
           AFW_R2_PACKAGE_READ_URL: ${{ secrets.AFW_R2_PACKAGE_READ_URL || secrets.AFW_R2_BUNDLE_READ_URL }}
@@ -47,6 +48,7 @@ jobs:
       - name: admit-and-ready
         id: finite_admit_once
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
@@ -57,6 +59,7 @@ jobs:
       - name: Wait for exact observer terminal output
         id: observe
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/run-qa-finite-trial-finalizer.mjs poll
@@ -87,6 +90,7 @@ jobs:
         id: finite_restore_once
         if: ${{ needs.admit.outputs.restore_mode == 'legacy' }}
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
@@ -99,6 +103,7 @@ jobs:
         id: coupled_restore_once
         if: ${{ needs.admit.outputs.restore_mode == 'independent' }}
         env:
+          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
           AFW_QA_CLOSED_TOKEN: ${{ secrets.AFW_QA_CLOSED_TOKEN }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
           GITHUB_TOKEN: ${{ github.token }}
