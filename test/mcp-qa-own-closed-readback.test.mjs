@@ -34,3 +34,21 @@ test('final active pointer drift blocks and performs no write',async()=>{const x
 
 test('closed profile fingerprint retains the exact original domain and stays separate from restoration',async()=>{const a=await import('../lib/mcp-restoration-configuration.mjs'),f=qaClosedHttpFixture(),v=f.versions[f.pins.qaClosed.id];assert.equal(typeof a.qaClosedConfigurationHash,'function');assert.equal(a.qaClosedConfigurationHash(v),f.pins.qaClosed.configurationHash);assert.notEqual(a.restorationConfigurationHash(v),f.pins.qaClosed.configurationHash);});
 for(const info of [[],null,1])test('malformed empty inventory metadata fails closed: '+JSON.stringify(info),async()=>{const x=await fixture();x.f.mutate=({url,response})=>{if(url.pathname.endsWith('/schedules'))response.body.result_info=info;};try{await assert.rejects(x.run());}finally{x.c.close();}});
+
+for(const changedRead of [1,2])test('same closed canary version on a retired deployment fails at pointer read '+changedRead,async()=>{
+ const x=await fixture();
+ let pointers=0,original;
+ x.f.mutate=({url,response})=>{
+  if(!url.pathname.endsWith('/agent-friendly-web-delegated-canary/deployments')||++pointers!==changedRead)return;
+  const d=response.body.result.deployments[0];
+  original=structuredClone(d);
+  d.id='c05cbadf-3b29-436c-bd3a-f12e5522a74f';
+ };
+ try{
+  await assert.rejects(x.run());
+  assert.equal(pointers,changedRead);
+  assert.equal(original.id,x.f.pins.canary.deploymentId);
+  assert.deepEqual(original.versions,[{version_id:x.f.pins.canary.id,percentage:100}]);
+  assert(x.f.requests.every(r=>r.init.method==='GET'));
+ }finally{x.c.close();}
+});

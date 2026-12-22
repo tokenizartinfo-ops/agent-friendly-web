@@ -87,7 +87,8 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(pins.canary.deploymentId,expiredForm231.restoredId);
  assert.notEqual(pins.canary.deploymentId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
  assert.notEqual(pins.canary.deploymentId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
- assert.equal(pins.canary.deploymentId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
+ assert.notEqual(pins.canary.deploymentId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
+ assert.equal(pins.canary.deploymentId,'d7151088-0b82-452f-aa69-2cbb3caccd72');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -1103,6 +1104,7 @@ test('236 has an upload ACK only and requires the exact 234 → 235 → 166 depl
  assert.equal(p.commandId,7920732381);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.connectionId,undefined);
  const initial={id:p.versionId,number:235,created_on:p.createdOn,urls:[]};
  const uploaded={id:p.inactiveVersionId,number:236,created_on:p.inactiveCreatedOn,urls:[]};

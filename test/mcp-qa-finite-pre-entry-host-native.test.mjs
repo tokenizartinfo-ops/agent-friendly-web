@@ -27,6 +27,7 @@ test('production custody template fits the closed controller admission limit',as
  assert.equal(content.length,descriptor.module.bytes);
  assert.deepEqual(descriptor.module.exports,['IndependentClosure','PrivateQaBootstrap','PrivateQaNamedConfirmation','PrivateQaPreregistration','default']);
  assert.equal(descriptor.authorizesEffects,false);
+ console.log('CUSTODY_TEMPLATE_BYTES',content.length);
  assert.ok(content.length<=131072,'custody template must stay within the existing controller limit');
 });
 const hostTest=hasWrapper?test:test.skip;

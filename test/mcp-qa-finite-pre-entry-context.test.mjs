@@ -105,6 +105,18 @@ test('closed custody reads a historical restore as evidence only within its orig
   assert.equal(pair.priorPreparation.readUpload,readUpload);
   assert.equal(pair.authorizesEffects,false);assert.equal(pair.mayRetry,false);
  }
+ const beforeApproval={readUpload:'absent',readJournal:'absent'};
+ assert.equal(Object.hasOwn(read(beforeApproval).priorPreparation,'formKeys'),false);
+ for(const formKeys of ['empty','linked','other']){
+  const observed=read({...beforeApproval,formKeys});
+  assert.equal(observed.priorPreparation.formKeys,formKeys);
+  assert.equal(observed.authorizesEffects,false);
+  assert.equal(observed.mayRetry,false);
+ }
+ for(const change of [{formKeys:true},{formKeys:'approved'},{formKeys:null},{formKeys:['linked']},
+    {restoration:null},{trialHeadPresent:true},{readUpload:'send'},{readUpload:'ack',readJournal:'receipt'}])
+  assert.throws(()=>read({...beforeApproval,formKeys:'linked',...change}));
+ assert.throws(()=>read({formKeys:'linked'}));
  const installed={readUpload:'ack',readJournal:'receipt'};
  assert.equal(read(installed).priorPreparation.readJournal,'receipt');
  assert.equal('oauthJournalKeys' in read(installed).priorPreparation,false);
@@ -240,6 +252,12 @@ test('full v3 closed OAuth journal fits the bounded transport and keeps strict f
  const raw=JSON.stringify(base),bytes=Buffer.byteLength(raw);
  assert(bytes>2048&&bytes<QA_PRE_ENTRY_CUSTODY_MAX_BYTES);
  assert.deepEqual(read(raw),base);
+ const {oauthJournalKeys:removed,...prior}=base.priorPreparation;
+ assert(removed);
+ const withForm={...base,priorPreparation:{...prior,readJournal:'absent',readUpload:'absent',formKeys:'linked'}};
+ const wireForm=JSON.stringify(withForm);
+ assert(Buffer.byteLength(wireForm)<=QA_PRE_ENTRY_CUSTODY_MAX_BYTES);
+ assert.deepEqual(read(wireForm),withForm);
  const boundary=raw+' '.repeat(QA_PRE_ENTRY_CUSTODY_MAX_BYTES-bytes);
  assert.deepEqual(read(boundary),base);
  assert.throws(()=>read(boundary+' '));
