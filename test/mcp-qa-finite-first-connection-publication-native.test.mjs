@@ -223,7 +223,7 @@ test('initial read form checks immutable versions twice but observes both live d
    return new Map([...rows].filter(([key])=>key.startsWith(prefix)).slice(0,limit));
   }
  },capsule,at,check);
- assert.equal(await inspect(),'unused');
+ assert.equal(await inspect(),'linked');
  assert.equal(await inspect(new Map()),'empty');
  for(const prefix of ['owner-ticket:','owner-project-ref:','connection-preparation:']){
   const key=[...prior.keys()].find(k=>k.startsWith(prefix));
@@ -235,6 +235,10 @@ test('initial read form checks immutable versions twice but observes both live d
   assert.equal(await inspect(broken),'other');
   assert.equal(await inspect(new Map([...prior,[key+':use','occupied']])),'other');
  }
+ const project=[...prior.keys()].find(key=>key.startsWith('owner-project-ref:'));
+ const unrelated=new Map(prior);
+ unrelated.set(project,JSON.stringify({...JSON.parse(prior.get(project)),preconnectionId:'wrong'}));
+ assert.equal(await inspect(unrelated),'other');
  assert.equal(await inspect(new Map([...prior,['connection-approval:conflict','occupied']])),'other');
  await assert.rejects(inspect(prior,capsule.C0-1));
  await assert.rejects(inspect(prior,capsule.C1));
