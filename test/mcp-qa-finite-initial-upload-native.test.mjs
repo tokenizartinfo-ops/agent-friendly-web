@@ -1,5 +1,4 @@
 import {qualifyUnpostedMaterial} from '../lib/mcp-qa-finite-initial-history.mjs';
-import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -219,7 +218,12 @@ for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preser
  const send=JSON.parse(uploadRows([...rows]).find(([key])=>key.endsWith(':send'))[1]);
  const uploadAck=uploadRows([...rows]).find(([key])=>key.endsWith(':ack'));
  assert.equal(Boolean(uploadAck),mode==='unexpected-container-name');
- const inspect=entries=>inspectPriorFinitePreparation({check(){},storage:{transaction:fn=>fn({
+ // Decode this in-memory journal with the fixture's own bounded approval.
+ // Host time must not implicitly select a live Cloudflare credential here.
+ const {reader,approval}=await f.loadSynJournalReader();
+ assert.equal(reader.finiteInitialCustodyAt(entry.I0).endAt,approval);
+ assert.throws(()=>reader.finiteInitialCustodyAt(approval),/Finite initial custody unavailable/);
+ const inspect=entries=>reader.inspectPriorFinitePreparation({check(){},storage:{transaction:fn=>fn({
   get:async key=>Array.isArray(key)?new Map(key.filter(k=>entries.has(k)).map(k=>[k,entries.get(k)])):entries.get(key),
   getAlarm:async()=>null,list:async({prefix,limit})=>new Map([...entries].filter(([k])=>k.startsWith(prefix)).slice(0,limit))
  })}});

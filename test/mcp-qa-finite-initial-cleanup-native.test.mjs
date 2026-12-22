@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
 import {hashFinitePreparationRecord as ownerHash,encodeFinitePreparationRecord as ownerBytes} from '../lib/mcp-qa-finite-preparation-records.mjs';
-import {readArchivedExpiredForm} from '../lib/mcp-qa-finite-restored-history.mjs';
-import {inspectPriorFinitePreparation} from '../lib/mcp-qa-finite-initial-observation.mjs';
 import {encodeFiniteInitialCleanupRecord as encodeCleanup,sealFiniteInitialCleanupRecord as sealCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 const P='afw.finite-initial-cleanup.v1:';
 async function using(fn,mode='normal'){const f=await initialEntryHarness(mode);try{await f.stub.configure('normal');await fn(f);}finally{await f.stub.restoreMethods();await f.mf.dispose();await f.cleanup();}}
@@ -142,7 +140,8 @@ for(const mode of ['foreign','restore-ack-lost'])test('closed custody distinguis
  for(const offset of [1,60001,120001])assert.equal((await f.alarmAt(plan.C0+offset)).status,'admin_pending');
  const original=await f.stub.snapshot(),db=new Map(original);
  assert.equal(await f.stub.alarmInfo(),null);
- const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+ const {reader}=await f.loadSynJournalReader();
+ const inspect=()=>reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
   get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
@@ -167,7 +166,8 @@ test('closed observation links the recorded restoration to the same capsule with
  const plan=record(await f.stub.snapshot(),'plan');
  assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
  const original=await f.stub.snapshot(),db=new Map(original);
- const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+ const {reader}=await f.loadSynJournalReader();
+ const inspect=()=>reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
   get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
@@ -435,7 +435,8 @@ test('restored preparation archives only the verified expired capsule and preser
   legacy.delete(archive+'expired-form-'+label);
   legacy.set(key,prior.get(key));
  }
- const recover=(data,opts={})=>readArchivedExpiredForm({proof,before:successor.I0,
+ const {reader}=await f.loadSynJournalReader();
+ const recover=(data,opts={})=>reader.readArchivedExpiredForm({proof,before:successor.I0,
   read:async k=>data.get(k),
   scan:async(prefix,limit)=>new Map([...data].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   ...opts});
@@ -497,7 +498,8 @@ for(const sent of [false,true,'recovered'])test(sent==='recovered'
  assert.equal(await f.stub.archiveInactiveUpload({...input,acceptedUpload:{
   materialHash:plan.materialHash,versionId:plan.candidateVersionId,requireNeverActivated:true}}),false);
  const db=prior;
- const spent=await inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+ const {reader}=await f.loadSynJournalReader();
+ const spent=await reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
   get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
@@ -533,7 +535,8 @@ test('sealed never-activated alarm releases only the exact inactive upload after
  const plan=await prepared(f);
  assert.equal((await f.alarmAt(plan.C0+1)).status,'never_activated');
  const db=new Map(await f.stub.snapshot()),initial='afw.finite-initial-preparation.v1:';
- const inspect=()=>inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+ const {reader}=await f.loadSynJournalReader();
+ const inspect=()=>reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
   get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
