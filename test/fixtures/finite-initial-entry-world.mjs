@@ -153,6 +153,12 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
  }};
  // Parse rows with the same synthetic identities, clock approvals and module
  // bindings that issued them. Never relax the deployed archive decoder.
+ if(['lost-http-ack','unexpected-container-name'].includes(mode))f.loadSynUploadObservation=async()=>{
+  const out=await build({stdin:{contents:"export {inspectPriorFinitePreparation} from './lib/mcp-qa-finite-initial-observation.mjs';export {finiteInitialCustodyAt} from './lib/mcp-qa-finite-initial-custody-profile.mjs';",resolveDir:process.cwd()},
+   platform:'node',bundle:true,write:false,format:'esm',plugins:[plugin]});
+  const reader=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'));
+  return {reader,approval};
+ };
  if(firstConnection)f.loadSynIndependentArchive=async (pin,alarm=false)=>{
   // Replace only evidence pins for synthetic bytes. No runtime override path.
   const history={name:'syn-independent-history',setup(b){
