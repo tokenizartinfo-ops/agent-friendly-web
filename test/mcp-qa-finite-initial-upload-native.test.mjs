@@ -220,7 +220,7 @@ for(const mode of ['lost-http-ack','unexpected-container-name'])test('B2a preser
  assert.equal(Boolean(uploadAck),mode==='unexpected-container-name');
  // Decode this in-memory journal with the fixture's own bounded approval.
  // Host time must not implicitly select a live Cloudflare credential here.
- const {reader,approval}=await f.loadSynUploadObservation();
+ const {reader,approval}=await f.loadSynJournalReader();
  assert.equal(reader.finiteInitialCustodyAt(entry.I0).endAt,approval);
  assert.throws(()=>reader.finiteInitialCustodyAt(approval),/Finite initial custody unavailable/);
  const inspect=entries=>reader.inspectPriorFinitePreparation({check(){},storage:{transaction:fn=>fn({
