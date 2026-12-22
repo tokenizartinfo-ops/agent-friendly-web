@@ -84,6 +84,7 @@ import {gunzipSync} from 'node:zlib';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {initialHash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
 import {hashFinitePreparationRecord,hashFinitePolicyEffectIdentity} from '../lib/mcp-qa-finite-preparation-records.mjs';
+import {inspectClosedForm} from '../lib/mcp-qa-finite-closed-form.mjs';
 import {initialEntryHarness} from './fixtures/finite-initial-entry-world.mjs';
 import {plain,approveFirstConnection,prepareNoticesStage,adoptNoticesStage,readFirstConnectionProbe,setFirstConnectionFault} from './fixtures/finite-first-connection-publication.mjs';
 const O='https://delegated-canary.agentfriendlyweb.dev';
@@ -213,6 +214,32 @@ test('initial read form checks immutable versions twice but observes both live d
  assert.equal(ticketUses(state).length,0);
  assert.equal(effectRows(state).length,0);
  assert.equal(f.activations.length,1);
+ // The real rows of this synthetic GET are inspected on copies only, as of
+ // the original alarm. The fixture clock and its storage stay untouched.
+ const prior=new Map(state.rows),capsule=JSON.parse(prior.get('afw.finite-initial-preparation.v1:capsule'));
+ const inspect=(rows=prior,at=capsule.C0+1,check=()=>{})=>inspectClosedForm({
+  list:async({prefix,limit})=>{
+   assert.equal(limit,2);
+   return new Map([...rows].filter(([key])=>key.startsWith(prefix)).slice(0,limit));
+  }
+ },capsule,at,check);
+ assert.equal(await inspect(),'unused');
+ assert.equal(await inspect(new Map()),'empty');
+ for(const prefix of ['owner-ticket:','owner-project-ref:','connection-preparation:']){
+  const key=[...prior.keys()].find(k=>k.startsWith(prefix));
+  assert(key);
+  const broken=new Map(prior);
+  broken.delete(key);
+  assert.equal(await inspect(broken),'other');
+  broken.set(key,'invalid');
+  assert.equal(await inspect(broken),'other');
+  assert.equal(await inspect(new Map([...prior,[key+':use','occupied']])),'other');
+ }
+ assert.equal(await inspect(new Map([...prior,['connection-approval:conflict','occupied']])),'other');
+ await assert.rejects(inspect(prior,capsule.C0-1));
+ await assert.rejects(inspect(prior,capsule.C1));
+ await assert.rejects(inspect(prior,capsule.C0+1,()=>{throw Error('clock');}),/clock/);
+ assert.deepEqual([...prior],state.rows);
  // A lost response cannot mint a second ticket, replace the original or grant access.
  const lost=await f.call('/connections/finite-prepare',{headers:{'Cf-Access-Jwt-Assertion':token}});
  assert.equal(lost.status,503);assert.equal(lost.headers.get('set-cookie'),null);
