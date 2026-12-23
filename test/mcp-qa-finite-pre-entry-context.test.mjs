@@ -107,7 +107,7 @@ test('closed custody reads a historical restore as evidence only within its orig
  }
  const beforeApproval={readUpload:'absent',readJournal:'absent'};
  assert.equal(Object.hasOwn(read(beforeApproval).priorPreparation,'formKeys'),false);
- for(const formKeys of ['empty','linked','other']){
+ for(const formKeys of ['empty','linked','spent_before_enrollment','other']){
   const observed=read({...beforeApproval,formKeys});
   assert.equal(observed.priorPreparation.formKeys,formKeys);
   assert.equal(observed.authorizesEffects,false);

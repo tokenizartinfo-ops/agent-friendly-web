@@ -923,3 +923,44 @@ for(const part of ['ok','fence'])test('both pre-activation primaries check the i
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,part==='ok'?1:0);
  }finally{await r.body?.cancel();}
 });
+
+for(const lane of ['ok','0','1'])test('initial baseline and rollback must both settle before enrollment: '+lane,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('baseline-read-'+lane);
+ const r=await approveFirstConnection(f);
+ try{
+  const state=await plain(f.stub.firstConnectionState()),probe=await readFirstConnectionProbe(f);
+  assert.equal(state.baselinesJoined,true);
+  assert.equal(ticketUses(probe).length,1);
+  if(lane==='ok'){
+   assert.equal(r.status,200);assert.equal(receipts(probe).length,1);
+   assert.equal(f.uploads.length,2);assert.equal(f.activations.length,2);
+   return;
+  }
+  assert.equal(r.status,503);assert.equal(effectRows(probe).length,0);
+  assert.equal(f.uploads.length,1);assert.equal(f.activations.length,1);
+  const prior=new Map(probe.rows),capsule=JSON.parse(prior.get('afw.finite-initial-preparation.v1:capsule'));
+  const inspect=(rows,proof=capsule,check=()=>{})=>inspectClosedForm({
+   list:async({prefix,limit})=>new Map([...rows].filter(([k])=>k.startsWith(prefix)).slice(0,limit))
+  },proof,capsule.C0+1,check);
+  assert.equal(await inspect(prior),'spent_before_enrollment');
+  const form=[...prior.keys()].filter(k=>/^(connection-approval|connection-preparation|owner-ticket|owner-project-ref):/.test(k));
+  assert.equal(form.length,7);
+  for(const key of form){
+   const missing=new Map(prior);missing.delete(key);
+   assert.equal(await inspect(missing),'other');
+   assert.equal(await inspect(new Map([...prior,[key,'invalid']])),'other');
+   assert.equal(await inspect(new Map([...prior,[key+':extra','invalid']])),'other');
+  }
+  assert.equal(await inspect(new Map([...prior,['afw.finite-preparation-cleanup.v1:enrollment','foreign']])),'other');
+  assert.equal(await inspect(prior,{...capsule,activatedDeploymentId:'different'}),'other');
+  const key=form.find(k=>k.endsWith(':use')),use=JSON.parse(prior.get(key));
+  for(const change of [{recordHash:'0'.repeat(64)},{ticketHash:'1'.repeat(64)},{consumedAt:capsule.C0}]){
+   const foreign=new Map(prior);
+   foreign.set(key,JSON.stringify({...use,...change}));
+   assert.equal(await inspect(foreign),'other');
+  }
+  let checks=0;
+  await assert.rejects(inspect(prior,capsule,()=>{if(++checks===6)throw Error('expired');}),/expired/);
+  assert.deepEqual([...prior],probe.rows);
+ }finally{await r.body?.cancel();}
+});

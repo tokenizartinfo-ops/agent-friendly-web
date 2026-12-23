@@ -70,6 +70,13 @@ function fixture(){
  const ready=[],requests=[];
  const advance=ms=>{state.now+=ms;state.mono+=ms;};
  const sleep=async ms=>{
+  if(state.phase==='restore'&&state.tail){
+   const tail=state.tail;state.tail=null;
+   assert.equal(requests.filter(x=>x.method!=='GET').length,0);
+   assert(ms>0&&ms<=52);
+   tail(ms);
+   return;
+  }
   if(state.phase==='restore'){
    assert.equal(state.removed,true);
    assert(ms>0&&ms<=2000);
@@ -255,4 +262,37 @@ for(const failure of ['stuck','replaced','denied','null_policy','unreadable','wr
  const after=f.requests.slice(f.requests.findIndex(x=>x.method==='DELETE')+1);
  assert.equal(after.filter(x=>x.url===policies).length,failure==='stuck'?5:1);
  assert(!JSON.stringify(r).includes(tokenId));
+});
+
+for(const early of ['elapsed','wall','both'])test('finishes a sub-tick receiver wait without moving the window: '+early,async()=>{
+ const f=fixture();
+ f.state.whenWaiting=()=>{
+  if(early!=='wall')f.state.mono-=0.25;
+  if(early!=='elapsed')f.state.now-=1;
+ };
+ const pauses=[];
+ f.state.tail=ms=>{pauses.push(ms);f.advance(ms);};
+ const result=await f.run();
+ assert.equal(result.status,'restored_observed');
+ assert.deepEqual(pauses,[3]);
+ assert.equal(f.ready[0].restoreBefore,restoreAt+90000);
+ assert.deepEqual(f.effects().map(x=>x.method),['POST','DELETE']);
+ assert(f.effects().every(x=>x.at>=restoreAt&&x.at<restoreAt+90000));
+ assert(f.state.mono>=restoreAt-start);
+});
+
+for(const failure of ['frozen','late','changed','large'])test('residual receiver wait cannot bypass a guard: '+failure,async()=>{
+ const f=fixture();
+ f.state.whenWaiting=()=>{f.state.mono-=failure==='large'?51:0.5;};
+ let tails=0;
+ f.state.tail=ms=>{
+  tails++;
+  if(failure==='changed')f.state.deployment=restoredDeployment;
+  if(failure!=='frozen')f.advance(failure==='late'?90000:ms);
+ };
+ const result=await f.run();
+ assert.equal(result.status,'admin_pending');
+ assert.equal(result.mayRetry,false);
+ assert.equal(tails,failure==='large'?0:1);
+ assert.deepEqual(f.effects(),[]);
 });

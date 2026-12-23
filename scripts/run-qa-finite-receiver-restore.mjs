@@ -201,9 +201,18 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   if(preflightOnly)return ready;
 
   stage='wait';
-  // Also wait on the original elapsed clock, so a forward wall jump cannot
-  // shorten the receipt window. A failure to reach both bounds stops the run.
-  await sleep(Math.max(0,restoreAt-current(),Math.ceil(restoreAt-startedAt-(mono()-startedMono))));
+  // A long timer can resume just before either clock crosses the boundary.
+  // Finish a small remainder once, before any new request. Never move the
+  // original window, retry an effect or compensate for a large clock change.
+  const remainingWait=()=>{
+   const wall=current(),elapsed=mono()-startedMono;
+   if(!Number.isFinite(elapsed)||elapsed<0||elapsed>=end-startedAt)deny();
+   return Math.max(0,restoreAt-wall,Math.ceil(restoreAt-startedAt-elapsed));
+  };
+  await sleep(remainingWait());
+  const residual=remainingWait();
+  if(residual>50)deny();
+  if(residual>0)await sleep(residual+2);
   effectWindow();
 
   stage='restore_fence';

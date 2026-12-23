@@ -275,8 +275,25 @@ export function extendFirstConnectionPublication(entry){
    if(mode==='live-read-'+part)throw Error('SYN unavailable primary');
   }
   let sendRecorded=false,enrollmentRecorded=false,uploadAcknowledged=false;
-  // Rendezvous only on two independent reads of the same module. No
-  // credential, URL or request is copied to the externally observed state.
+  // The baseline and rollback must be two different versions. Keep URLs out of fixture output.
+  const beforeEnrollment=[];
+  async function joinBaselineRead(url){
+   if(enrollmentRecorded||state.uploadAdmission||beforeEnrollment.length===2)return;
+   const lane=beforeEnrollment.length;
+   let timer;
+   try{
+    await new Promise((resolve,reject)=>{
+     timer=setTimeout(()=>reject(Error('SYN serial baseline verification')),1500);
+     beforeEnrollment.push({url,resolve});
+     if(beforeEnrollment.length===2){
+      state.baselinesJoined=beforeEnrollment[0].url!==beforeEnrollment[1].url;
+      for(const item of beforeEnrollment)item.resolve();
+     }
+    });
+   }finally{clearTimeout(timer);}
+   if(!state.baselinesJoined||mode==='baseline-read-'+lane)throw Error('SYN baseline unavailable');
+  }
+  // The two later, inactive reads must agree on the same candidate.
   const inactiveReaders=new Map();
   async function joinInactiveRead(url,kind){
    if(!uploadAcknowledged||sendRecorded||inactiveReaders.has(kind))return;
@@ -434,6 +451,9 @@ export function extendFirstConnectionPublication(entry){
   };
   globalThis.fetch=async(...args)=>{
    const url=String(args[0]),method=args[1]?.method??'GET',effect=method==='POST'?(url.endsWith('/versions?deploy=false')?'upload':url.endsWith('/deployments')?'activation':null):null;
+   if(method==='GET'&&mode.startsWith('baseline-read-')&&args[1]?.credentials!=='omit'&&url.includes('/agent-friendly-web-delegated-canary/versions/')){
+    await joinBaselineRead(url);
+   }
    if(method==='GET'&&mode.startsWith('inactive-read-')&&url.includes('/agent-friendly-web-delegated-canary/versions/')){
     await joinInactiveRead(url,args[1]?.credentials==='omit'?'owner':'engine');
    }
