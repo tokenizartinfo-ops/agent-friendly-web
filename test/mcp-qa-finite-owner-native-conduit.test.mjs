@@ -70,7 +70,11 @@ test('only the finite owner form POST has time for readback after a slow upload'
  let wall=100000,mono=100;
  t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
  const controller=new AbortController();
- const first=preparation.createFiniteOwnerRequestLease(new Request(prepare,{method:'POST',headers:formHeaders}));
+ const request=new Request(prepare,{method:'POST',headers:formHeaders});
+ const ordinary=preparation.createFiniteOwnerRequestLease(request);
+ try{assert.equal(preparation.readFiniteOwnerRequestDeadline(ordinary.lease),130000);}
+ finally{ordinary.finish();}
+ const first=preparation.createFiniteOwnerTransportLease(request);
  const incoming=new Request(receiver,{method:'POST',headers:forwardedHeaders,signal:controller.signal});
  let second;
  try{
@@ -101,7 +105,7 @@ test('the private POST envelope of a GET and other routes cannot extend their cl
   [receiver,forwardedHeaders]
  ]){
   const req=new Request(url,{method:'POST',headers});
-  const parent=preparation.createFiniteOwnerRequestLease(req);
+  const parent=preparation.createFiniteOwnerTransportLease(req);
   try{assert.equal(preparation.readFiniteOwnerRequestDeadline(parent.lease),130000);}
   finally{parent.finish();}
   if(headers!==forwardedHeaders)assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(req,tooLong));

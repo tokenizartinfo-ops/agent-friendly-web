@@ -1,4 +1,4 @@
-import {createFiniteOwnerRequestLease} from '../../lib/mcp-qa-finite-owner-preparation.mjs';
+import {createFiniteOwnerTransportLease} from '../../lib/mcp-qa-finite-owner-preparation.mjs';
 import {forwardFiniteOwnerChoice} from '../../lib/mcp-qa-finite-owner-native-bridge.mjs';
 import {forwardPrivateFiniteOwnerOAuth} from '../../lib/mcp-qa-finite-owner-oauth-forward.mjs';
 import {forwardPrivateFiniteOwnerNoticeGet,forwardPrivateFiniteOwnerNoticeConsent} from '../../lib/mcp-qa-finite-owner-notice-get-forward.mjs';
@@ -19,7 +19,7 @@ const finiteWorker={...worker,async fetch(request,env,ctx){
  let decoded;try{decoded=decodeURIComponent(path);}catch{decoded=path;}
  const reserved=value=>['/connections','/authorize','/monitoring'].some(prefix=>value===prefix||value.startsWith(prefix+'/'));
  if(!reserved(path)&&!reserved(decoded))return worker.fetch(request,env,ctx);
- const parent=createFiniteOwnerRequestLease(request);
+ const parent=createFiniteOwnerTransportLease(request);
  try{
   if(!finiteEntrypoint||url.origin!==finiteNativeOrigin||url.hash||path!==decoded)return finiteNativePending(404);
   const input={request,env,ctx};
