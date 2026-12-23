@@ -164,13 +164,15 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   const history={name:'syn-independent-history',setup(b){
    b.onLoad({filter:/mcp-qa-finite-independent-history\.mjs$/},async({path})=>{
     const text=await readFile(path,'utf8');
+    if(alarm==='spent')return {contents:text.replace(/export const spentForm241=Object\.freeze\(\{[\s\S]*?\}\);/,
+     'export const spentForm241=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
     if(alarm)return {contents:text.replace(/export const alarmPreparation=Object\.freeze\(\{[\s\S]*?\}\);/,
      'export const alarmPreparation=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
     return {contents:text.replace(/export const recoveredPreparation=Object\.freeze\(\{[\s\S]*?\}\);/,
      'export const recoveredPreparation=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
    });
   }};
-  const out=await build({stdin:{contents:"export {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';export {recoveredPreparation,alarmPreparation} from './lib/mcp-qa-finite-independent-history.mjs'",resolveDir:process.cwd()},
+  const out=await build({stdin:{contents:"export {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';export {recoveredPreparation,alarmPreparation,spentForm241} from './lib/mcp-qa-finite-independent-history.mjs'",resolveDir:process.cwd()},
    platform:'node',bundle:true,write:false,format:'esm',plugins:[history,plugin]});
   return import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'));
  };
