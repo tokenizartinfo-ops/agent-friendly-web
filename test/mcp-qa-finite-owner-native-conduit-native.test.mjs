@@ -33,7 +33,7 @@ test('actual fixed Worker to DO conduit stays pending and overwrites every calle
  assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'admin_pending',mayRetry:false,operationalReadiness:false});
  const s=await f.state();assert.equal(s.senderEntered,1);assert.equal(s.receiverEntered,1);assert.equal(s.businessRows,0);
  assert.deepEqual(s.privateHeaders,['x-afw-finite-boundary','x-afw-finite-original-method','x-afw-finite-original-url','x-afw-finite-request-id','x-afw-finite-version']);
- assert.equal(s.callerHeader,false);assert.equal(s.originalMethod,'GET');assert.equal(s.originalUrl,O+'/connections/finite-prepare');assert.equal(s.version,V);assert.equal(s.boundaryValid,true);
+ assert.equal(s.callerHeader,false);assert.equal(s.originalMethod,'GET');assert.equal(s.originalUrl,O+'/connections/finite-prepare');assert.equal(s.version,V);assert.equal(s.boundaryValid,true);assert.equal(s.spanMs,30000);
  for(const [path,options,status]of [['/connections/finite-prepare?x=1',{},404],['/connections/finite-prepare',{method:'DELETE'},405],['/connections/finite-prepare',{method:'POST',headers:{Origin:'https://other.invalid'},body:'SYN'},403]]){
   const rejected=await f.call(path,options);assert.equal(rejected.status,status);await rejected.body.cancel();
  }
@@ -45,7 +45,7 @@ test('actual native signal capability observes receiver separately during held r
  await f.wait('held');await f.call('/fixture/abort');
  const sender=await pending,held=await f.state();
  await f.call('/fixture/release');const settled=await f.wait('readCancelled');
- assert.equal(held.receiverEntered,1);
+ assert.equal(held.receiverEntered,1);assert.equal(held.spanMs,60000);
  assert.equal(held.readReturned,false,'held native read has not physically returned after sender settles');
  assert.equal(held.readCancelled,false,'held read cancellation awaits physical release');
  assert.equal(settled.readReturned,true,'actual native read eventually returned');

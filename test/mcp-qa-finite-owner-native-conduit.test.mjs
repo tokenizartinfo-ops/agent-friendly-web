@@ -58,3 +58,58 @@ test('descendant boundary cannot renew its spent five second monotonic budget wh
   assert.ok(boundary.remainingMs<=1000,'descendant monotonic budget must not be renewed');
  }finally{parent.finish();}
 });
+
+// The transport budget can cover slow verification of the inactive upload.
+// This neither renews a request at the DO nor changes an authorization.
+const origin='https://delegated-canary.agentfriendlyweb.dev';
+const prepare=origin+'/connections/finite-prepare';
+const receiver='https://afw-private.invalid/_finite-owner/choice';
+const formHeaders={Origin:origin,'Content-Type':'application/x-www-form-urlencoded'};
+const forwardedHeaders={...formHeaders,'x-afw-finite-original-method':'POST','x-afw-finite-original-url':prepare};
+test('only the finite owner form POST has time for readback after a slow upload',t=>{
+ let wall=100000,mono=100;
+ t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
+ const controller=new AbortController();
+ const request=new Request(prepare,{method:'POST',headers:formHeaders});
+ const ordinary=preparation.createFiniteOwnerRequestLease(request);
+ try{assert.equal(preparation.readFiniteOwnerRequestDeadline(ordinary.lease),130000);}
+ finally{ordinary.finish();}
+ const first=preparation.createFiniteOwnerTransportLease(request);
+ const incoming=new Request(receiver,{method:'POST',headers:forwardedHeaders,signal:controller.signal});
+ let second;
+ try{
+  wall+=800;mono+=1100;
+  const boundary=preparation.readFiniteOwnerRequestBoundary(first.lease);
+  assert.deepEqual(boundary,{startedAt:100000,deadline:160000,remainingMs:58900});
+  second=preparation.createFiniteOwnerForwardedRequestLease(incoming,boundary);
+  const end=preparation.readFiniteOwnerRequestDeadline(second.lease);
+  assert.equal(end,159700);
+  wall+=31000;mono+=31000;
+  assert.equal(preparation.readFiniteOwnerRequestBoundary(second.lease).remainingMs,27900);
+  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(incoming,{...boundary,deadline:160001}));
+  controller.abort();
+  assert.throws(()=>second.lease.assertCurrent());
+  mono+=27900;
+  assert.throws(()=>first.lease.assertCurrent());
+ }finally{second?.finish();first.finish();}
+});
+test('the private POST envelope of a GET and other routes cannot extend their clock',t=>{
+ t.mock.method(Date,'now',()=>100000);
+ const tooLong={startedAt:100000,deadline:130001,remainingMs:30001};
+ for(const [url,headers] of [
+  [prepare+'?extra=1',formHeaders],[origin+'/monitoring',formHeaders],
+  [prepare,{...formHeaders,Origin:'https://foreign.invalid'}],[prepare,{...formHeaders,'Content-Type':'text/plain'}],
+  [receiver,{...forwardedHeaders,'x-afw-finite-original-method':'GET'}],
+  [receiver,{...forwardedHeaders,'x-afw-finite-original-url':origin+'/monitoring'}],
+  [receiver,{...forwardedHeaders,Origin:'https://foreign.invalid'}],
+  [receiver,forwardedHeaders]
+ ]){
+  const req=new Request(url,{method:'POST',headers});
+  const parent=preparation.createFiniteOwnerTransportLease(req);
+  try{assert.equal(preparation.readFiniteOwnerRequestDeadline(parent.lease),130000);}
+  finally{parent.finish();}
+  if(headers!==forwardedHeaders)assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(req,tooLong));
+ }
+ const fromPublic=new Request(prepare,{method:'POST',headers:forwardedHeaders});
+ assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(fromPublic,tooLong));
+});
