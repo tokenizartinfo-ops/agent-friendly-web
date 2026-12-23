@@ -763,7 +763,7 @@ test('closed custody 49113969144 requires all four deployments and the original 
  }
 });
 
-async function checkAlarmArchive(f,probe,receipt){
+function restoredJournal(probe){
  const all=new Map(probe.rows),root='afw.finite-initial-preparation.v1:',cleanup='afw.finite-initial-cleanup.v1:';
  const read=k=>JSON.parse(all.get(k));
  const capsule=read(root+'capsule'),plan=read(cleanup+'plan'),entry=read(root+'entry');
@@ -778,6 +778,10 @@ async function checkAlarmArchive(f,probe,receipt){
  const ack=append('restore-ack','RestoreAck',{sendHash:send.recordHash,deploymentId:restoredId,acknowledgedAt:t+100});
  const restored=append('receipt','Receipt',{outcome:'restored',deploymentId:restoredId,restoreAckHash:ack.recordHash,observedAt:t+200});
  append('state','State',{deliveries:1,status:'complete',nextAt:null,previousHash:read(cleanup+'state').recordHash});
+ return {all,root,cleanup,read,capsule,plan,entry,actorId,t,planHash,restoredId,send,ack,restored};
+}
+async function checkAlarmArchive(f,probe,receipt){
+ const {all,root,cleanup,read,capsule,plan,entry,actorId,t,planHash,restoredId,send,ack,restored}=restoredJournal(probe);
  const owner='afw.finite-owner-cleanup.v1:'+capsule.preconnectionId+':';
  const identity=sealOwnerRecord('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash,
   capsuleHash:capsule.capsuleHash,enrollmentHash:read('afw.finite-preparation-cleanup.v1:enrollment').recordHash,
@@ -945,6 +949,7 @@ for(const lane of ['ok','0','1'])test('initial baseline and rollback must both s
   assert.equal(await inspect(prior),'spent_before_enrollment');
   const form=[...prior.keys()].filter(k=>/^(connection-approval|connection-preparation|owner-ticket|owner-project-ref):/.test(k));
   assert.equal(form.length,7);
+  if(lane==='0')await checkSpentArchive(f,probe,form);
   for(const key of form){
    const missing=new Map(prior);missing.delete(key);
    assert.equal(await inspect(missing),'other');
@@ -964,3 +969,50 @@ for(const lane of ['ok','0','1'])test('initial baseline and rollback must both s
   assert.deepEqual([...prior],probe.rows);
  }finally{await r.body?.cancel();}
 });
+
+async function checkSpentArchive(f,probe,form){
+ const {all,root,cleanup,read,capsule,plan,entry,actorId,planHash,restoredId,restored}=restoredJournal(probe);
+ const pin={entryHash:entry.entryHash,commandId:entry.commandId,sourceRevision:entry.sourceRevision,I0:entry.I0,
+  qaVersionId:entry.qaVersionId,initialInstanceId:entry.initialInstanceId,operationDeadline:entry.operationDeadline,
+  materialHash:capsule.materialHash,claimHash:read(root+'once').claimHash,planHash,
+  capsuleHash:capsule.capsuleHash,receiptHash:restored.recordHash,observedAt:restored.observedAt,restoredId,
+  versionId:capsule.activatedVersionId,activationId:capsule.activatedDeploymentId,
+  baselineVersionId:plan.baselineVersionId,baselineDeploymentId:plan.baselineDeploymentId};
+ const {archiveRestoredInitialEntry:archive,spentForm241:proof}=await f.loadSynIndependentArchive(pin,'spent');
+ assert.deepEqual(proof,pin);
+ const dest='afw.finite-initial-history.v1:'+pin.entryHash+':';
+ async function attempt({alter=()=>{},alarm=null,evidence=proof,actor=actorId,before=capsule.C1+100}={}){
+  const rows=new Map(all);alter(rows);
+  let writes=0;
+  const tx={get:k=>rows.get(k),getAlarm:()=>alarm,list:({prefix,limit})=>new Map([...rows].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+   put(k,v){writes++;rows.set(k,v);},delete(k){writes++;return rows.delete(k);}};
+  try{
+   await archive({tx,check(){},previousEntry:all.get(root+'entry'),proof:evidence,actorId:actor,
+    successor:{commandId:entry.commandId+1,initialInstanceId:'next',I0:before}});
+  }catch(error){if(writes)throw Error('partial writes');throw error;}
+  return rows;
+ }
+ const rejects=async opts=>assert.rejects(attempt(opts),error=>error.message!=='partial writes');
+ const rows=await attempt();
+ assert.deepEqual(JSON.parse(rows.get(dest+'spent-before-enrollment')),
+  {entryHash:entry.entryHash,outcome:'spent_before_enrollment',authorizesEffects:false});
+ assert.equal(rows.get(dest+'cleanup-receipt'),all.get(cleanup+'receipt'));
+ for(const key of form){
+  assert(!rows.has(key));
+  assert.equal([...rows].filter(([k,v])=>k.startsWith(dest+'spent-')&&v===all.get(key)).length,1);
+  await rejects({alter:m=>m.delete(key)});
+  await rejects({alter:m=>m.set(key,'invalid')});
+ }
+ const withoutDecision=form.filter(k=>k.startsWith('connection-approval:')||k.endsWith(':use')||k.endsWith(':record')||k.endsWith(':approval'));
+ assert.equal(withoutDecision.length,4);
+ await rejects({alter:m=>withoutDecision.forEach(k=>m.delete(k))});
+ for(const key of ['afw.finite-preparation-cleanup.v1:enrollment','afw.finite-preparation-cleanup.v1:ack',
+  'afw.finite-policy-effect.v1:send','afw.qa-finite-trial.v1:head','owner-ticket:extra',dest+'entry']){
+  await rejects({alter:m=>m.set(key,'foreign')});
+ }
+ await rejects({alter:m=>m.delete(cleanup+'receipt')});
+ await rejects({alarm:capsule.C0});
+ await rejects({before:capsule.C1});
+ await rejects({actor:'another-actor'});
+ await rejects({evidence:{...proof}});
+}
