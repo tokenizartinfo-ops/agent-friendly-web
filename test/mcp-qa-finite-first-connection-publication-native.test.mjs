@@ -953,6 +953,12 @@ for(const lane of ['ok','0','1'])test('initial baseline and rollback must both s
   }
   assert.equal(await inspect(new Map([...prior,['afw.finite-preparation-cleanup.v1:enrollment','foreign']])),'other');
   assert.equal(await inspect(prior,{...capsule,activatedDeploymentId:'different'}),'other');
+  const key=form.find(k=>k.endsWith(':use')),use=JSON.parse(prior.get(key));
+  for(const change of [{recordHash:'0'.repeat(64)},{ticketHash:'1'.repeat(64)},{consumedAt:capsule.C0}]){
+   const foreign=new Map(prior);
+   foreign.set(key,JSON.stringify({...use,...change}));
+   assert.equal(await inspect(foreign),'other');
+  }
   let checks=0;
   await assert.rejects(inspect(prior,capsule,()=>{if(++checks===6)throw Error('expired');}),/expired/);
   assert.deepEqual([...prior],probe.rows);
