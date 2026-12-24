@@ -73,6 +73,28 @@ test('delegated continuity reads native primary state and projects one bounded q
   for (const secret of ['PRIVATE_', 'fixture.owner', 'g-synthetic', 'c-synthetic']) assert.equal(JSON.stringify(result).includes(secret), false);
   assert.equal(f.sqlite.prepare('SELECT total_changes() AS n').get().n, before);
 });
+test('delegated social-first planning resumes at evidence and never grants execution or payment rights', async t => {
+  const f = fixture(t);
+  f.sqlite.exec(`UPDATE site_projects SET website='', audience='PRIVATE_AUDIENCE',
+    languages_json='["es"]', goals_json='["payments"]'`);
+  const first = await f.read();
+  assert.equal(first.data?.missingInput?.key, 'website');
+  assert.match(first.data.missingInput.label, /redes/);
+  f.sqlite.exec(`UPDATE copilot_working_drafts SET session_json='{"version":1,"deferred":["website"]}'`);
+  await withClient(f, { continuityEnabled: true }, async client => {
+    const reply = await client.callTool({ name: 'read_project_next_step', arguments: { expectedRevision: 3 } });
+    const next = consumeAgentNextStep(reply.structuredContent, {
+      projectRef: 'p-synthetic', expectedRevision: 3, now: START,
+    });
+    assert.equal(next.status, 'ready');
+    assert.equal(next.context.missingInput.key, 'contentSources');
+    assert.equal(JSON.stringify(reply.structuredContent).includes('PRIVATE_'), false);
+    closed(next);
+  });
+  f.sqlite.exec(`UPDATE site_projects SET website='https://fixture.example.invalid/'`);
+  assert.equal((await f.read()).data?.missingInput?.key, 'cms');
+});
+
 test('delegated continuity honors deferred questions and projects review when the scoped intake is complete', async t => {
   const f = fixture(t);
   f.sqlite.exec(`UPDATE copilot_working_drafts SET session_json='{"version":1,"deferred":["audience"]}'`);
