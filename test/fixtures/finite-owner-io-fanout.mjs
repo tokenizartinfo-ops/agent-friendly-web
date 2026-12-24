@@ -96,12 +96,18 @@ export async function delayFiniteOwnerIo(f,req){
  if(delayed)f.inactiveReads=(f.inactiveReads??0)+1;
  const active=f.activeModuleDelay&&f.uploaded&&new URL(req.url).pathname.endsWith('/agent-friendly-web-delegated-canary/versions/'+f.uploaded.id)&&
   f.providerRegistry.requests.slice(f.inactiveFrom).some(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
- if(active)f.activeReads=(f.activeReads??0)+1;
+ const activeRead=active?(f.activeReads=(f.activeReads??0)+1):0;
  if(active&&f.corruptOwnerRead&&f.activeReads===2){
   f.providerRegistry.versions[f.uploaded.id].modules[0].content_base64='U1lO';
   f.activeMismatchInjected=true;
  }
  const delay=active?f.activeModuleDelay:delayed?f.inactiveModuleDelay:f.ioDelay;
  const start=performance.now();while(performance.now()-start<delay)await new Promise(resolve=>setTimeout(resolve,delay-(performance.now()-start)));
+ if(activeRead===2){
+  const log=f.providerRegistry.requests;
+  const activation=log.findLastIndex(r=>r.method==='POST'&&new URL(r.url).pathname.endsWith('/deployments'));
+  f.qaReadsDuringActivation=log.slice(activation+1).filter(r=>r.method==='GET'&&
+   new URL(r.url).pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')).length;
+ }
  (f.ioWaits??=[]).push(performance.now()-start);
 }
