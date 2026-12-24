@@ -164,6 +164,11 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
   const history={name:'syn-independent-history',setup(b){
    b.onLoad({filter:/mcp-qa-finite-independent-history\.mjs$/},async({path})=>{
     const text=await readFile(path,'utf8');
+    if(alarm==='revoked'){
+     const pattern=/export const revokedRead247=Object\.freeze\(\{[\s\S]*?\}\);/;
+     assert.equal(text.split(pattern).length,2);
+     return {contents:text.replace(pattern,()=>'export const revokedRead247=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
+    }
     if(alarm==='spent')return {contents:text.replace(/export const spentForm241=Object\.freeze\(\{[\s\S]*?\}\);/,
      'export const spentForm241=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
     if(alarm)return {contents:text.replace(/export const alarmPreparation=Object\.freeze\(\{[\s\S]*?\}\);/,
@@ -172,6 +177,49 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
      'export const recoveredPreparation=Object.freeze('+JSON.stringify(pin)+');'),loader:'js'};
    });
   }};
+  if(alarm==='revoked'){
+   const out=await build({stdin:{contents:`
+    import {DurableObject} from 'cloudflare:workers';
+    import {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';
+    import {revokedRead247 as proof} from './lib/mcp-qa-finite-independent-history.mjs';
+    import {readSpentReservationBarrier} from './lib/mcp-qa-finite-reserved-read.mjs';
+    export class Archive extends DurableObject {
+     async seed(rows){
+      await this.ctx.storage.transaction(async tx=>{for(const [key,raw] of rows)await tx.put(key,raw);});
+     }
+     async snapshot(){return [...await this.ctx.storage.list()];}
+     async attempt(actorId,mode){
+      const storage=this.ctx.storage,key='afw.finite-initial-preparation.v1:entry';
+      const previousEntry=await storage.get(key),I0=proof.I0+1080001;
+      const successor={commandId:proof.commandId+1,initialInstanceId:'next',I0};
+      // The test clock models expiry. The reader, primary SELECT, KV checks,
+      // and atomic archive run unmodified in the same isolated Worker.
+      const now=Date.now;
+      let stage='barrier';
+      try{
+       Date.now=()=>mode==='early'?I0-1:I0;
+       const barrier=await readSpentReservationBarrier(this.env.RELEASE_DB,()=>{},proof,this.env);
+       stage='archive';
+       await storage.transaction(async tx=>{
+        await archiveRestoredInitialEntry({tx,check(){},previousEntry,successor,proof,actorId,barrier});
+        if(await tx.get(key)!==previousEntry)throw Error('original entry lost');
+        if(mode==='interrupt'){stage='interrupted';throw Error('SYN interrupted successor');}
+       });
+       return 'archived';
+      }catch{return stage;}
+      finally{Date.now=now;}
+     }
+    }
+    export default {fetch(){return new Response(null,{status:404});}};
+   `,resolveDir:process.cwd()},bundle:true,write:false,platform:'neutral',mainFields:['module','main'],
+    format:'esm',target:'es2022',external:['node:*','cloudflare:*'],plugins:[history,plugin]});
+   return new Miniflare(convertV4MiniflareOptions({
+    modules:true,compatibilityDate:'2026-09-07',compatibilityFlags:['nodejs_compat'],
+    script:out.outputFiles[0].text,outboundService:async()=>new Response(null,{status:503}),
+    d1Databases:{RELEASE_DB:'syn-archive'},kvNamespaces:{AFW_FINITE_OWNER_OAUTH_KV:'syn-archive'},
+    durableObjects:{HISTORY:{className:'Archive',useSQLite:true,uniqueKey:'syn-archive'}}
+   }));
+  }
   const out=await build({stdin:{contents:"export {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';export {recoveredPreparation,alarmPreparation,spentForm241} from './lib/mcp-qa-finite-independent-history.mjs'",resolveDir:process.cwd()},
    platform:'node',bundle:true,write:false,format:'esm',plugins:[history,plugin]});
   return import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'));

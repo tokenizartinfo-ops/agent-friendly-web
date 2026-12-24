@@ -1,10 +1,11 @@
+import {sealFiniteInitialCleanupRecord as initialCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
 import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-finite-reserved-read.mjs';
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {approvedReadRecovery,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1376,10 +1377,17 @@ test('the 8042075488 installation cannot supply a missing alarm receipt or accep
  const p=revokedRead247;
  const body=JSON.stringify({strategy:'percentage',versions:[{version_id:p.baselineVersionId,percentage:100}],
   annotations:{'workers/message':'afw-finite-initial-restore-'+p.planHash}});
- const send={issuedAt:p.alarmAt,deadline:p.alarmAt+30000,planHash:p.planHash,
-  recordHash:h(2),bodyHash:createHash('sha256').update(body).digest('hex')};
- const ack={deploymentId:p.restoredId,sendHash:send.recordHash,planHash:p.planHash,acknowledgedAt:p.alarmAt+20000};
- const x={proof:p,restoreSend:send,restoreAck:ack,restoration:null,closure:new Map([['identity',1]])};
+ const issuedAt=Date.parse(p.recoveredAt)-1000;
+ const send=initialCleanup('RestoreSend',{issuedAt,deadline:issuedAt+5000,planHash:p.planHash,
+  activationCompletionHash:h(2),annotation:'afw-finite-initial-restore-'+p.planHash,
+  bodyHash:createHash('sha256').update(body).digest('hex')});
+ const ack=initialCleanup('RestoreAck',{deploymentId:p.restoredId,sendHash:send.recordHash,
+  planHash:p.planHash,acknowledgedAt:issuedAt+1500});
+ const identity=seal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash:p.planHash,
+  capsuleHash:p.capsuleHash,enrollmentHash:h(5),preconnectionId:h(6),actorId:h(7),sourceRevision:p.sourceRevision,
+  qaVersionId:p.qaVersionId,I0:p.I0,C0:p.alarmAt,C1:p.I0+1080000});
+ const x={proof:p,restoreSend:send,restoreAck:ack,restoration:null,
+  closure:new Map([[owner+identity.preconnectionId+':identity',cleanup('Identity',identity)]])};
  assert.doesNotThrow(()=>verifyPreparedReadAck(x));
  for(const change of [{proof:{...p}},{restoration:{}},{closure:new Map()},
   {closure:new Map([['identity',1],['grant',1]])},{restoreSend:{...send,bodyHash:h(5)}},
@@ -1529,4 +1537,23 @@ test('247 accepts the exact spent OAuth prefix only with grant revocation and an
  writeObserved({sendHash:h(5)});await assert.rejects(read());
  writeObserved({observedAt:complete.deadline});await assert.rejects(read());writeObserved();
  assert.deepEqual(await read(),copies);
+});
+
+test('one recovery selector binds distinct closed runs without treating a command as approval',()=>{
+ assert.equal(approvedReadRecovery(undefined),null);
+ assert.equal(approvedReadRecovery({...revokedRead247,commandId:1}),null);
+ for(const [proof,verify,inactiveNumber] of [
+  [installedRead245,verifyInstalledRead245,244],[revokedRead247,verifyRevokedRead247,246]
+ ]){
+  const result=approvedReadRecovery({...proof});
+  assert.equal(result.proof,proof);
+  assert.equal(result.verify,verify);
+  assert.equal(result.inactiveNumber,inactiveNumber);
+  assert(Object.isFrozen(result));
+  for(const key of ['sourceRevision','entryHash','initialInstanceId','qaVersionId','I0','operationDeadline']){
+   if(Object.hasOwn(proof,key))assert.throws(()=>approvedReadRecovery({...proof,[key]:null}));
+  }
+  assert.throws(()=>approvedReadRecovery({commandId:proof.commandId}));
+ }
+ assert.throws(()=>approvedReadRecovery({...revokedRead247,commandId:installedRead245.commandId}));
 });
