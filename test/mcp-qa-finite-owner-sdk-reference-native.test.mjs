@@ -31,6 +31,13 @@ for(const [name,fault]of [
  const f=await ownerReferenceFixture(t),prepared=await prepareOwnerReference(f,fault),response=await prepared.issue();assert.notEqual(response.status,302);await response.body?.cancel();const result=await assertActualComplete(f);
  if(fault==='unknown-reference')assert.equal(result.observed.referenceCommits,1,'native reference commit may exist after unknown sync ACK');
  else assert.equal(result.reference,null);
+ if(fault==='different-id'){
+  const keys=await f.kv.list({prefix:'grant:'});assert.equal(keys.keys.length,1);
+  const changed=await f.kv.get(keys.keys[0].name,'json');
+  assert(['AAAAAAAAAAAAAAAA','BBBBBBBBBBBBBBBB'].includes(changed.id));
+  assert(keys.keys[0].name.endsWith(':'+changed.id));
+  assert.equal(changed.metadata.afwFiniteCleanup.purpose,'afw.finite-sdk-cleanup-correlation.v1');
+ }
  const retried=await prepared.issue();assert.notEqual(retried.status,302);await retried.body?.cancel();assert.equal((await assertActualComplete(f)).observed.completeWrites,1,'no repeated SDK effect from ledger');
  await recordOwnerReference(f,fault,{status:response.status,retryRedirect:false});
 });
