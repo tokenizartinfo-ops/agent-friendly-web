@@ -204,6 +204,9 @@ function restoredReadFixture(p=restoredAckHistory){
  const x=ackFixture(p);
  const {preconnectionId,C0}=x.capsule,own=owner+preconnectionId+':';
  x.plan.baselineVersionId=p.baselineVersionId;x.plan.baselineDeploymentId=p.baselineDeploymentId;
+ // The synthetic owner receipt must precede the pinned independent observation.
+ const ownerObservedAt=Math.min(C0+30100,p.observedAt-1);
+ x.restoreAck.acknowledgedAt=ownerObservedAt-100;
  x.restoreAck.recordHash=h(9);
  x.restoration={receiptHash:p.receiptHash,observedAt:p.observedAt,deploymentId:p.restoredId,planHash:p.planHash,capsuleHash:p.capsuleHash};
  const id=seal('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash:p.planHash,capsuleHash:p.capsuleHash,enrollmentHash:h(5),
@@ -212,7 +215,7 @@ function restoredReadFixture(p=restoredAckHistory){
  const receipt=seal('Receipt',{purpose:'afw.finite-owner-cleanup-receipt.v1',identityHash:id.recordHash,planHash:p.planHash,
   fenceHash:fact('fence'),grantFactHash:fact('grant'),noticeFactHash:fact('notice'),sdkSendHash:null,sdkObservedHash:null,
   restoreSendHash:x.restoreSend.recordHash,restoreAckHash:x.restoreAck.recordHash,baselineVersionId:p.baselineVersionId,baselineDeploymentId:p.restoredId,
-  finalFactsHash:h(7),observedAt:C0+30100,businessAccessClosed:true,sdkReductionReturned:false,globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false});
+  finalFactsHash:h(7),observedAt:ownerObservedAt,businessAccessClosed:true,sdkReductionReturned:false,globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false});
  x.closure.set(own+'receipt',cleanup('Receipt',receipt));
  return {...x,own,receipt};
 }
@@ -1296,7 +1299,10 @@ test('243 retires both ACKs only after exact recovery, with no new authority or 
  assert.equal(copies.length,7);
  assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),before);
  assert.equal(copies.filter(([,dest])=>dest.includes('receipt')).length,1);
+ assert.ok(x.restoreAck.acknowledgedAt>=p.alarmAt&&x.restoreAck.acknowledgedAt<=x.receipt.observedAt&&x.receipt.observedAt<p.observedAt);
  for(const mutate of [y=>y.restoration=null,y=>y.restoration.observedAt++,y=>y.restoration.receiptHash=prior.receiptHash,
+  y=>y.restoreAck.acknowledgedAt=y.receipt.observedAt+1,
+  y=>y.closure.set(y.own+'receipt',cleanup('Receipt',seal('Receipt',{...y.receipt,observedAt:p.observedAt+1}))),
   y=>y.plan.baselineDeploymentId=p.restoredId,y=>y.effects.set('foreign:receipt','{}'),y=>y.closure.delete(y.own+'receipt')]){
   const y=restoredReadFixture(p);mutate(y);assert.throws(()=>ackHistoryCopies(y));
  }
