@@ -44,6 +44,8 @@ async function withClient(run) {
     }),
     verifyRemoteOkf: async () => ({
       valid: true,
+      integrity_valid: true,
+      freshness: { status: "stale" },
       release: "v0.2",
       files_verified: 11,
       writes: false,
@@ -114,6 +116,10 @@ test("MCP client executes methodology, registry, audit and OKF tools", async () 
       arguments: { release: "v0.2" },
     });
     assert.equal(okf.structuredContent?.result?.verification?.writes, false);
+    assert.equal(okf.structuredContent.result.verification.valid, true);
+    assert.equal(okf.structuredContent.result.verification.freshness.status, "stale");
+    assert.match(okf.content[0].text, /integridad confirmada/i);
+    assert.match(okf.content[0].text, /vencidas/);
   });
 });
 
@@ -126,6 +132,11 @@ test("MCP client reads versioned public resources and receives safe tool errors"
       assert.equal(response.contents[0].mimeType, "application/json");
       const payload = JSON.parse(response.contents[0].text);
       assert.equal(payload.uri, uri);
+      if (uri === "afw://okf/v0.2") {
+        assert.equal(payload.data.verification.tool, "verify_public_okf_release");
+        assert.equal(payload.data.verification.valid_means, "integrity_only");
+        assert.deepEqual(payload.data.verification.freshness_statuses, ["current", "stale", "future", "unknown"]);
+      }
       assert.equal(JSON.stringify(payload).includes("owner_email"), false);
     }
 
