@@ -418,6 +418,11 @@ export function extendFirstConnectionPublication(entry){
   const held=(name,value)=>{const deadline=owner.firstBoundary.deadline;state[name+'Boundary']={...owner.firstBoundary,originalMethod:owner.firstOriginalMethod,enteredAt:Date.now()};state[name+'Held']=true;return new Promise((resolve,reject)=>{const tick=()=>{const remaining=deadline-Date.now();if(!Number.isSafeInteger(remaining)||remaining<=0){state[name+'Settled']=true;reject(Error('SYN original request deadline'));return;}if(owner.firstRelease[name]===true){state[name+'Settled']=true;resolve(value);return;}setTimeout(tick,Math.min(10,remaining));};tick();});};
   const get=async(method,holder,args,scope='storage',transactionId=null,transactionReads=null)=>{
    afterDrift('get');state.counts.get++;const value=await Reflect.apply(method,holder,args),key=args[0];note('get-settled',key,value,scope,transactionId);if(transactionReads&&target(key))transactionReads.push([key,value]);
+   if(mode==='changed-late-backup'&&state.activationAdmission&&Array.isArray(key)&&key.length&&key.every(k=>k.includes(':chunk:'))&&value instanceof Map){
+    state.changedBackup=true;
+    const changed=new Map(value),last=key.at(-1);changed.set(last,changed.get(last)+' ');
+    return changed;
+   }
    if(mode==='clock-backward'&&owner.firstBoundary&&!state.backward){shift-=100;state.backward=true;}
    if(mode==='source-holder-drift'&&owner.firstBoundary&&!state.holderChanged){env.AFW_QA_VERSION={id:originalMetadata.id};state.holderChanged=true;}
    if(mode==='access-expiry-held'&&state.jwkFetched&&!state.workHeld)return held('work',value);

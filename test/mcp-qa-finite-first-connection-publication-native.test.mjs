@@ -304,6 +304,9 @@ test('compact provider receipt at owner connection matches the active deployment
   assert.equal(after.filter(p=>p.endsWith(live+'versions/'+f.uploaded.id)).length,2);
   assert(after.filter(p=>p.endsWith(live+'deployments')).length>=5);
   assert.equal(f.activeReads,2);
+  // Both live QA observations must start before the second slow module
+  // returns. Its bytes remain mandatory before any receipt can be written.
+  assert.equal(f.qaReadsDuringActivation,2,'both live snapshots overlap the owner module read');
   assert(f.inactiveReads>=3,'two independent reads and the provider verification ran before activation');
   const writes=f.providerRegistry.requests.slice(before).filter(r=>r.method==='POST').map(r=>new URL(r.url).pathname.split('/').at(-1));
   assert.deepEqual(writes,['versions','deployments']);
@@ -368,6 +371,16 @@ for(const variant of ['ok','issuer','notice'])test('pre-reservation schema pair 
   assert.equal(r.status,variant==='ok'?200:503);
   assert.equal(f.activations.length,2);
   assert.equal(receipts(await readFirstConnectionProbe(f)).length,variant==='ok'?1:0);
+ }finally{await r.body?.cancel();}
+});
+
+test('a changed final backup chunk after activation blocks the receipt',{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('changed-late-backup');
+ const r=await approveFirstConnection(f);
+ try{
+  assert.equal((await plain(f.stub.firstConnectionState())).changedBackup,true);
+  assert.equal(r.status,503);assert.equal(f.activations.length,2);
+  assert.equal(receipts(await readFirstConnectionProbe(f)).length,0);
  }finally{await r.body?.cancel();}
 });
 
