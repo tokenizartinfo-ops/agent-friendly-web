@@ -52,6 +52,12 @@ The public page at `https://agentfriendlyweb.dev/conocimiento-abierto` explains 
 
 The deployed repo-first CLI is documented at `https://agentfriendlyweb.dev/cli`. Its machine manifest is `https://agentfriendlyweb.dev/.well-known/agent-friendly-cli.json` and its response schema is `https://agentfriendlyweb.dev/schemas/cli-response.v1.json`. It audits public sites, reads already-published Registry profiles and verifies OKF releases in memory. It performs no local or remote writes, uses no credentials and is not an MCP or A2A service.
 
+## A2A public read-only diagnostic
+
+The [Agent Card](https://agentfriendlyweb.dev/.well-known/agent-card.json) describes a separate synchronous `SendMessage` service. Provide one data part with a public `url` and optional `locale` (`es`, `en`, `pt`). Use it for dated public evidence and a localized action plan. It offers no private access, publishing, payments, resumed tasks or push notifications. A card alone cannot establish current availability.
+
+For the public audit alone, choose one of the [MCP or HTTPS examples](https://agentfriendlyweb.dev/skills/agent-friendly-web-audit/SKILL.md).
+
 ## MCP public read-only deployed
 
 The deployed service documented at `https://agentfriendlyweb.dev/mcp-readonly` exposes `POST https://mcp.agentfriendlyweb.dev/mcp` through stateless Streamable HTTP. It contains exactly four public read-only tools for audit, methodology, published Registry profiles and canonical OKF v0.2 verification, plus four versioned `afw://` resources. Its discovery card is `https://agentfriendlyweb.dev/.well-known/mcp/server-card.json` and its stable result schema is `https://agentfriendlyweb.dev/schemas/mcp-result.v1.json`.
@@ -115,11 +121,11 @@ Tokenizart is documented as an evolving agent-first architecture. Existing publi
 
 ## Machine-readable catalogs
 
-The deployed ARD-compatible draft manifest, its `ai-catalog.json` compatibility alias and the Agent Skills index point to public resources on this site. The API Catalog is a standards-based linkset pointing to the public OpenAPI document and the deployed MCP contract. No OAuth resource, A2A service or payment protocol is advertised by this release. WebMCP remains experimental despite being deployed and externally observed.
+The deployed ARD-compatible draft manifest, its `ai-catalog.json` compatibility alias and the Agent Skills index point to public resources on this site. The API Catalog links to the public OpenAPI document, the MCP contract and the A2A Agent Card. These public services require no OAuth or payment. WebMCP remains experimental despite being deployed and externally observed.
 
 ## Capability status
 
-The machine-readable readiness manifest at `https://agentfriendlyweb.dev/.well-known/agent-readiness.json` is the capability ledger. The separate infrastructure ledger at `https://agentfriendlyweb.dev/.well-known/infrastructure-status.json` distinguishes Cloudflare-native production, protected canary and release hosts, rollback-only legacy infrastructure, retired surfaces and the next gate. Discovery resources, the public read-only audit API, the audit skill, the repo-first read-only CLI, the public stateless MCP read-only server, Markdown negotiation, ARD compatibility and the browser WebMCP tool are deployed. A2A remains planned and x402 remains research. Planned and research work does not count as deployed evidence until its own gate closes.
+The machine-readable readiness manifest at `https://agentfriendlyweb.dev/.well-known/agent-readiness.json` is the capability ledger. The separate infrastructure ledger at `https://agentfriendlyweb.dev/.well-known/infrastructure-status.json` distinguishes Cloudflare-native production, protected canary and release hosts, rollback-only legacy infrastructure, retired surfaces and the next gate. Discovery resources, the public read-only audit API, the audit skill, the repo-first read-only CLI, the public stateless MCP read-only server, Markdown negotiation, ARD compatibility and the browser WebMCP tool are deployed. The independent A2A public read-only diagnostic is deployed. x402 remains research. Planned and research work does not count as deployed evidence until its own gate closes.
 
 ## Illustrative maturity comparisons
 
