@@ -21,7 +21,8 @@ test('the receiver uses the verified closed deployment after the pre-subscriptio
  assert.notEqual(closedReceiver.deploymentId,'0c066572-7f30-4b3d-8a92-5f0cf158c854');
  assert.notEqual(closedReceiver.deploymentId,'75bb9e08-fc4e-4a5e-b601-2762b0751bcc');
  assert.notEqual(closedReceiver.deploymentId,'76efa098-0361-4124-abaf-92efc9951bce');
- assert.equal(closedReceiver.deploymentId,'30887887-f677-4767-b44c-6e24522ea745');
+ assert.notEqual(closedReceiver.deploymentId,'30887887-f677-4767-b44c-6e24522ea745');
+ assert.equal(closedReceiver.deploymentId,'ac1f55c5-51a3-4ef7-88b5-781a523f54af');
 });
 async function fixture(){
  const w=qaPublisherResourceWorld();
@@ -65,7 +66,7 @@ for(const changedRead of [1,2])test('same receiver version on a different deploy
    if(path==='/workers/scripts/'+w.pin.name+'/deployments'&&++pointers===changedRead){
     const current=result.value.deployments[0];
     original=structuredClone(current);
-    current.id='76efa098-0361-4124-abaf-92efc9951bce'; // Retired deployment of the same closed receiver.
+    current.id='30887887-f677-4767-b44c-6e24522ea745'; // Retired deployment of the same closed receiver.
    }
    return result;
   },
