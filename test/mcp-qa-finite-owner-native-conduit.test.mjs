@@ -66,7 +66,7 @@ const prepare=origin+'/connections/finite-prepare';
 const receiver='https://afw-private.invalid/_finite-owner/choice';
 const formHeaders={Origin:origin,'Content-Type':'application/x-www-form-urlencoded'};
 const forwardedHeaders={...formHeaders,'x-afw-finite-original-method':'POST','x-afw-finite-original-url':prepare};
-test('only the finite owner form POST has time for readback after a slow upload',t=>{
+test('the finite owner setup POST has time for readback after a slow upload',t=>{
  let wall=100000,mono=100;
  t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
  const controller=new AbortController();
@@ -112,4 +112,51 @@ test('the private POST envelope of a GET and other routes cannot extend their cl
  }
  const fromPublic=new Request(prepare,{method:'POST',headers:forwardedHeaders});
  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(fromPublic,tooLong));
+});
+
+test('OAuth approval can finish the paired reads past 30s without renewing the transport clock',t=>{
+ let wall=100000,mono=100;
+ t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
+ const url=origin+'/authorize',target='https://afw-private.invalid/_finite-owner/authorize';
+ const request=new Request(url,{method:'POST',headers:formHeaders});
+ const direct=preparation.createFiniteOwnerRequestLease(request);
+ const sender=preparation.createFiniteOwnerTransportLease(request),abort=new AbortController();
+ const headers={...forwardedHeaders,'x-afw-finite-original-url':url};
+ const incoming=new Request(target,{method:'POST',headers,signal:abort.signal});
+ let qa;
+ try{
+  assert.equal(preparation.readFiniteOwnerRequestDeadline(direct.lease),130000);
+  wall+=500;mono+=900;
+  const boundary=preparation.readFiniteOwnerRequestBoundary(sender.lease);
+  assert.deepEqual(boundary,{startedAt:100000,deadline:160000,remainingMs:59100});
+  qa=preparation.createFiniteOwnerForwardedRequestLease(incoming,boundary);
+  wall+=31000;mono+=31000;
+  assert.throws(()=>direct.lease.assertCurrent());
+  assert.equal(preparation.readFiniteOwnerRequestDeadline(qa.lease),159600);
+  assert.equal(preparation.readFiniteOwnerRequestBoundary(qa.lease).remainingMs,28100);
+  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(incoming,{...boundary,deadline:160001}));
+  abort.abort();assert.throws(()=>qa.lease.assertCurrent());
+  mono+=28100;assert.throws(()=>sender.lease.assertCurrent());
+ }finally{qa?.finish();sender.finish();direct.finish();}
+});
+test('only exact same-origin approval POSTs match the longer OAuth processing budget',t=>{
+ t.mock.method(Date,'now',()=>100000);
+ const url=origin+'/authorize',target='https://afw-private.invalid/_finite-owner/authorize';
+ const extended={startedAt:100000,deadline:130001,remainingMs:30001};
+ const forwarded={...forwardedHeaders,'x-afw-finite-original-url':url};
+ for(const [route,method,headers] of [
+  [url,'GET',formHeaders],[url+'?extra=1','POST',formHeaders],
+  [url,'POST',{...formHeaders,Origin:'https://unrelated.invalid'}],
+  [url,'POST',{...formHeaders,'Content-Type':'text/plain'}],
+  [target,'POST',{...forwarded,'x-afw-finite-original-method':'GET'}],
+  [receiver,'POST',forwarded],[target,'POST',forwardedHeaders],
+  [target,'POST',{...forwarded,'x-afw-finite-original-url':url+'?code=demo'}],
+  [target,'POST',{...forwarded,Origin:'https://unrelated.invalid'}]
+ ]){
+  const req=new Request(route,{method,headers});
+  const root=preparation.createFiniteOwnerTransportLease(req);
+  try{assert.equal(preparation.readFiniteOwnerRequestDeadline(root.lease),130000);}
+  finally{root.finish();}
+  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(req,extended));
+ }
 });
