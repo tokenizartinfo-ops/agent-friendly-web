@@ -331,11 +331,14 @@ async function ioWait(f,predicate){
  assert.fail('native I/O barrier did not settle within 8s');
 }
 function assertIoOrder(rows){
- // Six complete pairs: entry, approve and complete resolution, both sides
- // of the independent SDK grant lookup, then the final redirect.
+ // Four byte-verified pairs. The two independent pairs around KV still
+ // observe both credentials and deployments on each side of the lookup.
  const modules=rows.filter(r=>r.category==='qa-version').map(r=>r.snapshot);
  const last=rows.at(-1).snapshot;
- assert.equal(modules.length,12);
+ assert.equal(last,46);
+ assert.deepEqual(modules,[1,2,9,10,35,36,45,46]);
+ assert.deepEqual(rows.filter(r=>r.category==='qa-deployment').map(r=>r.snapshot),
+  Array.from({length:46},(_,n)=>n+1));
  for(const k of ['m-initial-version','m-current-version']){
   assert.deepEqual(rows.filter(r=>r.category===k).map(r=>r.snapshot),modules,k);
  }
@@ -726,3 +729,23 @@ test('OAuth page distinguishes a failed private read and keeps the API failure c
  assert.deepEqual(await api.json(),{status:'admin_pending',mayRetry:false,operationalReadiness:false});
  assert.deepEqual(await plain(f.stub.snapshot()),prior);
 },{observed:false,io:true}));
+
+for(const [fail,failAt,reference] of [
+ ['qa-deployment',39,false],['verify-reader',40,false],
+ ['verify-publisher',41,false],['m-deployment',42,false],
+ ['m-current-version',46,true]
+]){
+ test('grant lookup stops on '+fail+' drift at '+failAt+' and never repeats completion',{timeout:60000},()=>world(async f=>{
+  const form=await consent(f);
+  await f.stub.ioConfigure({fail,failAt});
+  const denied=await f.post(form);
+  assert.equal(denied.status,503);assert.equal(denied.headers.get('Location'),null);await denied.body?.cancel();
+  const state=await plain(f.stub.ioObservation()),rows=await plain(f.stub.snapshot());
+  assert.equal(state.active,0);assert.equal(state.snapshots,failAt);
+  assert(state.rows.some(r=>r.snapshot===failAt&&r.category===fail&&r.outcome==='rejected'));
+  const keys=rows.map(([k])=>k).filter(k=>k.startsWith('afw.finite-owner-issuer-provenance.v1:'));
+  assert.equal(keys.filter(k=>k.endsWith(':sdk_complete:observed')).length,1);
+  assert.equal(keys.some(k=>k.endsWith(':reference')),reference);
+  assert.equal(await status(f.post(form)),503);assert.deepEqual(await plain(f.stub.snapshot()),rows);
+ },{observed:false,io:true}));
+}

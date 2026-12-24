@@ -25,6 +25,7 @@ test('R1 SDK reference is durable before redirect',{timeout:120000},async t=>{
 for(const [name,fault]of [
  ['R1 foreign SDK metadata cannot redirect','foreign-metadata'],
  ['R1 duplicate SDK correlation cannot redirect','duplicate'],
+ ['R1 matching metadata with an unrelated grant id cannot redirect','different-id'],
  ['R1 unknown reference commit cannot redirect or repeat SDK','unknown-reference']
 ])test(name,{timeout:120000},async t=>{
  const f=await ownerReferenceFixture(t),prepared=await prepareOwnerReference(f,fault),response=await prepared.issue();assert.notEqual(response.status,302);await response.body?.cancel();const result=await assertActualComplete(f);
