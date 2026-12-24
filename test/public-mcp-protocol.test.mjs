@@ -92,6 +92,8 @@ test("MCP client executes methodology, registry, audit and OKF tools", async () 
     assert.equal(methodology.isError, undefined);
     assert.equal(methodology.structuredContent?.tool, "get_afw_methodology");
     assert.equal(methodology.structuredContent?.result?.levels?.length, 6);
+    assert.equal(methodology.structuredContent.result.scoreScope.basis, "public_signals");
+    assert.match(methodology.content[0].text, /señales públicas/);
 
     const registry = await client.callTool({
       name: "get_public_registry_profile",
@@ -104,6 +106,8 @@ test("MCP client executes methodology, registry, audit and OKF tools", async () 
       arguments: { url: "https://example.com" },
     });
     assert.equal(audit.structuredContent?.result?.report?.readiness?.score, 42);
+    assert.deepEqual(audit.structuredContent.result.report.scoreScope, methodology.structuredContent.result.scoreScope);
+    assert.match(audit.content[0].text, /señales públicas/);
 
     const okf = await client.callTool({
       name: "verify_public_okf_release",
