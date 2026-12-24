@@ -6,7 +6,17 @@ test('R1 SDK reference is durable before redirect',{timeout:120000},async t=>{
  const f=await ownerReferenceFixture(t),prepared=await prepareOwnerReference(f),response=await prepared.issue();
  await recordOwnerReference(f,'principal-before-reference-assert',{status:response.status});
  const {observed,reference}=await assertActualComplete(f,{reference:true});
- assert.equal(response.status,302);assert.equal(observed.referenceCommits,1);assert.equal(observed.referenceSyncs,1);assert.equal(observed.referenceReadbacks,1);assert(observed.trace.indexOf('reference-transaction-native-settled')<observed.trace.indexOf('reference-sync-native-settled'));assert(observed.trace.indexOf('reference-sync-native-settled')<observed.trace.indexOf('reference-readback-native-settled'));assert(observed.trace.indexOf('reference-readback-native-settled')<observed.trace.indexOf('native-authorize-response:302'),'actual native QA302 follows exact reference readback');assert(observed.lookupChild.actualElapsedMs<5000);assert(observed.requests.every(r=>r.elapsedMs<30000&&r.budgetMs<=30000));
+ assert.equal(response.status,302);assert.equal(observed.referenceCommits,1);assert.equal(observed.referenceSyncs,1);assert.equal(observed.referenceReadbacks,1);assert(observed.trace.indexOf('reference-transaction-native-settled')<observed.trace.indexOf('reference-sync-native-settled'));assert(observed.trace.indexOf('reference-sync-native-settled')<observed.trace.indexOf('reference-readback-native-settled'));assert(observed.trace.indexOf('reference-readback-native-settled')<observed.trace.indexOf('native-authorize-response:302'),'actual native QA302 follows exact reference readback');assert(observed.lookupChild.actualElapsedMs<5000);
+ // The transport may budget more time only for the same-origin approval.
+ // The native fixture must still finish both requests inside the old target.
+ assert.deepEqual(observed.requests.map(r=>[r.method,r.budgetMs]),[['GET',30000],['POST',60000]]);
+ assert(observed.requests.every(r=>!r.aborted&&r.elapsedMs<30000));
+ for(const op of ['sdk_begin','sdk_approve','sdk_complete']){
+  const read=kind=>JSON.parse(observed.rows.find(([key])=>key.endsWith(':'+op+':'+kind))[1]);
+  const send=read('send'),ack=read('observed');
+  assert(send.issuedAt<send.deadline&&send.deadline-send.issuedAt<=30000);
+  assert(ack.observedAt>=send.issuedAt&&ack.observedAt<send.deadline);
+ }
  const keys=await f.kv.list({prefix:'grant:'});assert.equal(keys.keys.length,1);const actual=await f.kv.get(keys.keys[0].name,'json');
  assert.deepEqual(actual.metadata,{afwFiniteCleanup:{purpose:'afw.finite-sdk-cleanup-correlation.v1',correlationHash:reference.correlationHash}});assert.equal(actual.id,reference.sdkGrantId);assert.equal(actual.createdAt,reference.createdAt);assert.equal(actual.expiresAt??null,reference.expiresAt);
  assert(observed.lists<=2&&observed.gets<=200&&observed.peak<=2);await downstreamOwnerReference(f,response,prepared);await recordOwnerReference(f,'principal-final',{tokenM:true,MCP:true,NoticeLink:true});
