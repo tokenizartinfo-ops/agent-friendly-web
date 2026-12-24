@@ -1406,14 +1406,14 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
  assert.equal(isExpiredConsent(p),false);
  const f=sealedReservation(p,['afw:project:read','afw:evidence:read']);
  const {person,barrier,authorizationHash}=f;
- const primary=(results,env=empty247())=>readSpentReservationBarrier({withSession(mode){
+ const primary=(results,env=empty247(),mark)=>readSpentReservationBarrier({withSession(mode){
   assert.equal(mode,'first-primary');
   return {prepare(sql){
    assert.match(sql,/LEFT JOIN delegated_access_grants g ON g.id=f.grant_id/);
    assert.match(sql,/g.exchanged_at AS issued_exchanged_at/);
    return {bind(...args){assert.deepEqual(args,[p.I0,p.alarmAt]);return {all:async()=>({success:true,results})};}};
   }};
- }},()=>{},p,env);
+ }},()=>{},p,env,mark);
  const row={...barrier,handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
   client_id:person.clientId,resource:person.resource,scopes_json:'["afw:project:read","afw:evidence:read"]',
   expires_at:new Date(p.alarmAt).toISOString(),consumed_at:p.consumedAt,consents:1,grants:1,events:0,tickets:0,
@@ -1422,10 +1422,29 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   issued_expires_at:new Date(p.alarmAt).toISOString(),issued_revoked_at:p.revokedAt,issued_exchanged_at:''};
  const seen=[],parsed=await primary([row],empty247(seen));
  assert.deepEqual(seen,[{prefix:'grant:test:',limit:1},{prefix:'token:test:',limit:1}]);
+ for(const terminal of ['grant','token','both']){
+  const calls=[],phases=[];
+  const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
+   calls.push(q);
+   return {keys:[],list_complete:true,...terminal==='both'||q.prefix.startsWith(terminal+':')?{cursor:''}:{}};
+  }}};
+  const closed=await primary([row],env,stage=>phases.push(stage));
+  assert.deepEqual(closed,barrier);assert.ok(Object.isFrozen(closed));
+  assert.deepEqual(calls,seen);
+  assert.deepEqual(phases,['actor_previous_grant_list','actor_previous_grant_page','actor_previous_grant_cursor',
+   'actor_previous_token_list','actor_previous_token_page','actor_previous_token_cursor','actor_previous_barrier']);
+ }
  for(const kind of ['grant','token'])for(const bad of [{keys:[{}],list_complete:true},{keys:[],list_complete:false},
-  {keys:[],list_complete:true,cursor:'incomplete'},null]){
-  const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>q.prefix.startsWith(kind+':')?bad:{keys:[],list_complete:true}}};
-  await assert.rejects(primary([row],env));
+  {keys:[{}],list_complete:true,cursor:''},{keys:[],list_complete:false,cursor:''},{keys:[],cursor:''},
+  ...[null,false,0,' ','incomplete'].map(cursor=>({keys:[],list_complete:true,cursor})),null]){
+  const calls=[],phases=[];
+  const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
+   calls.push(q);return q.prefix.startsWith(kind+':')?bad:{keys:[],list_complete:true,cursor:''};
+  }}};
+  await assert.rejects(primary([row],env,stage=>phases.push(stage)));
+  assert.deepEqual(calls,seen.slice(0,kind==='grant'?1:2));
+  const phase=bad?.list_complete===true&&bad.keys.length===0?'cursor':'page';
+  assert.equal(phases.at(-1),'actor_previous_'+kind+'_'+phase);
  }
  await assert.rejects(primary([row],{}));
  const changed=empty247();changed.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>{
