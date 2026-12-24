@@ -88,6 +88,30 @@ test('a site with no URL resumes with its approved reference and preserves compe
   assert.equal(sql.prepare("SELECT website FROM site_projects WHERE id='draft'").get().website, '');
 });
 
+test('a site design checkpoint is scoped, versioned and recovers the visual choices', async t => {
+  const { sql, call } = fixture(t);
+  const project = { projectId: 'draft' };
+  const design = { template: 'portfolio', palette: 'ink', type: 'serif' };
+  const draft = input({ kind: 'new_site', level: null, expectedRevision: 1, design });
+
+  assert.equal((await call(draft, { ...project, userId: 'bob' })).status, 404);
+  for (const invalid of [
+    null, {}, { ...design, extra: 'unexpected content' }, { ...design, palette: 'url(https://example.org)' },
+    { ...design, template: 'unknown' }, { ...design, type: 'custom-font' },
+  ]) {
+    assert.equal((await call({ ...draft, design: invalid }, project)).status, 400);
+  }
+  assert.equal((await call(input({ design }))).status, 400);
+  const response = await call(draft, project);
+  assert.equal(response.status, 200);
+  const initial = await response.json();
+  assert.deepEqual(initial.checkpoint.design, design);
+  assert.deepEqual(await (await call(draft, project)).json(), initial);
+  assert.equal((await call({ ...draft, design: { ...design, type: 'sans' } }, project)).status, 409);
+  assert.deepEqual(await (await call(undefined, project)).json(), initial);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM project_events WHERE project_id = ?').get('draft').n, 1);
+});
+
 test('the checkpoint accepts only bounded notes and eligible paths', async t => {
   const { call } = fixture(t);
   for (const invalid of [

@@ -580,7 +580,7 @@ export function IntakeWorkspace({ userName, userEmail, ownerBinding = '', locale
           ownerBinding={ownerBinding} disabled={manualBusy || status === 'saving'} onStartWithoutWebsite={openNamedDraft}
           onBeforeCreate={lockFirstProjectCreation} onAfterCreate={unlockFirstProjectCreation} /> : null}
         {!rehearsal && loaded && projectId ? <DossierContinuation key={`continuation:${projectId}`}
-          projectId={projectId} revision={scopeRevision} withoutWebsite={!savedWebsite} locale={locale} request={request}
+          projectId={projectId} projectName={savedSnapshot.organization} revision={scopeRevision} withoutWebsite={!savedWebsite} locale={locale} request={request}
           sessionRequired={sessionRequired} onPendingChange={setContinuationPending} saveRef={continuationSave}
           canSave={scopeRevision > 0 && !sessionRequired && !unconfirmedChanges && !conflictReview && status !== 'saving' && !workingPending && !manualBusy} /> : null}
 

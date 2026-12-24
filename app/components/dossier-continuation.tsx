@@ -1,6 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { SiteDesignGuidance, SiteDesignStudio, siteDesignSummary, type SiteDesign } from './site-design-studio';
+import { SITE_DESIGN_COPY } from '../../lib/site-design-copy.mjs';
+import { SITE_DESIGN_DEFAULT, clearSiteDesignHandoff, normalizeSiteDesign, readSiteDesignHandoff } from '../../lib/site-design.mjs';
 
 type Locale = 'es' | 'en' | 'pt';
 type Draft = {
@@ -11,10 +14,11 @@ type Draft = {
   nextStep: string;
   approvedVersion: string;
   responsible: string;
+  design?: SiteDesign;
 };
 type Checkpoint = Omit<Draft, 'level'> & { id: string; recordedAt: string; revision: number; level: string | null };
 type Snapshot = { projectRevision: number; checkpoint: Checkpoint | null };
-type Props = { projectId: string; revision: number; canSave: boolean; withoutWebsite: boolean; locale: Locale; request: typeof fetch;
+type Props = { projectId: string; projectName: string; revision: number; canSave: boolean; withoutWebsite: boolean; locale: Locale; request: typeof fetch;
   sessionRequired: boolean; onPendingChange: (pending: boolean) => void;
   saveRef: MutableRefObject<((confirmedRevision?: number) => Promise<boolean>) | null>;
 };
@@ -86,8 +90,8 @@ const levels = ['AF-3', 'AF-4', 'AF-5'];
 const people = ['afw', 'owner', 'maintainer', 'provider'];
 
 function fieldsFrom(checkpoint: Checkpoint): Draft {
-  const { kind, level, progress, pending, nextStep, approvedVersion, responsible } = checkpoint;
-  return { kind, level: level ?? '', progress, pending, nextStep, approvedVersion, responsible };
+  const { kind, level, progress, pending, nextStep, approvedVersion, responsible, design } = checkpoint;
+  return { kind, level: level ?? '', progress, pending, nextStep, approvedVersion, responsible, design };
 }
 
 async function readSnapshot(response: Response): Promise<Snapshot> {
@@ -99,11 +103,24 @@ async function readSnapshot(response: Response): Promise<Snapshot> {
     || (value.checkpoint !== null && (!/^continuation-[0-9a-f]{64}$/.test(value.checkpoint?.id) || !Number.isFinite(Date.parse(value.checkpoint.recordedAt))))) {
     throw new Error('Continuation unconfirmed');
   }
+  if (value.checkpoint && Object.hasOwn(value.checkpoint, 'design')
+    && (value.checkpoint.kind !== 'new_site' || !normalizeSiteDesign(value.checkpoint.design))) {
+    throw new Error('Continuation unconfirmed');
+  }
   return value;
 }
 
-export function DossierContinuation({ projectId, revision, canSave, withoutWebsite, locale, request, sessionRequired, onPendingChange, saveRef }: Props) {
+function currentTabDesign() {
+  try {
+    return readSiteDesignHandoff(window.sessionStorage) as SiteDesign | null;
+  } catch {
+    return null;
+  }
+}
+
+export function DossierContinuation({ projectId, projectName, revision, canSave, withoutWebsite, locale, request, sessionRequired, onPendingChange, saveRef }: Props) {
   const text = copy[locale];
+  const designText = SITE_DESIGN_COPY[locale];
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Draft>({
     kind: withoutWebsite ? 'new_site' : 'advanced',
@@ -111,6 +128,8 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
   });
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'changed' | 'readError' | 'saveError' | 'invalid'>('idle');
   const [copyStatus, setCopyStatus] = useState('');
+  const [designOffer, setDesignOffer] = useState<SiteDesign | null>(null);
+  const [designExpired, setDesignExpired] = useState(false);
   const panel = useRef<HTMLDetailsElement>(null);
   const busy = useRef(false);
   const attemptedRead = useRef(false);
@@ -125,13 +144,30 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
   const canWrite = canSave && hasCurrentContext && snapshot.projectRevision <= revision;
 
   useEffect(() => {
-    if (window.location.hash === '#dossier-continuation' && panel.current) panel.current.open = true;
+    if (panel.current && (window.location.hash === '#dossier-continuation' || currentTabDesign())) {
+      panel.current.open = true;
+    }
   }, []);
 
   function change<K extends keyof Draft>(field: K, value: Draft[K]) {
     changedDraft.current = true;
     onPendingChange(true);
     setDraft(current => ({ ...current, [field]: value }));
+  }
+
+  function acceptDesignOffer() {
+    const design = currentTabDesign();
+    setDesignOffer(null);
+    if (!design) {
+      setDesignExpired(true);
+      return;
+    }
+    try {
+      clearSiteDesignHandoff(window.sessionStorage);
+    } catch {
+      // The tab proposal still expires if storage became read-only.
+    }
+    change('design', design);
   }
 
   async function refresh() {
@@ -143,6 +179,7 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
       const latest = await readSnapshot(await request(endpoint, { cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(10000) }));
       setSnapshot(latest);
       if (latest.checkpoint && !changedDraft.current) setDraft(fieldsFrom(latest.checkpoint));
+      setDesignOffer(currentTabDesign());
       setStatus('idle');
     } catch {
       setStatus('readError');
@@ -156,10 +193,12 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
     const justSavedDossier = confirmedRevision !== undefined && hasCurrentContext
       && confirmedRevision >= revision && confirmedRevision >= snapshot.projectRevision;
     if (sessionRequired || busy.current || (!retry && !canWrite && !justSavedDossier)) return false;
+    const { design, ...reviewedFields } = draft;
     const attempt = pendingSave.current ?? {
       revision: targetRevision,
       body: JSON.stringify({
-        ...draft, level: draft.kind === 'advanced' ? draft.level : null,
+        ...reviewedFields, level: draft.kind === 'advanced' ? draft.level : null,
+        ...(draft.kind === 'new_site' && design ? { design } : {}),
         requestId: crypto.randomUUID(), expectedRevision: targetRevision, previousId: saved?.id ?? null,
       }),
     };
@@ -224,6 +263,7 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
       {saved.revision !== Math.max(revision, snapshot?.projectRevision ?? 0) ? <p className="inline-warning">{text.stale}</p> : null}
       <dl>
         <dt>{text.kind}</dt><dd>{saved.kind === 'advanced' ? saved.level : text.kinds[1]}</dd>
+        {saved.design ? <><dt>{designText.saved}</dt><dd>{siteDesignSummary(saved.design, locale)}</dd></> : null}
         {textFields.filter(field => saved[field]).map(field => <div key={field}><dt>{text[field]}</dt><dd>{saved[field]}</dd></div>)}
         <dt>{text.responsible}</dt><dd>{text.people[people.indexOf(saved.responsible)]}</dd>
       </dl>
@@ -234,10 +274,28 @@ export function DossierContinuation({ projectId, revision, canSave, withoutWebsi
         <label>{text.kind}<select value={draft.kind} onChange={event => change('kind', event.target.value as Draft['kind'])}>
           <option value="advanced">{text.kinds[0]}</option><option value="new_site">{text.kinds[1]}</option>
         </select></label>
+        {designOffer ? <div className="site-design-continue-offer site-design-review">
+          {projectName ? <strong>{projectName}</strong> : null}
+          <p>{designText.incoming}</p>
+          <p>{siteDesignSummary(designOffer, locale)}</p>
+          {draft.kind === 'new_site'
+            ? <button className="secondary-action" type="button" onClick={acceptDesignOffer}>{designText.use}</button>
+            : <p>{designText.chooseNewSite}</p>}
+        </div> : null}
         {draft.kind === 'advanced' ? <label>{text.level}<select required value={draft.level} onChange={event => change('level', event.target.value)}>
           <option value="">{text.choose}</option>{levels.map(level => <option key={level}>{level}</option>)}
-        </select></label> : null}
+        </select></label> : <div className="site-design-review">
+          {designExpired ? <p role="status">{designText.expired}</p> : null}
+          <SiteDesignStudio locale={locale} design={draft.design || SITE_DESIGN_DEFAULT} onChange={design => change('design', design)} />
+          {!draft.design ? <button className="secondary-action" type="button" onClick={() => change('design', SITE_DESIGN_DEFAULT)}>{designText.keep}</button> : null}
+          {draft.design && (!saved?.design || siteDesignSummary(draft.design, locale) !== siteDesignSummary(saved.design, locale))
+            ? <p role="status">{designText.selected}</p> : null}
+          <SiteDesignGuidance locale={locale} />
+          <h3>{designText.reviewTitle}</h3>
+          <p>{designText.review}</p>
+        </div>}
         {textFields.map(field => <label key={field}>{text[field]}<textarea rows={2} value={draft[field]}
+          placeholder={draft.kind === 'new_site' ? field === 'approvedVersion' ? designText.version : designText[field] : undefined}
           maxLength={field === 'approvedVersion' ? 120 : 360} required={field === 'pending' || field === 'nextStep'}
           onChange={event => change(field, event.target.value)} /></label>)}
         <label>{text.responsible}<select value={draft.responsible} onChange={event => change('responsible', event.target.value)}>

@@ -1,3 +1,7 @@
+## 8 de diciembre de 2026 · Diseño inicial de un sitio nuevo en revisión
+
+La portada, la guía y el asistente llevan a tres plantillas que se pueden comparar en computadora y celular. El punto privado de continuación guarda el estilo, la paleta y la tipografía junto con lo que el titular quiere revisar y el siguiente paso. AF-1 y AF-2 orientan las primeras decisiones sobre páginas, contenido y fuentes. Las etapas posteriores dependen de un caso útil, evidencia y los permisos que correspondan. Una eventual publicación requiere autorización separada.
+
 03 diciembre 2026 UTC — PR772 SOURCE: [respaldo primario del receiver cerrado y Named Confirmation vacío](AFW-QA-PUBLISHER-EXISTING-RESOURCES-2026-12-03.es.md) para los dos bindings ausentes del baseline. Solo par exacto/pins/GET verificados; lectura independiente fresca y rollback propio ante deriva. Sin recursos o bindings remotos nuevos, accesos, deploy ni ventana live.
 
 03 diciembre 2026 UTC — SOURCE del primer publicador exclusivo QA en PR772: entrada autenticada fija, candidata/evidencias del mismo SHA, claim durable, upload/activate únicos, lectura independiente de QA publicado y rollback solo propio. Preparación bloquea recursos sin respaldo antes del claim; sin recursos nuevos, secretos leídos ni operación live. Ver [recibo](AFW-FIRST-QA-CANDIDATE-PUBLISHER-2026-12-03.es.md). No concede ARM, readiness ni fases superiores. Correcciones remotas 3078697/f615139 incorporadas; metadatos PR preservados. Validación final y CI en recibo de entrega.
