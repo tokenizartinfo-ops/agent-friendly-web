@@ -10,6 +10,9 @@ import {
   readPublicMcpResource,
 } from "../lib/public-mcp.mjs";
 
+import { PUBLIC_AUDIT_PROBES } from "../lib/public-audit.mjs";
+import { buildScanActionPlan, prepareAnswerCheck } from "../lib/scan-action-plan.mjs";
+
 const NOW = "2026-08-28T15:00:00.000Z";
 
 test("public MCP catalogs are deterministic and bounded", () => {
@@ -196,4 +199,117 @@ test("resources expose only public versioned knowledge", async () => {
     readPublicMcpResource("afw://private/project"),
     (error) => error instanceof PublicMcpError && error.code === "resource_not_found",
   );
+});
+
+function briefFixture() {
+  return {
+    target: "https://example.com",
+    checkedAt: NOW,
+    evidence: {
+      robots: true, sitemap: true, directAnswers: true, structuredData: false,
+      llms: true, markdown: true, ownership: true, sources: true,
+      mcp: true, payments: true, arbitrarySignal: true,
+    },
+    readiness: { score: 95, level: "AF-5 transaccional" },
+    probes: PUBLIC_AUDIT_PROBES.map(({ id, path }) => ({
+      id, path, status: 200, bytes: 352,
+      contentType: id === "home" ? "text/html; charset=utf-8" : "text/plain",
+      detected: true,
+    })),
+    limits: ["Public signals only."],
+  };
+}
+
+test("brief audit reuses one observation, keeps the default and limits escaped data", async (t) => {
+  const url = "https://example.com/products/fixture-private-path?ref=fixture-private-query#fixture-private-fragment";
+  const observation = briefFixture();
+  let calls = 0;
+  const run = (options = {}) => executePublicMcpTool("audit_public_site", { url, ...options }, {
+    now: () => NOW, runPublicAudit: async (input) => {
+      assert.equal(input, url);
+      calls += 1;
+      return observation;
+    },
+  });
+  const full = await run();
+  assert.deepEqual(await run({ detail: "full" }), full);
+  assert.deepEqual(full.input, { url });
+  assert.equal(full.result.report.probes.length, PUBLIC_AUDIT_PROBES.length);
+  const fullBytes = Buffer.byteLength(JSON.stringify(full));
+  for (const locale of ["es", "en", "pt"]) {
+    const before = calls;
+    const response = await run({ detail: "brief", locale });
+    assert.equal(calls, before + 1);
+    assert.deepEqual(response.input, { url: observation.target, detail: "brief", locale });
+    const { brief } = response.result;
+    assert.equal(brief.target, observation.target);
+    assert.equal(brief.checkedAt, NOW);
+    assert.equal(brief.scope, "homepage_and_fixed_public_probes");
+    assert.equal(brief.requestedPathTargeted, false);
+    assert.equal(brief.publicationAuthorized, false);
+    assert.deepEqual(brief.verifiedActions, []);
+    assert.deepEqual(brief.notTested, full.result.report.scoreScope.notTested);
+    assert.deepEqual(response.blocked_actions, full.blocked_actions);
+    assert.equal(brief.signals.structuredData, "not_detected");
+    assert.equal(brief.signals.robots, "detected");
+    assert.equal(brief.http.home, 200);
+    assert.equal(brief.nextStep.id, "answers");
+    assert.equal(brief.nextStep.instruction, buildScanActionPlan(observation, locale).actions[1].self);
+    assert.match(response.limits.join(" "), { es: /portada/, en: /homepage/, pt: /página inicial/ }[locale]);
+    const json = JSON.stringify(response);
+    assert.doesNotMatch(json, /fixture-private-|arbitrarySignal|AF-5|transaccional/);
+    const briefBytes = Buffer.byteLength(json);
+    t.diagnostic(JSON.stringify({ locale, fullBytes, briefBytes }));
+    assert.ok(briefBytes * 2 < fullBytes);
+  }
+  observation.probes[0].link = "fixture-private-unsafe-link";
+  observation.limits.push("fixture-private-unsafe-limit");
+  const result = await run({ detail: "brief" });
+  assert.equal(result.result.brief.locale, "es");
+  assert.doesNotMatch(JSON.stringify(result), /fixture-private-/);
+});
+
+test("failed reads stay unverified, even if the scanner returns booleans", async () => {
+  const run = async (observation) => (await executePublicMcpTool("audit_public_site", {
+    url: observation.target, detail: "brief", locale: "en",
+  }, { runPublicAudit: async () => observation })).result.brief;
+  for (const override of [{ status: 0 }, { status: 302 }, { status: 403 }, { status: 500 },
+    { bytes: 0 }, { contentType: "application/json" }]) {
+    const observation = briefFixture();
+    Object.assign(observation.probes[0], override);
+    const brief = await run(observation);
+    assert.equal(brief.signals.directAnswers, "unverified");
+    assert.equal(brief.signals.structuredData, "unverified");
+    assert.equal(brief.nextStep.id, "verify_access");
+  }
+  const observation = briefFixture();
+  observation.evidence.sitemap = false;
+  observation.probes.find((p) => p.id === "sitemap").status = 404;
+  const alternative = observation.probes.find((p) => p.id === "wp-sitemap");
+  alternative.status = 503;
+  assert.equal((await run(observation)).signals.sitemap, "unverified");
+  alternative.status = 404;
+  assert.equal((await run(observation)).signals.sitemap, "not_detected");
+  observation.probes = [];
+  assert.equal((await run(observation)).nextStep.id, "verify_access");
+});
+
+test("brief suggests an answer check after all basic signals and rejects invalid options before scanning", async () => {
+  const observation = briefFixture();
+  observation.evidence.structuredData = true;
+  let calls = 0;
+  const run = options => executePublicMcpTool("audit_public_site", { url: observation.target, ...options },
+    { runPublicAudit: async () => { calls++; return observation; } });
+  for (const locale of ["es", "en", "pt"]) {
+    const { result: { brief } } = await run({ detail: "brief", locale });
+    assert.equal(brief.nextStep.id, "check_answer");
+    assert.equal(brief.nextStep.title, prepareAnswerCheck(buildScanActionPlan(observation, locale)).title);
+  }
+  for (const options of [{ detail: "other" }, { detail: null }, { locale: "fr" }, { locale: ["es"] },
+    { detail: "brief", locale: null }, { detail: "brief", url: "https://user:password@example.com" }]) {
+    await assert.rejects(run(options), PublicMcpError);
+  }
+  assert.equal(calls, 3);
+  observation.target = "https://example.org";
+  await assert.rejects(run({ detail: "brief", url: "https://example.com" }), { code: "audit_failed" });
 });

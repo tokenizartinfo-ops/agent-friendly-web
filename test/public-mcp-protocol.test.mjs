@@ -149,3 +149,23 @@ test("MCP client reads versioned public resources and receives safe tool errors"
     assert.equal(JSON.stringify(error).includes("sk-secret-value"), false);
   });
 });
+
+test("MCP advertises the optional brief and keeps scope clear for text-only clients", async () => {
+  await withClient(async (client) => {
+    const tool = (await client.listTools()).tools.find(t => t.name === "audit_public_site");
+    assert.deepEqual(tool.inputSchema.required, ["url"]);
+    assert.deepEqual(tool.inputSchema.properties.detail.enum, ["full", "brief"]);
+    assert.deepEqual(tool.inputSchema.properties.locale.enum, ["es", "en", "pt"]);
+    const response = await client.callTool({
+      name: "audit_public_site",
+      arguments: { url: "https://example.com/deep", detail: "brief", locale: "en" },
+    });
+    assert.equal(response.isError, undefined);
+    assert.equal(response.structuredContent.result.brief.nextStep.id, "verify_access");
+    assert.match(response.content[0].text, /homepage/);
+    assert.match(response.content[0].text, /Needs verification/);
+    assert.match(response.content[0].text, /tool use/);
+    assert.doesNotMatch(response.content[0].text, /deep/);
+    assert.ok(response.content[0].text.includes(response.structuredContent.result.brief.nextStep.instruction));
+  });
+});
