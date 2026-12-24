@@ -139,6 +139,15 @@ test('uninstrumented actual native source/SDK/Unit2a GET POST returns one origin
  assert.equal(await status(f.post(form)),503);assert.equal(await status(f.get()),503);
  assert.deepEqual(await plain(f.stub.snapshot()),before);
  assert.deepEqual(await plain(f.stub.sdkGrant(form.identity.grantId)),winner.app);
+ // This fixture uses the actual transport entry. Neither SDK call may
+ // inherit the entire form lifetime, even on an otherwise idle worker.
+ const sdk=(await observe(f)).rows;
+ for(const op of ['sdk_approve','sdk_complete']){
+  const entry=JSON.parse(sdk.find(([key])=>key.endsWith(':'+op+':send'))[1]);
+  const ack=JSON.parse(sdk.find(([key])=>key.endsWith(':'+op+':observed'))[1]);
+  assert.equal(entry.deadline-entry.issuedAt,30000);
+  assert(ack.observedAt<entry.deadline);
+ }
  assert.equal((await observe(f)).calls.length,0,'positive uses unwrapped native KV methods');
 },{observed:false}));
 test('held actual approve denies fabricated results and concurrent complete bearer replay; one original winner',()=>world(async f=>{

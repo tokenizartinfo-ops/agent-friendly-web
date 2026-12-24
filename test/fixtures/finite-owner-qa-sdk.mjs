@@ -94,7 +94,7 @@ export function extendFiniteOwnerQaSdk(entry,{observed=false,noticeGet=false}={}
 export async function finiteOwnerSdkWorkers(qa,{observed=false,token=false,io=false,noticeGet=false}={}){
  const mProfile=finiteWranglerProfileTemplate('canaryLive');let outgoingInstrumentations=0;
  let source=`import {forwardPrivateFiniteOwnerOAuth} from './lib/mcp-qa-finite-owner-oauth-forward.mjs';
- import {createFiniteOwnerRequestLease} from './lib/mcp-qa-finite-owner-preparation.mjs';
+ import {createFiniteOwnerRequestLease,createFiniteOwnerTransportLease} from './lib/mcp-qa-finite-owner-preparation.mjs';
  export default{async fetch(request,env,ctx){const root=createFiniteOwnerRequestLease(request);try{return await forwardPrivateFiniteOwnerOAuth({request,env,ctx},root.lease);}finally{root.finish();}}};`;
  if(token)source=`import {createDelegatedOAuthWorker} from './lib/delegated-oauth-worker.mjs';
  import {forwardPrivateFiniteOwnerOAuth} from './lib/mcp-qa-finite-owner-oauth-forward.mjs';
@@ -123,7 +123,7 @@ export async function finiteOwnerSdkWorkers(qa,{observed=false,token=false,io=fa
    const h=new Headers(request.headers);h.delete('X-SYN-Navigation');h.set('Sec-Fetch-Mode','navigate');
    request=new Request(request,{headers:h});
   }
-  const root=createFiniteOwnerRequestLease(request);`);
+  const root=createFiniteOwnerTransportLease(request);`);
  const plugins=observed||io?[{name:'SYN-signal-observation',setup(b){b.onLoad({filter:/mcp-qa-finite-owner-oauth-forward\.mjs$/},async args=>{
   outgoingInstrumentations++;let contents=await readFile(args.path,'utf8');const needle="const response=await Reflect.apply(fetcher,stub,[new Request(finiteOwnerOAuthTarget,{method:'POST',redirect:'manual',headers,body:bytes.length?bytes:undefined,signal:originalLease.signal})]);check();";
   if(contents.split(needle).length!==2)throw Error('SYN outgoing observation changed');

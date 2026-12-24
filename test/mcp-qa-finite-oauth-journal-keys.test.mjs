@@ -7,8 +7,8 @@ test('closed OAuth diagnostics accept only contiguous prefixes and keep cleanup 
  let accepted=0;
  for(let bits=0;bits<8192;bits++){
   const tx={list:async()=>new Map(),get:async keys=>{
-   assert.equal(keys.length,20);
-   assert.equal(new Set(keys).size,20);
+   assert.equal(keys.length,25);
+   assert.equal(new Set(keys).size,25);
    assert(keys.every(k=>k.includes(':'+id+':')));
    return new Map(keys.flatMap((k,i)=>(bits&(1<<i))?[[k,'private']]:[]));
   }};
@@ -52,10 +52,13 @@ test('closed observation distinguishes a link key after ACK without exposing its
 test('closed POST diagnostics report contiguous journal keys, independent of cleanup and without values',async()=>{
  const id='1'.repeat(64),sdk='afw.finite-owner-issuer-provenance.v1:'+id+':';
  const issuer='afw.finite-preparation-issuer.v1:'+id+':';
+ const prep='connection-preparation:'+id+':';
  const post=[sdk+'sdk_approve:send',sdk+'sdk_approve:observed',sdk+'grant',
-  issuer+'consume:send',issuer+'consume:ack',issuer+'grant:send',issuer+'grant:ack'];
+  issuer+'consume:send',issuer+'consume:ack',issuer+'grant:send',issuer+'grant:ack',
+  prep+'grant',prep+'connection',sdk+'sdk_complete:send',sdk+'sdk_complete:observed',sdk+'reference'];
  const stages=['authorization_link','approve_send','approve_observed','expected_grant',
-  'consume_send','consume_ack','grant_send','grant_ack'];
+  'consume_send','consume_ack','grant_send','grant_ack','grant_link','connection_link',
+  'complete_send','complete_observed','sdk_reference'];
  const inspect=(bits,link=true,closed=true,check=()=>{})=>inspectOAuthJournalKeys({
   get:async keys=>{
    assert.deepEqual(keys.slice(13),post);
@@ -65,7 +68,7 @@ test('closed POST diagnostics report contiguous journal keys, independent of cle
   },
   list:async()=>new Map(link?[['connection-authorization:'+'2'.repeat(64),'never-expose']]:[])
  },id,check);
- for(let bits=0;bits<128;bits++){
+ for(let bits=0;bits<(1<<post.length);bits++){
   if((bits&(bits+1))!==0){
    await assert.rejects(inspect(bits),/journal observation unavailable/);
    continue;
