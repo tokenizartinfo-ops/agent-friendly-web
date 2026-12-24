@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildScanActionPlan, prepareScopeBrief} from '../lib/scan-action-plan.mjs';
+import {buildScanActionPlan, prepareScopeBrief, prepareAnswerCheck} from '../lib/scan-action-plan.mjs';
 import {buildPublicationCapsule, capsuleState} from '../lib/publication-capsule.mjs';
 
 const scan = {
@@ -71,4 +71,27 @@ test('selected document scope feeds the existing capsule builder without grantin
   assert.equal(capsule.files.length,2);
   assert.equal(capsuleState({requiredRoles:capsule.approvals.requiredRoles,approvals:[],expiresAt:capsule.expiresAt,now:scan.checkedAt}),'owner_approval_pending');
   assert.equal(capsule.mode,'manual_handoff');
+});
+
+test('complete basic coverage offers a local review sheet without a selectable gap or scope permission', () => {
+  const all = Object.fromEntries(Object.keys(scan.evidence).map(key => [key, true]));
+  const complete = {...scan,evidence:all,target:scan.target+'?private=hidden',limits:['hidden']};
+  for (const [locale,word] of [['es',/pregunta/i],['en',/question/i],['pt',/pergunta/i]]) {
+    const plan=buildScanActionPlan(complete,locale);
+    assert.equal(plan.actions.length,4);
+    assert.ok(plan.actions.every(action=>action.state==='detected'));
+    const check=prepareAnswerCheck(plan);
+    assert.ok(check);
+    assert.equal(check.steps.length,3);
+    assert.match(check.title,word);
+    assert.match(check.sheet,word);
+    assert.ok(check.sheet.includes(scan.checkedAt));
+    assert.ok(check.sheet.includes('https://restaurant.example'));
+    assert.doesNotMatch(check.sheet,/hidden|private=|scope_reviewed|publicationAuthorized/);
+    for(const action of plan.actions) assert.ok(check.sheet.includes(action.title));
+    assert.throws(()=>prepareScopeBrief(plan,{selected:['trust'],reviewed:true}));
+  }
+  for (const evidence of [scan.evidence,{}, {...all,sources:undefined},{...all,robots:false}]) {
+    assert.equal(prepareAnswerCheck(buildScanActionPlan({...scan,evidence})),null);
+  }
 });

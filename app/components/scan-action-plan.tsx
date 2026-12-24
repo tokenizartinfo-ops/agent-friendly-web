@@ -2,7 +2,7 @@
 
 import {useMemo, useState} from 'react';
 import {ArrowRight, Check, Download, FileCheck2} from 'lucide-react';
-import {ACTION_PLAN_COPY, buildScanActionPlan, prepareScopeBrief} from '../../lib/scan-action-plan.mjs';
+import {ACTION_PLAN_COPY, buildScanActionPlan, prepareAnswerCheck, prepareScopeBrief} from '../../lib/scan-action-plan.mjs';
 import {localizedPath} from '../../lib/site-i18n.mjs';
 import './scan-action-plan.css';
 import {exportScanScope} from '../../lib/scan-scope-transfer.mjs';
@@ -31,6 +31,23 @@ export function ScanActionPlan({scan,locale}:Props) {
     setSelected(current=>current.includes(id)?current.filter(item=>item!==id):[...current,id]);
     setReviewed(false);
     setMessage('');
+  }
+
+  function downloadAnswerCheck(sheet:string,confirmation:string) {
+    try {
+      const url=URL.createObjectURL(new Blob([sheet],{type:'text/plain;charset=utf-8'}));
+      const link=document.createElement('a');
+      try {
+        link.href=url;
+        link.download=`afw-review-${locale}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        setMessage(confirmation);
+      } finally {
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }
+    } catch { setMessage(copy.exportError); }
   }
 
   function downloadScope() {
@@ -85,13 +102,22 @@ export function ScanActionPlan({scan,locale}:Props) {
     }
   }
 
+  const check=prepareAnswerCheck(plan);
   return <section className="scan-action-plan" aria-labelledby="action-plan-title">
     <header>
       <span className="plan-eyebrow"><FileCheck2 size={17} aria-hidden="true"/>{copy.eyebrow}</span>
-      <h2 id="action-plan-title">{copy.title}</h2>
-      <p>{copy.intro}</p>
+      <h2 id="action-plan-title">{check?.title ?? copy.title}</h2>
+      <p>{check?.intro ?? copy.intro}</p>
       <p className="plan-observation">{plan.observedUrl} · {copy.observation}: <time dateTime={plan.checkedAt}>{new Date(plan.checkedAt).toLocaleString(locale)}</time></p>
     </header>
+    {check?<div className="plan-check">
+      <ol>{check.steps.map((step:string)=><li key={step}>{step}</li>)}</ol>
+      <p>{check.limit}</p>
+      <button className="plan-download" type="button" onClick={()=>downloadAnswerCheck(check.sheet,check.downloaded)}>
+        <Download size={17} aria-hidden="true"/>{check.download}
+      </button>
+      <p role="status">{message}</p>
+    </div>:<>
     <p className="plan-evidence-limit">{copy.evidenceLimit}</p>
     <div className="plan-actions">
       {actions.map((action,index)=><article key={action.id} className="plan-action" data-selected={selected.includes(action.id)}>
@@ -105,8 +131,9 @@ export function ScanActionPlan({scan,locale}:Props) {
         <label className="plan-select"><input type="checkbox" checked={selected.includes(action.id)} onChange={()=>changeSelection(action.id)} aria-label={`${copy.select}: ${action.title}`}/>{copy.select}</label>
       </article>)}
     </div>
+    </>}
     {detected.length>0?<details className="plan-detected"><summary>{copy.detectedTitle} ({detected.length})</summary><p>{copy.detectedNote}</p><ul>{detected.map(action=><li key={action.id}><Check size={16} aria-hidden="true"/>{action.title}</li>)}</ul></details>:null}
-    <p className="plan-advanced">{copy.advanced}</p>
+    {!check?<p className="plan-advanced">{copy.advanced}</p>:null}
     {actions.length>0?<div className="plan-review">
       <h3>{copy.reviewTitle}</h3>
       <p aria-live="polite">{selected.length?`${selected.length} ${selected.length===1?copy.selectedOne:copy.selected}`:copy.empty}</p>
