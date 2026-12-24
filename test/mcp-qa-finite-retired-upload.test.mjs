@@ -4,7 +4,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1306,5 +1306,36 @@ test('243 retires both ACKs only after exact recovery, with no new authority or 
   y=>y.closure.set(y.own+'receipt',cleanup('Receipt',seal('Receipt',{...y.receipt,observedAt:p.observedAt+1}))),
   y=>y.plan.baselineDeploymentId=p.restoredId,y=>y.effects.set('foreign:receipt','{}'),y=>y.closure.delete(y.own+'receipt')]){
   const y=restoredReadFixture(p);mutate(y);assert.throws(()=>ackHistoryCopies(y));
+ }
+});
+
+test('245 requires the observed installation and the entire closed predecessor chain',()=>{
+ const p=installedRead245,prior=restoredAck243,t=p.I0+1080001;
+ assert.equal(p.commandId,8036942734);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.baselineVersionId,prior.baselineVersionId);
+ assert.notEqual(p.entryHash,prior.entryHash);
+ assert.notEqual(p.receiptHash,prior.receiptHash);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isRestoredInstallation({...p}),false);
+ assert.equal(isExpiredConsent(p),false);
+ const v={id:p.connectionVersionId,number:245,created_on:p.connectionCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,message])=>({id,created_on,strategy:'percentage',annotations:message?{'workers/message':message}:{},
+  versions:[{version_id,percentage:100}]}));
+ assert.deepEqual(verifyInstalledRead245(rows,v,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyInstalledRead245(rows,v,t-1));
+ for(const patch of [{number:244},{number:246},{id:prior.connectionVersionId},{created_on:p.createdOn},{urls:['unexpected']}]){
+  assert.throws(()=>verifyInstalledRead245(rows,{...v,...patch},t));
+ }
+ for(const edit of [r=>r[0].id=prior.restoredId,r=>r[0].created_on=p.connectionAt,r=>r[0].versions[0].percentage=0,
+  r=>r[1].id=p.activationId,r=>r[1].versions[0].version_id=prior.connectionVersionId,r=>r[1].annotations=r[0].annotations,
+  r=>r[2].annotations={},r=>r[3].id=prior.baselineDeploymentId,r=>r[3].annotations={},
+  r=>r[3].versions.push(r[3].versions[0]),r=>r.pop(),r=>r.reverse()]){
+  const changed=structuredClone(rows);edit(changed);assert.throws(()=>verifyInstalledRead245(changed,v,t));
  }
 });
