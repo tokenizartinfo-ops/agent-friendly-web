@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentfriendlyweb.dev/schemas/mcp-guide.v1.json",
+  "title": "AFW public MCP guidance v1",
+  "description": "Shape of data inside an agent-friendly-web.mcp-resource.v1 resource. Directions do not authorize access or execution.",
+  "oneOf": [
+    { "$ref": "#/$defs/index" },
+    { "$ref": "#/$defs/guide" },
+    { "$ref": "#/$defs/detail" }
+  ],
+  "$defs": {
+    "contract": { "const": "agent-friendly-web.mcp-guide.v1" },
+    "goal": { "enum": ["audit-site", "create-site", "verify-evidence"] },
+    "input": {
+      "type": "object",
+      "required": ["name", "type", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "enum": ["url", "slug", "version"] },
+        "type": { "enum": ["string", "integer"] },
+        "required": { "type": "boolean" }
+      }
+    },
+    "step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "when", "name", "arguments", "inputs"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "tool" },
+            "when": { "type": "string" },
+            "name": { "enum": ["audit_public_site", "get_afw_methodology", "get_public_registry_profile", "verify_public_okf_release"] },
+            "arguments": {
+              "type": "object",
+              "description": "Fixed arguments to pass unchanged. Fill any required inputs with confirmed public values.",
+              "additionalProperties": false,
+              "properties": {
+                "section": { "enum": ["overview", "levels", "categories", "limits", "roadmap"] },
+                "release": { "const": "v0.2" }
+              }
+            },
+            "inputs": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/input" } }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "when", "uri"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "resource" },
+            "when": { "type": "string" },
+            "uri": { "enum": ["afw://methodology/v1", "afw://okf/v0.2", "afw://guides/v1/create-site/af1-af2"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "instruction"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "review" },
+            "instruction": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "when", "requires"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "consent_gate" },
+            "when": { "type": "string" },
+            "requires": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "index": {
+      "type": "object",
+      "required": ["contract", "kind", "schema", "next_step", "goals"],
+      "additionalProperties": false,
+      "properties": {
+        "contract": { "$ref": "#/$defs/contract" },
+        "kind": { "const": "index" },
+        "schema": { "const": "https://agentfriendlyweb.dev/schemas/mcp-guide.v1.json" },
+        "next_step": { "type": "string" },
+        "goals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "uri"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/goal" },
+              "title": { "type": "string" },
+              "uri": { "enum": ["afw://guides/v1/audit-site", "afw://guides/v1/create-site", "afw://guides/v1/verify-evidence"] }
+            }
+          }
+        }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "required": ["contract", "kind", "goal", "next_step", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "contract": { "$ref": "#/$defs/contract" },
+        "kind": { "const": "guide" },
+        "goal": { "$ref": "#/$defs/goal" },
+        "next_step": { "type": "string" },
+        "steps": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "required": ["contract", "kind", "goal", "checklist"],
+      "additionalProperties": false,
+      "properties": {
+        "contract": { "$ref": "#/$defs/contract" },
+        "kind": { "const": "detail" },
+        "goal": { "const": "create-site" },
+        "checklist": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["stage", "prepare", "verify"],
+            "additionalProperties": false,
+            "properties": {
+              "stage": { "enum": ["AF-1", "AF-2"] },
+              "prepare": { "type": "string" },
+              "verify": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

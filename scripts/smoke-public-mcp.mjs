@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { MCP_GUIDE_INDEX_URI, MCP_GUIDE_RESOURCE_URIS } from "../lib/public-mcp-guides.mjs";
 
-const endpoint = new URL(process.argv[2] ?? "http://localhost:3000/mcp");
+const args = process.argv.slice(2);
+const requireGuides = args.includes("--guides");
+const endpoint = new URL(args.find((argument) => argument !== "--guides") ?? "http://localhost:3000/mcp");
 const expectedTools = [
   "audit_public_site",
   "get_afw_methodology",
   "get_public_registry_profile",
   "verify_public_okf_release",
 ];
-const expectedResources = [
+const baseResources = [
   "afw://capabilities/v1",
   "afw://methodology/v1",
   "afw://okf/v0.2",
@@ -58,7 +61,12 @@ try {
   const toolList = await client.listTools();
   assert.deepEqual(names(toolList.tools, "name"), [...expectedTools].sort());
   const resourceList = await client.listResources();
-  assert.deepEqual(names(resourceList.resources, "uri"), [...expectedResources].sort());
+  const resourceUris = names(resourceList.resources, "uri");
+  const expectedResources = [...baseResources];
+  if (requireGuides || resourceUris.includes(MCP_GUIDE_INDEX_URI)) {
+    expectedResources.push(...MCP_GUIDE_RESOURCE_URIS);
+  }
+  assert.deepEqual(resourceUris, [...expectedResources].sort());
 
   const methodology = await client.callTool({
     name: "get_afw_methodology",

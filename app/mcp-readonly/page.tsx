@@ -13,6 +13,7 @@ import {
 } from '../components/client-icons';
 import { SiteFooter } from '../components/site-footer';
 import { SiteHeader } from '../components/site-header';
+import { MCP_GUIDE_INDEX_URI } from '../../lib/public-mcp-guides.mjs';
 import { localizedRouteMetadata } from '../../lib/localized-route-metadata.mjs';
 
 export const metadata: Metadata = localizedRouteMetadata('mcp', 'es') as Metadata;
@@ -49,6 +50,7 @@ const resources = [
   'afw://methodology/v1',
   'afw://okf/v0.2',
   'afw://readiness/v1',
+  MCP_GUIDE_INDEX_URI,
 ];
 
 const boundaries = [
@@ -106,8 +108,9 @@ export default function PublicMcpPage() {
 
       <section className="mcp-resources-band" aria-labelledby="mcp-resources-title">
         <div className="mcp-section-heading">
-          <span>Cuatro resources</span>
-          <h2 id="mcp-resources-title">Conocimiento estable y versionado.</h2>
+          <span>Recursos de lectura</span>
+          <h2 id="mcp-resources-title">Leé la guía que corresponde a tu objetivo.</h2>
+          <p>Empezá por <code>{MCP_GUIDE_INDEX_URI}</code> con <code>resources/read</code>. Elegí probar un sitio, preparar AF-1 y AF-2 o verificar evidencia publicada.</p>
           <p>Los identificadores no aceptan rutas arbitrarias ni parametros privados.</p>
         </div>
         <div className="mcp-resource-list">
