@@ -163,7 +163,9 @@ test('R3S15 actual completion and lookup instrumentation produce the phase marke
   const ctx={},env={},id='SYN',originalLease={},clock={child:async action=>action({signal:{aborted:false}},5000)};
   let activeChild,position='settled';const check=()=>{};
   const withChild=async action=>clock.child(async(l,until)=>{activeChild=l;try{check();return await action(l,{startedAt:Date.now(),deadline:until});}finally{activeChild=null;}});
-  const summary=await withChild(l=>readPrivateQaFiniteOwnerSdkGrant({ctx,env,preconnectionId:id,parent:originalLease},l));return summary;
+  const lookup=Object.freeze({ctx,env,preconnectionId:id,parent:originalLease});
+  let summary;
+  summary=await withChild(l=>readPrivateQaFiniteOwnerSdkGrant(lookup,l));return summary;
  }
  async function readPrivateQaFiniteOwnerSdkGrant(){return globalThis.__r3Lookup();}
  async function issuerCall(op,window,call){}

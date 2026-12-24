@@ -1029,3 +1029,174 @@ async function checkSpentArchive(f,probe,form){
  await rejects({actor:'another-actor'});
  await rejects({evidence:{...proof}});
 }
+
+import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,
+ FINITE_PREPARATION_ISSUER_PREFIX as issuerPrefix} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
+import {FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as sdkPrefix} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
+
+// Obtain the actual SDK prefix and the issued rows from an isolated first
+// connection. No code exchange, notices, provider requests or external data.
+async function issuedArchiveFixture(f){
+ await f.stub.firstConnectionConfigure('normal');
+ const choice=await approveFirstConnection(f);
+ assert.equal(choice.status,200);await choice.body?.cancel();
+ await f.adoptConnectionConfiguration({upstream:true});
+ const {source}=await plain(f.stub.firstConnectionContext());
+ assert.equal(source.phase,'read_consent');
+ const kv=await f.mf.getKVNamespace('OAUTH_KV','canary-first-connection');
+ const redirect='https://client.example/cb';
+ await kv.put('client:'+source.clientId,JSON.stringify({clientId:source.clientId,redirectUris:[redirect],
+  clientName:'SYN archive',grantTypes:['authorization_code'],responseTypes:['code'],tokenEndpointAuthMethod:'none',
+  authMethodExplicit:true,registrationDate:Math.floor(Date.now()/1000)}));
+ const headers={'Cf-Access-Jwt-Assertion':await f.enrollmentToken(source),Cookie:f.choice.cookie};
+ const params=new URLSearchParams({client_id:source.clientId,redirect_uri:redirect,response_type:'code',
+  resource:source.resource,scope:'afw:project:read afw:evidence:read',state:'SYN-archive',
+  code_challenge:createHash('sha256').update('v'.repeat(64)).digest('base64url'),code_challenge_method:'S256'});
+ const get=await f.call('/authorize?'+params,{redirect:'manual',headers});
+ assert.equal(get.status,200);
+ const html=await get.text(),handle=/name="handle" value="([^"]+)"/.exec(html)?.[1];
+ const cookies=get.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');
+ assert(handle&&cookies&&html.includes('Compartir observaciones'));
+ const post=await f.call('/authorize',{method:'POST',redirect:'manual',headers:{...headers,Origin:O,
+  'Content-Type':'application/x-www-form-urlencoded',Cookie:f.choice.cookie+'; '+cookies},
+  body:new URLSearchParams({handle,decision:'approve',scope:'afw:project:read'})});
+ assert.equal(post.status,302);await post.body?.cancel();
+ const original=new Map(await plain(f.stub.snapshot())),rows=new Map(original);
+ const read=key=>JSON.parse(rows.get(key));
+ const root='afw.finite-initial-preparation.v1:',cleanup='afw.finite-initial-cleanup.v1:';
+ const capsule=read(root+'capsule'),entry=read(root+'entry'),plan=read(cleanup+'plan');
+ const {preconnectionId,sourceRevision,qaVersionId,capsuleHash,I0,C0,C1}=capsule;
+ const issuer=issuerPrefix+preconnectionId+':',sdk=sdkPrefix+preconnectionId+':';
+ const reservation=read(issuer+'reservation'),i=reservation.identity;
+ const {identityHash,actorId,enrollmentHash,grantId,authorizationHash,reservedAt}=i;
+ const reference=read(sdk+'reference');
+ assert.equal(reference.completeObservedHash,read(sdk+'sdk_complete:observed').recordHash);
+ assert(await kv.get('grant:'+i.subject+':'+reference.sdkGrantId));
+ // Reproduce the interrupted prefix on a copy. Never mutate the native
+ // issuer or reconstruct a missing reference from the application grant.
+ assert(rows.delete(sdk+'reference'));
+ const one=async(table,key,value)=>JSON.parse(JSON.stringify(await f.db.prepare(
+  'SELECT * FROM '+table+' WHERE '+key+'=?').bind(value).first()));
+ const fence=await one('finite_preparation_issuer_fences','preconnection_id',preconnectionId);
+ const consent=await one('delegated_consent_sessions','handle_hash',authorizationHash);
+ const grant=await one('delegated_access_grants','id',grantId);
+ assert.equal(grant.exchanged_at,'');assert.equal(grant.revoked_at,'');
+ assert.equal(fence.fenced_at,null);assert.equal(consent.consumed_at,grant.created_at);
+ assert.equal(grant.expires_at,new Date(C0).toISOString());
+ const initialRow=value=>initialHash('afw.finite-preparation-issuer-row.v1',value);
+ assert.equal(read(issuer+'grant:ack').rowHash,initialRow(grant));
+ const recovery=C0+2500,fencedAt=C0+500,revokedAt=new Date(C0+1000).toISOString();
+ const fenceId='aa111111-1111-4111-8111-111111111111',revokeId='bb222222-2222-4222-8222-222222222222';
+ const closed={...fence,fence_request_id:fenceId,fenced_at:fencedAt},revoked={...grant,revoked_at:revokedAt};
+ const reservationHash=reservation.recordHash;
+ const append=(kind,suffix,data)=>{
+  const record=sealIssuer(kind,{purpose:'afw.finite-preparation-issuer-'+kind.toLowerCase()+'.v1',...data});
+  assert(!rows.has(issuer+suffix));rows.set(issuer+suffix,encodeIssuer(kind,record));return record;
+ };
+ append('Freeze','freeze',{identityHash,reservationHash,frozenAt:C0+10});
+ function close(operation,requestId,requestHash,issuedAt,observedAt,row){
+  const send=append('Send',operation+':send',{operation,identityHash,reservationHash,requestId,requestHash,
+   issuedAt,deadline:C0+4500});
+  append('Ack',operation+':ack',{sendHash:send.recordHash,rowHash:initialRow(row),observedAt,outcome:'applied'});
+ }
+ close('close_fence',fenceId,initialHash('afw.finite-owner-cleanup-fence-request.v1',{identityHash}),C0+100,C0+600,closed);
+ close('revoke_grant',revokeId,initialHash('afw.finite-owner-cleanup-grant-request.v1',{
+  identityHash,barrierHash:initialRow(closed),expectedGrant:{scopes:JSON.parse(grant.scopes_json),
+   createdAt:grant.created_at,expiresAt:grant.expires_at}}),C0+700,C0+1100,revoked);
+ const planHash=plan.recordHash,owner='afw.finite-owner-cleanup.v1:'+preconnectionId+':';
+ const identity=sealOwnerRecord('Identity',{purpose:'afw.finite-owner-cleanup-identity.v1',planHash,
+  capsuleHash,enrollmentHash,preconnectionId,sourceRevision,qaVersionId,actorId,I0,C0,C1});
+ rows.set(owner+'identity',encodeOwnerRecord('Identity',identity));
+ const state=sealState('State',{planHash,deliveries:3,status:'admin_pending',nextAt:null,
+  previousHash:read(cleanup+'state').recordHash});
+ rows.set(cleanup+'state',encodeState('State',state));
+ const restoredId='cc333333-3333-4333-8333-333333333333',annotation='afw-finite-initial-restore-'+planHash;
+ const body=JSON.stringify({strategy:'percentage',versions:[{version_id:plan.baselineVersionId,percentage:100}],
+  annotations:{'workers/message':annotation}});
+ const send=sealState('RestoreSend',{planHash,activationCompletionHash:capsule.activationCompletionHash,
+  bodyHash:createHash('sha256').update(body).digest('hex'),annotation,issuedAt:C0+1500,deadline:C0+6000});
+ const ack=sealState('RestoreAck',{planHash,sendHash:send.recordHash,deploymentId:restoredId,acknowledgedAt:recovery+50});
+ rows.set(cleanup+'restore-send',encodeState('RestoreSend',send));
+ rows.set(cleanup+'restore-ack',encodeState('RestoreAck',ack));
+ const receipt=read([...rows.keys()].find(k=>k.startsWith('afw.finite-policy-effect.v1:')&&k.endsWith(':receipt')));
+ const pin={entryHash:entry.entryHash,commandId:entry.commandId,initialInstanceId:entry.initialInstanceId,
+  sourceRevision,qaVersionId,I0,operationDeadline:entry.operationDeadline,alarmAt:C0,reservedAt,fencedAt,
+  consumedAt:grant.created_at,revokedAt,forward:'complete_observed',capsuleHash,planHash,
+  materialHash:capsule.materialHash,claimHash:read(root+'once').claimHash,stateHash:state.recordHash,
+  versionId:capsule.activatedVersionId,activationId:capsule.activatedDeploymentId,
+  baselineVersionId:plan.baselineVersionId,baselineDeploymentId:plan.baselineDeploymentId,
+  connectionVersionId:receipt.versionId,connectionId:receipt.deploymentId,restoredId,recoveredAt:new Date(recovery).toISOString()};
+ return {pin,original,rows,actorId,closed,consent,revoked,issuer,sdk,owner,root,cleanup};
+}
+
+test('native spent OAuth archive accepts exactly the revoked prefix and rolls back atomically',{timeout:120000},async t=>{
+ const f=await fixture(t);
+ const {pin,original,rows,actorId,closed,consent,revoked,issuer,sdk,owner,root,cleanup}=await issuedArchiveFixture(f);
+ const mf=await f.loadSynIndependentArchive(pin,'revoked');
+ try{
+  const db=await mf.getD1Database('RELEASE_DB');
+  // Reuse the five native fixture schemas. Seed only the three rows belonging
+  // to this no-exchange case. No query matcher or fake SQL response.
+  for(const [table,data] of [
+   ['finite_preparation_issuer_fences',closed],['delegated_consent_sessions',consent],
+   ['delegated_access_grants',revoked],['dossier_monitoring_consent_events',null],
+   ['dossier_monitoring_owner_tickets',null]]){
+   const ddl=await f.db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?").bind(table).first();
+   assert(ddl?.sql);await db.prepare(ddl.sql).run();
+   if(data){
+    const columns=Object.keys(data);
+    await db.prepare('INSERT INTO '+table+' ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')')
+     .bind(...Object.values(data)).run();
+   }
+  }
+  const ns=(await mf.getBindings()).HISTORY;
+  const make=async(name,data)=>{
+   const stub=ns.get(ns.idFromName(name));await stub.seed([...data]);return stub;
+  };
+  const snapshot=async stub=>new Map(await plain(stub.snapshot()));
+  const stub=await make('successor',rows);
+  assert.equal(await stub.attempt(actorId,'early'),'barrier');
+  assert.deepEqual(await snapshot(stub),rows);
+  // The KV namespace represents the state after expiry. A surviving key
+  // prevents admission even when the grant was already revoked in D1.
+  const kv=await mf.getKVNamespace('AFW_FINITE_OWNER_OAUTH_KV');
+  const foreign='token:'+revoked.user_id+':synthetic:remaining';
+  await kv.put(foreign,'SYN');
+  assert.equal(await stub.attempt(actorId,'ready'),'barrier');
+  assert.deepEqual(await snapshot(stub),rows);
+  await kv.delete(foreign);
+  for(const missing of [issuer+'revoke_grant:ack',sdk+'sdk_complete:observed',owner+'identity',cleanup+'restore-ack']){
+   const incomplete=new Map(rows);assert(incomplete.delete(missing));
+   const rejected=await make('missing-'+missing,incomplete);
+   assert.equal(await rejected.attempt(actorId,'ready'),'archive');
+   assert.deepEqual(await snapshot(rejected),incomplete);
+  }
+  assert.equal(await stub.attempt(actorId,'interrupt'),'interrupted');
+  assert.deepEqual(await snapshot(stub),rows,'even a failure after all deletes must roll back');
+  assert.equal(await stub.attempt(actorId,'ready'),'archived');
+  const after=await snapshot(stub),dest='afw.finite-initial-history.v1:'+pin.entryHash+':';
+  const archived=new Map([...after].filter(([k])=>k.startsWith(dest)));
+  const livePrefixes=[root,cleanup,owner,issuer,sdk,'afw.finite-policy-effect.v1:','afw.finite-preparation-cleanup.v1:',
+   'connection-preparation:','connection-authorization:','connection-approval:','owner-connection-ref:','owner-ticket:','owner-project-ref:'];
+  const old=[...rows].filter(([k])=>livePrefixes.some(p=>k.startsWith(p)));
+  assert.equal(old.length,56);assert.equal(archived.size,58);
+  const revokedMarker=JSON.parse(archived.get(dest+'revoked-without-exchange'));
+  assert.deepEqual(revokedMarker,{entryHash:pin.entryHash,outcome:'revoked_without_exchange',journal:'complete_observed',
+   alarmReceipt:null,sdkReference:null,sdkRevocationReceipt:null,authorizesEffects:false});
+  const recovered=JSON.parse(archived.get(dest+'installed-unreceipted-restore'));
+  assert.equal(recovered.outcome,'ack_without_receipt');assert.equal(recovered.alarmReceipt,null);
+  assert.equal(recovered.authorizesEffects,false);
+  archived.delete(dest+'revoked-without-exchange');archived.delete(dest+'installed-unreceipted-restore');
+  assert.deepEqual([...archived.values()].sort(),old.map(([,value])=>value).sort());
+  assert.equal(archived.get(dest+'cleanup-restore-ack'),rows.get(cleanup+'restore-ack'));
+  assert.equal(archived.get(dest+'spent-issuer-revoke_grant:ack'),rows.get(issuer+'revoke_grant:ack'));
+  assert(!archived.has(dest+'cleanup-receipt'));
+  // The caller replaces the root only after a successful archive.
+  const retained=new Map(rows);
+  for(const [key] of old)if(key!==root+'entry')retained.delete(key);
+  assert.deepEqual(new Map([...after].filter(([k])=>!k.startsWith(dest))),retained);
+  assert.equal(await stub.attempt(actorId,'ready'),'archive','must not archive twice');
+  assert.deepEqual(await snapshot(stub),after);
+  assert.deepEqual(new Map(await plain(f.stub.snapshot())),original,'original issuer unchanged');
+ }finally{await mf.dispose();}
+});
