@@ -42,7 +42,7 @@ for(const changedRead of [1,2])test('same closed canary version on a retired dep
   if(!url.pathname.endsWith('/agent-friendly-web-delegated-canary/deployments')||++pointers!==changedRead)return;
   const d=response.body.result.deployments[0];
   original=structuredClone(d);
-  d.id='d4cb0925-2a55-46d1-ac77-924a15c8211d';
+  d.id='29eb12df-35ac-4043-b616-a6dbd354921c';
  };
  try{
   await assert.rejects(x.run());
