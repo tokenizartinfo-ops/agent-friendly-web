@@ -16,6 +16,7 @@ import {
 import { normalizeSitePrefill } from '../../lib/site-prefill.mjs';
 import { localizedPath } from '../../lib/site-i18n.mjs';
 import { HOME_COPY } from '../../lib/home-copy.mjs';
+import { PUBLIC_SCORE_SCOPE, coverageLabel, paymentContext } from '../../lib/public-score-scope.mjs';
 import { PUBLIC_READINESS_REFERENCE } from '../../lib/public-readiness-reference.mjs';
 import { ContactIntake } from './contact-intake';
 import { ScanActionPlan } from './scan-action-plan';
@@ -27,6 +28,7 @@ type ScanResult = {
   checkedAt: string;
   readiness: { score: number; level: string; categories: Record<string, Category> };
   evidence: Record<string, boolean>;
+  probes: Array<{ id: string; status: number; bytes: number; contentType: string }>;
   limits: string[];
 };
 
@@ -119,13 +121,18 @@ export function ScanWorkspace({ initialSite, locale = 'es' }: ScanWorkspaceProps
           <div className="score-track" aria-hidden="true">
             <span style={{ width: `${result?.readiness.score ?? PUBLIC_READINESS_REFERENCE.score}%` }} />
           </div>
-          <p className="score-level">{result ? result.readiness.level : PUBLIC_READINESS_REFERENCE.level[locale]}</p>
+          <p className="score-level">{result ? coverageLabel(result.readiness.level, locale) : PUBLIC_READINESS_REFERENCE.level[locale]}</p>
           {!result ? (
             <p className="score-reference">
               {copy.referenceText} <time dateTime={PUBLIC_READINESS_REFERENCE.measuredAt}>{PUBLIC_READINESS_REFERENCE.measuredAt}</time>
             </p>
           ) : null}
-          {!result ? <p className="score-boundary">{PUBLIC_READINESS_REFERENCE.boundary[locale]}</p> : null}
+          {result ? (
+            <div className="score-observation">
+              <p>{PUBLIC_SCORE_SCOPE.summary[locale]}</p>
+              <p>{paymentContext(result, locale)}</p>
+            </div>
+          ) : <p className="score-boundary">{PUBLIC_READINESS_REFERENCE.boundary[locale]}</p>}
           <p className="score-note">{copy.note}</p>
         </aside>
       </section>

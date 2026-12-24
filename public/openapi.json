@@ -44,7 +44,17 @@
                     "target": { "type": "string", "format": "uri" },
                     "checkedAt": { "type": "string", "format": "date-time" },
                     "evidence": { "type": "object", "additionalProperties": { "type": "boolean" } },
-                    "readiness": { "type": "object" },
+                    "readiness": { "type": "object", "description": "Historical AF v1 labels and score. A verified category means all weighted public signals matched." },
+                    "scoreScope": {
+                      "type": "object",
+                      "description": "Public signal coverage only. An empty verifiedActions list does not imply the website lacks those capabilities.",
+                      "properties": {
+                        "basis": { "const": "public_signals" },
+                        "verifiedActions": { "type": "array", "maxItems": 0 },
+                        "notTested": { "type": "array", "items": { "type": "string" } },
+                        "summary": { "type": "object", "additionalProperties": { "type": "string" } }
+                      }
+                    },
                     "probes": { "type": "array", "items": { "type": "object" } },
                     "limits": { "type": "array", "items": { "type": "string" } }
                   }
