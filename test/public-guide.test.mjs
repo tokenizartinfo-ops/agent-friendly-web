@@ -96,7 +96,7 @@ test('guide asks a focused clarification when a reference has no anchor', () => 
   const turn = respondToPublicGuide({ message: 'Si, dale', context: PUBLIC_GUIDE_INITIAL_CONTEXT });
 
   assert.equal(turn.topic, 'clarification');
-  assert.match(turn.answer, /que queres ver primero/i);
+  assert.match(turn.answer, /qué querés ver primero/i);
   assert.equal(turn.quick_replies.length, 3);
 });
 
@@ -244,5 +244,71 @@ test('guide explains Cloudflare AI Index without claiming account access or inde
   ]) {
     const action = respondToPublicGuide({ locale, message });
     assert.equal(action.topic, 'action_boundary', message);
+  }
+});
+
+test('first website path works from welcome, a direct question and a follow-up without requesting a URL', () => {
+  for (const [locale, path, acknowledgement, questions] of [
+    ['es', '/asistente', 'Sí, dale', [
+      'Vendo por Instagram y no tengo sitio web, ¿cómo empiezo?',
+      'Quiero crear mi primera página web',
+      'No sé por dónde empezar, solo uso redes sociales',
+      '¿Cómo hago una web desde cero?', 'Todavía no tengo dominio',
+    ]],
+    ['en', '/en/assistant', 'Yes, please', [
+      'I only sell on Instagram', 'How can I build my first website?',
+      'I don’t have a website yet', 'Where do I start without a domain?',
+    ]],
+    ['pt', '/pt/assistente', 'Sim, por favor', [
+      'Só vendo pelo Instagram', 'Não tenho um site, por onde começar?',
+      'Quero criar meu primeiro site', 'Como fazer um site do zero?',
+    ]],
+  ]) {
+    const welcome = respondToPublicGuide({locale});
+    const fromWelcome = welcome.quick_replies.map(message => respondToPublicGuide({locale, message, context:welcome.next_context}));
+    assert.ok(fromWelcome.some(turn => turn.topic === 'first_site'));
+    assert.ok(fromWelcome.some(turn => turn.topic === 'audit_process'));
+    for (const message of questions) {
+      const start = respondToPublicGuide({locale, message});
+      assert.equal(start.topic, 'first_site', message);
+      assert.equal(start.sources[0].url, path);
+      assert.equal(start.quick_replies.length, 3);
+      const notes = respondToPublicGuide({locale,message:'Taller Río, Rosario',context:start.next_context});
+      assert.equal(notes.topic,'first_site');
+      assert.ok(!JSON.stringify(notes).includes('Taller Río'));
+      const example = respondToPublicGuide({locale, message:acknowledgement, context:start.next_context});
+      assert.equal(example.topic, 'first_site_example');
+      assert.match(example.answer, /Rosario/);
+      const design = respondToPublicGuide({locale, message:acknowledgement, context:example.next_context});
+      assert.equal(design.topic, 'first_site_design');
+      assert.match(design.answer, /logo/i);
+      for (const turn of [start,example,design]) {
+        assert.ok(turn.sources.every(s => PUBLIC_GUIDE_SOURCE_IDS.includes(s.id) && s.id !== 'audit'));
+        for (const reply of turn.quick_replies) {
+          const next = respondToPublicGuide({locale,message:reply,context:turn.next_context});
+          assert.notEqual(next.topic,'clarification',reply);
+          assert.notEqual(next.topic,'audit_process',reply);
+        }
+      }
+    }
+  }
+});
+
+test('site creation respects specific intent, existing sites and safety boundaries', () => {
+  for (const [locale,message,topic] of [
+    ['es','Publicá mi primera web','action_boundary'],
+    ['pt','Não tenho site e quero saber sobre privacidade','security'],
+    ['en','I have no website, my API key is sk-test-123456789-super-secret','security_block'],
+    ['en','How much does my first website cost?','pricing'],
+    ['es','Mi web vende por Instagram, quiero auditar mi sitio','audit_process'],
+    ['pt','Já tenho um site e uso redes sociais. Como posso começar?','getting_started'],
+  ]) assert.equal(respondToPublicGuide({locale,message}).topic,topic,message);
+});
+
+test('guide does not conflate a coverage band with a working transaction', () => {
+  for(const [locale,coverage,payment] of [['es',/cobertura/,/pagos/],['en',/coverage/,/payments/],['pt',/cobertura/,/pagamentos/]]) {
+    const turn = respondToPublicGuide({locale,message:'AF-0 a AF-5'});
+    assert.match(turn.answer,coverage);
+    assert.match(turn.answer,payment);
   }
 });

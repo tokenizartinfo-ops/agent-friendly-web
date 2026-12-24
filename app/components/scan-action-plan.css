@@ -40,3 +40,11 @@
 .plan-session, .plan-boundary { color: var(--muted); }
 .scan-action-plan select:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 @media (max-width: 680px) { .scan-action-plan { padding: 30px 18px 38px; } .plan-actions { grid-template-columns: 1fr; gap: 18px; } .plan-action { padding: 18px; } .plan-signals li { flex-direction: column; } .plan-download { width: 100%; } }
+
+.plan-check { max-width: 840px; margin: 22px 0; padding: clamp(16px, 3vw, 26px); border: 1px solid var(--ink); background: var(--white); box-shadow: 4px 4px 0 var(--ink); }
+.plan-check ol { margin: 0; padding-left: 1.5em; font-size: 16px; line-height: 1.55; }
+.plan-check li + li { margin-top: 10px; }
+.plan-check li::marker { font-weight: 800; }
+.plan-check p { margin: 16px 0; }
+.plan-check button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.plan-check p[role="status"]:empty { margin: 0; }
