@@ -478,6 +478,8 @@ test('localized OAuth GET rereads active state, reuses only twice-verified immut
  // Two full reads at entry, after SDK begin, and before form rendering.
  const full=state.rows.filter(r=>r.category==='qa-version').map(r=>r.snapshot);
  assert.equal(full.length,6);
+ assert.equal(state.batches,primaries,'every primary still fetches all backup chunks');
+ assert.equal(state.decodes,full.length,'both opening reads, SDK resolution and final form fully validate the backup');
  assert.deepEqual(full.slice(0,2),[1,2]);
  assert.deepEqual(full.slice(-2),[primaries-1,primaries]);
  assert(full[2]>2&&full[3]===full[2]+1&&full[3]<primaries-1);
@@ -491,6 +493,7 @@ test('localized OAuth GET rereads active state, reuses only twice-verified immut
  assert.equal(await status(f.get()),503);
  const fresh=await plain(f.stub.ioObservation());
  assert(fresh.rows.some(r=>r.category==='qa-version'));
+ assert.equal(fresh.decodes,1,'a subsequent request cannot borrow the prior seal');
  assert.deepEqual(await plain(f.stub.snapshot()),prior);
 },{observed:false,io:true}));
 
@@ -624,3 +627,93 @@ for(const [boundary,failAt,progress] of [
   assert.deepEqual(await plain(f.stub.snapshot()),rows);
  },{observed:false,io:true}));
 }
+
+test('the second sealed OAuth observation independently rejects altered backup bytes',{timeout:60000},()=>world(async f=>{
+ await f.stub.ioConfigure({checkpoint:'after-first',checkpointAt:3});
+ const pending=f.get();
+ try{
+  const checkpoint=await ioWait(f,s=>s.checkpointHeld==='after-first');
+  assert.equal(checkpoint.snapshots,3);
+  assert.equal(checkpoint.batches,3);
+  assert.equal(checkpoint.decodes,2);
+  await f.stub.phaseCorrupt('tamper-chunk');
+  await f.stub.ioRelease('checkpoint');
+  await ioDeny(f,await pending);
+  const done=await ioWait(f,s=>s.active===0);
+  assert.equal(done.batches,4);
+  assert.equal(done.decodes,2);
+  assert.equal(done.snapshots,4);
+ }finally{
+  await f.stub.ioRelease('all');
+  await pending.then(async response=>{if(response.body&&!response.body.locked)await response.body.cancel();},()=>{});
+ }
+},{observed:false,io:true}));
+
+test('first OAuth GET checks the two schemas during the active read without issuing anything',{timeout:60000},()=>world(async f=>{
+ const prior=await plain(f.stub.snapshot());
+ await f.stub.ioConfigure({hold:'m-current-version'});
+ const pending=f.get();
+ try{
+  const held=await ioWait(f,s=>s.held?.phase==='body'&&s.factualFirst===2&&s.factualAll===1);
+  assert.equal(held.snapshots,1);
+  assert.equal(held.held.category,'m-current-version');
+  assert.deepEqual(await plain(f.stub.snapshot()),prior);
+  await f.stub.ioRelease('all');
+  const response=await pending;
+  assert.equal(response.status,200);
+  await response.body.cancel();
+ }finally{
+  await f.stub.ioRelease('all');
+  await pending.then(async r=>{if(r.body&&!r.body.locked)await r.body.cancel();},()=>{});
+ }
+},{observed:false,io:true}));
+for(const failAt of [1,2]){
+ test('the opening OAuth GET cannot hide a failed fence in observation '+failAt,{timeout:60000},()=>world(async f=>{
+  const prior=await plain(f.stub.snapshot());
+  await f.stub.ioConfigure({fail:'fence',failAt});
+  await ioDeny(f,await f.get());
+  const done=await ioWait(f,s=>s.active===0);
+  assert.equal(done.snapshots,failAt);
+  assert.equal(done.factualFirst,2*failAt-1);
+  assert.equal(done.factualAll,failAt);
+  assert.equal(done.rows.filter(row=>row.category==='m-current-version'&&row.outcome==='fulfilled').length,failAt);
+  assert.deepEqual(await plain(f.stub.snapshot()),prior);
+ },{observed:false,io:true}));
+}
+
+test('OAuth browser continuation without its preparation stops before any provider read',{timeout:60000},()=>world(async f=>{
+ await f.stub.ioConfigure();
+ const prior=await plain(f.stub.snapshot());
+ for(const Cookie of ['other=1','__Host-afw-finite-prepare=invalid']){
+  const denied=await f.get({'Sec-Fetch-Site':'same-origin','X-SYN-Navigation':'document','Sec-Fetch-Dest':'document',Accept:'text/html',Cookie});
+  assert.equal(denied.status,403);
+  assert.equal(denied.headers.get('cache-control'),'no-store');
+  assert.equal(denied.headers.get('referrer-policy'),'no-referrer');
+  assert.equal(denied.headers.get('Location'),null);
+  assert.equal(denied.headers.get('set-cookie'),null);
+  assert.match(denied.headers.get('content-type'),/^text\/html/);
+  const body=await denied.text();
+  assert.match(body,/Falta la preparación de lectura/);
+  assert.doesNotMatch(body,/SYN-state|client_id|handle|Cookie|invalid|<a |<form|<script/i);
+ }
+ assert.equal((await plain(f.stub.ioObservation())).snapshots,0);
+ assert.deepEqual(await plain(f.stub.snapshot()),prior);
+},{observed:false,io:true}));
+
+test('OAuth page distinguishes a failed private read and keeps the API failure closed',{timeout:60000},()=>world(async f=>{
+ const prior=await plain(f.stub.snapshot());
+ const navigation={'Sec-Fetch-Site':'same-origin','X-SYN-Navigation':'document','Sec-Fetch-Dest':'document'};
+ f.ownerFault='qa-module';
+ const denied=await f.get({...navigation,Accept:'text/html,application/xhtml+xml'});
+ assert.equal(denied.status,503);
+ assert.equal(denied.headers.get('cache-control'),'no-store');
+ assert.equal(denied.headers.get('set-cookie'),null);
+ assert.equal(denied.headers.get('Location'),null);
+ const body=await denied.text();
+ assert.match(body,/No pudimos comprobar la lectura/);
+ assert.doesNotMatch(body,/SYN-state|client_id|handle|Bearer|Cookie|<form|<script|<a /i);
+ const api=await f.get({...navigation,Accept:'application/json'});
+ assert.equal(api.status,503);
+ assert.deepEqual(await api.json(),{status:'admin_pending',mayRetry:false,operationalReadiness:false});
+ assert.deepEqual(await plain(f.stub.snapshot()),prior);
+},{observed:false,io:true}));
