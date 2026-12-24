@@ -158,14 +158,14 @@ test("MCP advertises the optional brief and keeps scope clear for text-only clie
     assert.deepEqual(tool.inputSchema.properties.locale.enum, ["es", "en", "pt"]);
     const response = await client.callTool({
       name: "audit_public_site",
-      arguments: { url: "https://example.com/deep", detail: "brief", locale: "en" },
+      arguments: { url: "https://example.com/fixture-internal-offer", detail: "brief", locale: "en" },
     });
     assert.equal(response.isError, undefined);
     assert.equal(response.structuredContent.result.brief.nextStep.id, "verify_access");
     assert.match(response.content[0].text, /homepage/);
     assert.match(response.content[0].text, /Needs verification/);
     assert.match(response.content[0].text, /tool use/);
-    assert.doesNotMatch(response.content[0].text, /deep/);
+    assert.doesNotMatch(response.content[0].text, /fixture-internal-offer/);
     assert.ok(response.content[0].text.includes(response.structuredContent.result.brief.nextStep.instruction));
   });
 });
