@@ -1421,7 +1421,7 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   issued_resource:person.resource,issued_scopes_json:'["afw:project:read"]',issued_created_at:p.consumedAt,
   issued_expires_at:new Date(p.alarmAt).toISOString(),issued_revoked_at:p.revokedAt,issued_exchanged_at:''};
  const seen=[],parsed=await primary([row],empty247(seen));
- assert.deepEqual(seen,[{prefix:'grant:test:',limit:1},{prefix:'token:test:',limit:1}]);
+ assert.deepEqual(seen,[{prefix:'grant:test:',limit:100},{prefix:'token:test:',limit:100}]);
  for(const terminal of ['grant','token','both']){
   const calls=[],phases=[];
   const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
@@ -1481,6 +1481,45 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   for(const bad of [{keys:[],list_complete:0,cursor:'next'},{keys:{length:0},list_complete:true},null]){
    await run([partial('a'),bad],'page',['a']);
   }
+ }
+ // Model a KV scan that advances across expired positions even though it
+ // returns no live keys. The cursor is opaque to the reader. A single
+ // remaining key is enough to block, even on the last permitted page.
+ for(const kind of ['grant','token']){
+  const prefix=kind+':test:';
+  const scan=async(positions,live,expectedCalls,rejection)=>{
+   const pages=new Map(),stages=[];
+   let calls=0,offset=0,inspected=false;
+   const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
+    if(q.prefix!==prefix)return complete;
+    assert.equal(q.limit,100);
+    assert.equal(q.cursor===undefined?0:pages.get(q.cursor),offset);
+    calls++;
+    const end=Math.min(positions,offset+q.limit);
+    const keys=live>offset&&live<=end?[{get name(){inspected=true;throw Error('unexpected key access');}}]:[];
+    offset=end;
+    if(end===positions)return {keys,list_complete:true};
+    const cursor='next-'+calls;
+    pages.set(cursor,end);
+    return {keys,list_complete:false,cursor};
+   }}};
+   const work=primary([row],env,s=>stages.push(s));
+   if(rejection){
+    await assert.rejects(work,/Closed reservation history unavailable/);
+    assert.equal(stages.at(-1),'actor_previous_'+kind+'_'+rejection);
+   }else{
+    assert.deepEqual(await work,barrier);
+    assert.equal(stages.at(-1),'actor_previous_barrier');
+   }
+   assert.equal(calls,expectedCalls);
+   assert.equal(inspected,false);
+  };
+  await scan(5,null,1);
+  await scan(101,null,2);
+  await scan(400,null,4);
+  await scan(401,null,4,'budget');
+  await scan(400,400,4,'present');
+  await scan(401,101,2,'present');
  }
  const both=[];
  await primary([row],{AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
