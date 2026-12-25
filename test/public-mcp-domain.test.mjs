@@ -213,7 +213,7 @@ function briefFixture() {
     readiness: { score: 95, level: "AF-5 transaccional" },
     probes: PUBLIC_AUDIT_PROBES.map(({ id, path }) => ({
       id, path, status: 200, bytes: 352,
-      contentType: id === "home" ? "text/html; charset=utf-8" : "text/plain",
+      contentType: id === "home" ? "text/html; charset=utf-8" : id === "markdown" ? "text/markdown" : "text/plain",
       detected: true,
     })),
     limits: ["Public signals only."],
@@ -312,4 +312,45 @@ test("brief suggests an answer check after all basic signals and rejects invalid
   assert.equal(calls, 3);
   observation.target = "https://example.org";
   await assert.rejects(run({ detail: "brief", url: "https://example.com" }), { code: "audit_failed" });
+});
+
+test("brief requires supporting resources for positives, not just any reachable sibling", async () => {
+  const scan = async (changes) => {
+    const fixture = briefFixture();
+    for (const [id, patch] of Object.entries(changes)) {
+      Object.assign(fixture.probes.find(p => p.id === id), patch);
+    }
+    return (await executePublicMcpTool("audit_public_site", { url: fixture.target, detail: "brief" },
+      { runPublicAudit: async () => fixture })).result.brief;
+  };
+  for (const status of [403, 404]) {
+    const inaccessible = { status, detected: false };
+    const html = { contentType: "text/html" };
+    const result = await scan({
+      home: { ...inaccessible, link: '<https://example.com>; type="text/markdown"' },
+      markdown: html, robots: html, sitemap: inaccessible, "wp-sitemap": html,
+      llms: html, "llms-full": inaccessible,
+    });
+    for (const key of ["robots", "sitemap", "markdown", "llms", "sources"]) {
+      assert.equal(result.signals[key], "unverified");
+    }
+    assert.equal(result.nextStep.id, "verify_access");
+    assert.equal(result.signals[result.nextStep.signal], "unverified");
+    const alt = await scan({ home: inaccessible, sitemap: inaccessible, llms: inaccessible });
+    assert.equal(alt.signals.markdown, "detected");
+    assert.equal(alt.signals.sitemap, "detected");
+    assert.equal(alt.signals.llms, "detected");
+    const noBody = await scan({ markdown: inaccessible, "llms-full": inaccessible, llms: inaccessible });
+    assert.equal(noBody.signals.markdown, "unverified");
+    assert.equal(noBody.signals.llms, "unverified");
+  }
+  for (const patch of [{ bytes: 0 }, { detected: false }, { contentType: "text/plain" },
+    { contentType: "text/markdown-not-a-mime" }]) {
+    const result = await scan({ markdown: patch });
+    assert.equal(result.signals.markdown, "unverified");
+  }
+  const result = await scan({ llms: { status: 403 }, "llms-full": { status: 404 } });
+  assert.equal(result.nextStep.id, "answers");
+  assert.equal(result.nextStep.signal, "structuredData");
+  assert.equal(result.signals.llms, "unverified");
 });

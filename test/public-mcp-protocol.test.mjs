@@ -31,17 +31,17 @@ function publishedProfile(slug, version) {
   };
 }
 
-async function withClient(run) {
+async function withClient(run, audit) {
   const server = createPublicMcpServer({
     now: () => NOW,
     getPublishedProfile: async (slug, version) => publishedProfile(slug, version),
-    runPublicAudit: async () => ({
+    runPublicAudit: audit ?? (async () => ({
       target: "https://example.com",
       checkedAt: NOW,
       readiness: { score: 42, level: "AF-2 legible" },
       probes: [],
       limits: ["Solo evidencia publica."],
-    }),
+    })),
     verifyRemoteOkf: async () => ({
       valid: true,
       integrity_valid: true,
@@ -168,4 +168,25 @@ test("MCP advertises the optional brief and keeps scope clear for text-only clie
     assert.doesNotMatch(response.content[0].text, /fixture-internal-offer/);
     assert.ok(response.content[0].text.includes(response.structuredContent.result.brief.nextStep.instruction));
   });
+});
+
+test("the text cites the selected check even when another group is unverified", async () => {
+  await withClient(async (client) => {
+    const response = await client.callTool({
+      name: "audit_public_site",
+      arguments: { url: "https://example.com", detail: "brief", locale: "en" },
+    });
+    const { brief } = response.structuredContent.result;
+    assert.equal(brief.nextStep.id, "crawl");
+    assert.equal(brief.nextStep.signal, "robots");
+    assert.equal(brief.signals.sources, "unverified");
+    assert.match(response.content[0].text, /Crawler policy · Not detected/);
+    assert.doesNotMatch(response.content[0].text, /Needs verification/);
+  }, async () => ({
+    target: "https://example.com", checkedAt: NOW, evidence: { robots: false },
+    probes: [
+      { id: "home", status: 200, bytes: 120, contentType: "text/html", detected: true },
+      { id: "robots", status: 404, bytes: 0, detected: false },
+    ],
+  }));
 });
