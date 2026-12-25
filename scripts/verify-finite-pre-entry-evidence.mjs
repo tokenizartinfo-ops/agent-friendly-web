@@ -108,6 +108,12 @@ function compareFinitePreEntryEvidence(input){
   const validate=output=>validateQaPreEntryCustodyReceipt({output,context,qaVersionId:candidateVersionId,observedFrom:started,readAt:ended});
   const receipt=validate(primary.output);
   if(hash(receipt)!==hash(validate(custody.nativeResult)))fail();
+  // Older reports covered the forward path, but never looked at the
+  // revocation keys. A matching closed read is necessary, never sufficient.
+  const prior=receipt.priorPreparation,keys=prior?.oauthJournalKeys;
+  const prefix='complete_observed/close_ack/identity';
+  if(prior?.interrupted?.stage==='ack_without_receipt'&&typeof keys==='string'&&
+     keys.startsWith(prefix)&&keys!==prefix+'/20')fail();
   requireState(restoration,{id:restorationDeploymentId,strategy:'percentage'});
   requireState(restoration.annotations,{'workers/message':'AFW closed QA restoration '+command.intentId});
   if(!Array.isArray(restoration.versions)||restoration.versions.length!==1)fail();

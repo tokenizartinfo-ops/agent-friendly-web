@@ -1171,6 +1171,22 @@ test('native spent OAuth archive accepts exactly the revoked prefix and rolls ba
    assert.equal(await rejected.attempt(actorId,'ready'),'archive');
    assert.deepEqual(await snapshot(rejected),incomplete);
   }
+  // The exact same closed preparation may carry different private cleanup
+  // evidence. Neither a partial SDK revocation nor an orphaned ACK may be
+  // silently discarded, copied into an active scope or reported as a review.
+  for(const [label,change,stage] of [
+   ['extra-sdk',m=>m.set(owner+'sdk_revoke:send','private'),'actor_archive_owner_keys'],
+   ['no-issuer-ack',m=>m.delete(issuer+'revoke_grant:ack'),'actor_archive_issuer'],
+   ['torn-sdk',m=>m.delete(sdk+'sdk_complete:observed'),'actor_archive_sdk'],
+   ['invalid-grant',m=>m.set(issuer+'grant:ack','invalid'),'actor_archive_issuer'],
+   ['other-reference',m=>m.set('owner-connection-ref:'+'a'.repeat(64),'invalid'),'actor_archive_connection'],
+   ['foreign-ticket',m=>m.set('owner-ticket:extra','private'),'actor_archive_inventory'],
+  ]){
+   const input=new Map(rows);change(input);
+   const rejected=await make('trace-'+label,input);
+   assert.equal(await rejected.attempt(actorId,'trace'),stage);
+   assert.deepEqual(await snapshot(rejected),input);
+  }
   assert.equal(await stub.attempt(actorId,'interrupt'),'interrupted');
   assert.deepEqual(await snapshot(stub),rows,'even a failure after all deletes must roll back');
   assert.equal(await stub.attempt(actorId,'ready'),'archived');

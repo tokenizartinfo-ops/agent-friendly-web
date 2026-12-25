@@ -201,7 +201,8 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
        const barrier=await readSpentReservationBarrier(this.env.RELEASE_DB,()=>{},proof,this.env);
        stage='archive';
        await storage.transaction(async tx=>{
-        await archiveRestoredInitialEntry({tx,check(){},previousEntry,successor,proof,actorId,barrier});
+        const mark=value=>{if(mode==='trace')stage=value;};
+        await archiveRestoredInitialEntry({tx,check(){},previousEntry,successor,proof,actorId,barrier,mark});
         if(await tx.get(key)!==previousEntry)throw Error('original entry lost');
         if(mode==='interrupt'){stage='interrupted';throw Error('SYN interrupted successor');}
        });
