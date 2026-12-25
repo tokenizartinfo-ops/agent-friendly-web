@@ -7,8 +7,8 @@ test('closed OAuth diagnostics accept only contiguous prefixes and keep cleanup 
  let accepted=0;
  for(let bits=0;bits<8192;bits++){
   const tx={list:async()=>new Map(),get:async keys=>{
-   assert.equal(keys.length,25);
-   assert.equal(new Set(keys).size,25);
+   assert.equal(keys.length,29);
+   assert.equal(new Set(keys).size,29);
    assert(keys.every(k=>k.includes(':'+id+':')));
    return new Map(keys.flatMap((k,i)=>(bits&(1<<i))?[[k,'private']]:[]));
   }};
@@ -61,7 +61,7 @@ test('closed POST diagnostics report contiguous journal keys, independent of cle
   'complete_send','complete_observed','sdk_reference'];
  const inspect=(bits,link=true,closed=true,check=()=>{})=>inspectOAuthJournalKeys({
   get:async keys=>{
-   assert.deepEqual(keys.slice(13),post);
+   assert.deepEqual(keys.slice(13,25),post);
    const prefix=keys.slice(0,closed?13:8);
    const selected=post.filter((k,i)=>bits&(1<<i));
    return new Map([...prefix,...selected].map(k=>[k,'never-expose']));
@@ -83,4 +83,30 @@ test('closed POST diagnostics report contiguous journal keys, independent of cle
  }
  let n=0;
  await assert.rejects(inspect(63,true,true,()=>{if(++n===4)throw Error('expired after link read');}),/expired after link read/);
+});
+
+test('closed read distinguishes issuer and SDK cleanup keys in the same transaction without returning values',async()=>{
+ const id='e'.repeat(64),tag='complete_observed/close_ack/identity';
+ const read=async(a,b)=>{
+  let gets=0;
+  const result=await inspectOAuthJournalKeys({
+   get:async keys=>{
+    assert.equal(++gets,1);
+    assert.deepEqual(keys.slice(25),[
+     ...['send','ack'].map(k=>'afw.finite-preparation-issuer.v1:'+id+':revoke_grant:'+k),
+     ...['send','observed'].map(k=>'afw.finite-owner-cleanup.v1:'+id+':sdk_revoke:'+k)
+    ]);
+    return new Map([...keys.slice(0,12),...keys.slice(13,24),
+     ...keys.slice(25,25+a),...keys.slice(27,27+b)].map(k=>[k,'never-expose']));
+   },
+   list:async()=>new Map([['connection-authorization:'+'c'.repeat(64),'never-expose']])
+  },id,()=>{});
+  assert.equal(result,tag+'/'+a+b);
+  assert(result.length<=40);
+ };
+ for(let a=0;a<=2;a++)for(let b=0;b<=2;b++)await read(a,b);
+ for(const index of [26,28])await assert.rejects(inspectOAuthJournalKeys({
+  get:async keys=>new Map([...keys.slice(0,12),...keys.slice(13,24),keys[index]].map(k=>[k,'never-expose'])),
+  list:async()=>new Map([['connection-authorization:'+'c'.repeat(64),'never-expose']])
+ },id,()=>{}),/journal observation unavailable/);
 });

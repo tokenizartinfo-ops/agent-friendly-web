@@ -152,6 +152,16 @@ test('closed custody reads a historical restore as evidence only within its orig
   const result=read({restoration:null,interrupted:{...interrupted,stage}});
   assert.equal(result.priorPreparation.interrupted.stage,stage);
   const snapshot={...installed,restoration:null,interrupted:{...interrupted,stage},oauthJournalKeys};
+  const tag='complete_observed/close_ack/identity';
+  for(const suffix of ['00','01','02','10','11','12','20','21','22']){
+   const wire=tag+'/'+suffix,check=()=>read({...snapshot,oauthJournalKeys:wire});
+   if(stage!=='ack_without_receipt'){assert.throws(check);continue;}
+   assert.equal(check().priorPreparation.oauthJournalKeys,wire);
+   assert.equal(check().authorizesEffects,false);
+   assert.equal(check().mayRetry,false);
+  }
+  for(const wire of [tag+'/',tag+'/2',tag+'/02x',tag+'/03',tag+'/20/',tag+'/22\n','reservation/close_ack/identity/20'])
+   assert.throws(()=>read({...snapshot,oauthJournalKeys:wire}));
   assert.throws(()=>read(snapshot));
   for(const ownerCleanupKeys of ['absent','identity','receipt']){
    const inspect=()=>read({...snapshot,oauthJournalKeys:'reservation/close_ack/'+ownerCleanupKeys});
@@ -253,6 +263,11 @@ test('full v3 closed OAuth journal fits the bounded transport and keeps strict f
  const raw=JSON.stringify(base),bytes=Buffer.byteLength(raw);
  assert(bytes>2048&&bytes<QA_PRE_ENTRY_CUSTODY_MAX_BYTES);
  assert.deepEqual(read(raw),base);
+ const {planHash,capsuleHash}=base.priorPreparation.restoration;
+ const interrupted={planHash,capsuleHash,stateHash:'7'.repeat(64),stage:'ack_without_receipt'};
+ const bounded={...base,priorPreparation:{...base.priorPreparation,restoration:null,interrupted,
+  oauthJournalKeys:'complete_observed/close_ack/identity/20'}};
+ assert.deepEqual(read(JSON.stringify(bounded)),bounded);
  const {oauthJournalKeys:removed,...prior}=base.priorPreparation;
  assert(removed);
  const withForm={...base,priorPreparation:{...prior,readJournal:'absent',readUpload:'absent',formKeys:'linked'}};

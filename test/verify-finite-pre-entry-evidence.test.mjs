@@ -81,3 +81,28 @@ test('the R2 candidate is unavailable before any read if custody evidence is for
  }),{message:'Candidate and pre-entry evidence unavailable'});
  assert.equal(requests,0);
 });
+
+test('the historical read requires both issuer keys and no SDK revocation keys before admission',()=>{
+ const tag='complete_observed/close_ack/identity';
+ const input=keys=>{
+  const data=fixture(),I0=start-1200000;
+  const prior={entry:{entryHash:'1'.repeat(64),commandId:123,sourceRevision:'c'.repeat(40),
+   initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0,operationDeadline:I0+25000},
+   claimHash:'2'.repeat(64),materialHash:'3'.repeat(64),materialRowsPresent:true,materialAcknowledged:true,
+   capsulePresent:true,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+   armReceiptPresent:true,alarmAt:null,readUpload:'ack',readJournal:'receipt',restoration:null,
+   interrupted:{planHash:'4'.repeat(64),capsuleHash:'5'.repeat(64),stateHash:'6'.repeat(64),stage:'ack_without_receipt'},
+   oauthJournalKeys:keys};
+  data.primary.output.priorPreparation=prior;
+  data.custody.nativeResult.priorPreparation=structuredClone(prior);
+  return data;
+ };
+ for(const suffix of ['','/00','/01','/02','/10','/11','/12','/21','/22']){
+  assert.throws(()=>verifyFinitePreEntryEvidence(input(tag+suffix)),/Pre-entry evidence unavailable/);
+ }
+ const ok=input(tag+'/20');
+ const r=verifyFinitePreEntryEvidence(ok);
+ assert.equal(r.status,'matched');assert.equal(r.authorizesDeployment,false);
+ ok.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/22';
+ assert.throws(()=>verifyFinitePreEntryEvidence(ok));
+});
