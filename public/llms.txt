@@ -4,6 +4,12 @@
 
 Agent Friendly Web measures public evidence about how agents can discover, understand, and use a website. Its AF-0 to AF-5 framework is a proprietary methodology published for transparent use; it is not an official certification.
 
+## Check a public website
+
+Choose one route. Use `audit_public_site` from the [MCP server card](https://agentfriendlyweb.dev/.well-known/mcp/server-card.json) or send JSON to `POST https://agentfriendlyweb.dev/api/scan`. See [both request examples](https://agentfriendlyweb.dev/skills/agent-friendly-web-audit/SKILL.md). The audit checks the site's origin and public discovery resources.
+
+For a localized action plan, use the separate [A2A public read-only diagnostic](https://agentfriendlyweb.dev/.well-known/agent-card.json). It answers one synchronous request in Spanish, English or Portuguese. It cannot open a private dossier, modify the site or subscribe to events.
+
 ## Primary resources
 
 - [Public auditor](https://agentfriendlyweb.dev/)
@@ -57,7 +63,7 @@ Agent Friendly Web measures public evidence about how agents can discover, under
 - `llms.txt` is a community proposal, not a mandatory crawler standard.
 - WebMCP is treated as an experimental W3C Community Group draft.
 - The private owner dossier requires sign-in and must not be crawled or inferred.
-- The repo-first read-only CLI and the public stateless MCP read-only server are deployed. MCP exposes only four bounded public tools and four public resources; A2A, WebMCP and x402 are not production capabilities.
+- The repo-first read-only CLI and the public stateless MCP read-only server are deployed. MCP exposes four bounded public tools and four public resources. The experimental WebMCP tool is available in compatible browsers. x402 remains research.
 - The publication capsule is a deployed private workflow for manual handoff. It prepares files, hashes and human approvals, but it does not modify the target website, call a CMS or deploy code.
 - The AI Catalog links the OKF bundle as an Agent Friendly Web project convention; OKF v0.2 does not define a universal discovery endpoint.
 - Owner-declared Registry content is displayed verbatim in every interface language; the platform does not silently translate or alter owner claims.
