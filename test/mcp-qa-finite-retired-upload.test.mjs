@@ -1443,9 +1443,57 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   }}};
   await assert.rejects(primary([row],env,stage=>phases.push(stage)));
   assert.deepEqual(calls,seen.slice(0,kind==='grant'?1:2));
-  const phase=bad?.list_complete===true&&bad.keys.length===0?'cursor':'page';
+  const phase=bad?.keys?.length?'present':bad?.list_complete===true?'cursor':'page';
   assert.equal(phases.at(-1),'actor_previous_'+kind+'_'+phase);
  }
+ // KV can omit expired keys on an intermediate page. Exhaust each
+ // prefix independently. A key on ANY page still blocks admission.
+ const partial=cursor=>({keys:[],list_complete:false,cursor});
+ const complete={keys:[],list_complete:true,cursor:''};
+ for(const kind of ['grant','token']){
+  const run=async(pages,stage,expected)=>{
+   const calls=[],phases=[];
+   const env={AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
+    calls.push(q);
+    return q.prefix===kind+':test:'?pages.shift():complete;
+   }}};
+   const work=primary([row],env,s=>phases.push(s));
+   if(stage){
+    await assert.rejects(work,/Closed reservation history unavailable/);
+    assert.equal(phases.at(-1),'actor_previous_'+kind+'_'+stage);
+   }else{
+    assert.deepEqual(await work,barrier);
+    assert.equal(phases.at(-1),'actor_previous_barrier');
+   }
+   const q=seen[kind==='grant'?0:1],sequence=[q,...expected.map(cursor=>({...q,cursor}))];
+   assert.deepEqual(calls,kind==='token'?[seen[0],...sequence]:stage?sequence:[...sequence,seen[1]]);
+   assert.equal(pages.length,0);
+  };
+  await run([partial('a'),complete],null,['a']);
+  await run([partial('a'),partial('b'),partial('c'),complete],null,['a','b','c']);
+  await run([partial('a'),{keys:[{}],list_complete:true}],'present',['a']);
+  await run([{keys:[{}],list_complete:false,cursor:'a'}],'present',[]);
+  await run([partial('a'),partial('b'),partial('a')],'cursor',['a','b']);
+  await run([partial('a'),partial('b'),partial('c'),partial('d')],'budget',['a','b','c']);
+  for(const bad of [' ',null,false,0,'x'.repeat(1025),'x\ny']){
+   await run([partial(bad)],'page',[]);
+  }
+  for(const bad of [{keys:[],list_complete:0,cursor:'next'},{keys:{length:0},list_complete:true},null]){
+   await run([partial('a'),bad],'page',['a']);
+  }
+ }
+ const both=[];
+ await primary([row],{AFW_FINITE_OWNER_OAUTH_KV:{list:async q=>{
+  both.push(q);return q.cursor===undefined?partial('same'):complete;
+ }}});
+ assert.deepEqual(both,seen.flatMap(q=>[q,{...q,cursor:'same'}]));
+ const mutated=empty247(),trace=[];
+ mutated.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>{
+  mutated.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>complete;
+  return partial('a');
+ };
+ await assert.rejects(primary([row],mutated,s=>trace.push(s)));
+ assert.equal(trace.at(-1),'actor_previous_grant_binding');
  await assert.rejects(primary([row],{}));
  const changed=empty247();changed.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>{
   changed.AFW_FINITE_OWNER_OAUTH_KV=empty247().AFW_FINITE_OWNER_OAUTH_KV;return {keys:[],list_complete:true};
