@@ -1406,14 +1406,14 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
  assert.equal(isExpiredConsent(p),false);
  const f=sealedReservation(p,['afw:project:read','afw:evidence:read']);
  const {person,barrier,authorizationHash}=f;
- const primary=(results,env=empty247(),mark)=>readSpentReservationBarrier({withSession(mode){
+ const primary=(results,env=empty247(),mark,check=()=>{})=>readSpentReservationBarrier({withSession(mode){
   assert.equal(mode,'first-primary');
   return {prepare(sql){
    assert.match(sql,/LEFT JOIN delegated_access_grants g ON g.id=f.grant_id/);
    assert.match(sql,/g.exchanged_at AS issued_exchanged_at/);
    return {bind(...args){assert.deepEqual(args,[p.I0,p.alarmAt]);return {all:async()=>({success:true,results})};}};
   }};
- }},()=>{},p,env,mark);
+ }},check,p,env,mark);
  const row={...barrier,handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
   client_id:person.clientId,resource:person.resource,scopes_json:'["afw:project:read","afw:evidence:read"]',
   expires_at:new Date(p.alarmAt).toISOString(),consumed_at:p.consumedAt,consents:1,grants:1,events:0,tickets:0,
@@ -1492,8 +1492,19 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   mutated.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>complete;
   return partial('a');
  };
- await assert.rejects(primary([row],mutated,s=>trace.push(s)));
+ // The lease guard also checks holders. Preserve the more precise
+ // diagnostic even when it would reject the same changed method.
+ const originalList=mutated.AFW_FINITE_OWNER_OAUTH_KV.list;
+ await assert.rejects(primary([row],mutated,s=>trace.push(s),()=>{
+  if(mutated.AFW_FINITE_OWNER_OAUTH_KV.list!==originalList)throw Error('lease holder changed');
+ }),/Closed reservation history unavailable/);
  assert.equal(trace.at(-1),'actor_previous_grant_binding');
+ let reads=0,expired=false;
+ const deadline={AFW_FINITE_OWNER_OAUTH_KV:{list:async()=>{
+  reads++;expired=true;return partial('next');
+ }}};
+ await assert.rejects(primary([row],deadline,undefined,()=>{if(expired)throw Error('deadline');}),/deadline/);
+ assert.equal(reads,1);
  await assert.rejects(primary([row],{}));
  const changed=empty247();changed.AFW_FINITE_OWNER_OAUTH_KV.list=async()=>{
   changed.AFW_FINITE_OWNER_OAUTH_KV=empty247().AFW_FINITE_OWNER_OAUTH_KV;return {keys:[],list_complete:true};
