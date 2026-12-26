@@ -1,3 +1,4 @@
+import {revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
@@ -97,7 +98,7 @@ test('the interrupted read needs an exact revocation comparison, not just both i
   data.custody.nativeResult.priorPreparation=structuredClone(prior);
   return data;
  };
- for(const suffix of ['','/00','/01','/02','/10','/11','/12','/20','/21','/22',...[...'PKBQTFLDSHAEXR'].map(k=>'/20'+k)]){
+ for(const suffix of ['','/00','/01','/02','/10','/11','/12','/20','/21','/22','/20C',...[...'PKBQTFLDSHAEXR'].map(k=>'/20'+k)]){
   assert.throws(()=>verifyFinitePreEntryEvidence(input(tag+suffix)),/Pre-entry evidence unavailable/);
  }
  const ok=input(tag+'/20V');
@@ -105,4 +106,36 @@ test('the interrupted read needs an exact revocation comparison, not just both i
  assert.equal(r.status,'matched');assert.equal(r.authorizesDeployment,false);
  ok.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/20H';
  assert.throws(()=>verifyFinitePreEntryEvidence(ok));
+});
+
+test('a correlated clock proof is scoped to one expired journal and cannot stand in for the alarm receipt',()=>{
+ const p=priorPin;
+ const prior={entry:{entryHash:p.entryHash,commandId:p.commandId,sourceRevision:p.sourceRevision,
+  initialInstanceId:p.initialInstanceId,I0:p.I0,operationDeadline:p.operationDeadline},
+  claimHash:p.claimHash,materialHash:p.materialHash,materialRowsPresent:true,materialAcknowledged:true,
+  capsulePresent:true,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+  armReceiptPresent:true,alarmAt:null,readUpload:'ack',readJournal:'receipt',restoration:null,
+  interrupted:{planHash:p.planHash,capsuleHash:p.capsuleHash,stateHash:p.stateHash,stage:'ack_without_receipt'},
+  oauthJournalKeys:'complete_observed/close_ack/identity/20C'};
+ const make=()=>{
+  const e=fixture({startAt:p.I0+2000000});
+  e.primary.output.priorPreparation=structuredClone(prior);
+  e.custody.nativeResult.priorPreparation=structuredClone(prior);
+  return e;
+ };
+ const yes=verifyFinitePreEntryEvidence(make());
+ assert.equal(yes.status,'matched');assert.equal(yes.authorizesDeployment,false);
+ assert.equal(yes.operationalReadiness,false);
+ for(const change of [
+  x=>x.entry.commandId++,x=>x.entry.entryHash='a'.repeat(64),x=>x.claimHash='b'.repeat(64),
+  x=>x.interrupted.stateHash='c'.repeat(64),x=>x.interrupted.planHash='d'.repeat(64),
+  x=>x.oauthJournalKeys='complete_observed/close_ack/identity/20E'
+ ]){
+  const e=make();
+  for(const v of [e.primary.output,e.custody.nativeResult])change(v.priorPreparation);
+  assert.throws(()=>verifyFinitePreEntryEvidence(e));
+ }
+ const mixed=make();
+ mixed.custody.nativeResult.priorPreparation.oauthJournalKeys='complete_observed/close_ack/identity/20V';
+ assert.throws(()=>verifyFinitePreEntryEvidence(mixed));
 });

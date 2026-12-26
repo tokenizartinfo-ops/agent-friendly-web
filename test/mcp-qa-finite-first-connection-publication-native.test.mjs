@@ -1158,11 +1158,35 @@ test('native spent OAuth archive accepts exactly the revoked prefix and rolls ba
   const tag='complete_observed/close_ack/identity/20';
   assert.equal(await stub.precheck(),tag+'V');
   assert.deepEqual(await snapshot(stub),rows);
+  // An acknowledgement can precede D1's stamp but never its own send.
+  // Require the sealed later restore. Preserve both original timestamps.
+  const ackKey=issuer+'revoke_grant:ack',sendKey=issuer+'revoke_grant:send';
+  const earlier=new Map(rows),ackBody=JSON.parse(rows.get(ackKey));delete ackBody.recordHash;
+  const raw=encodeIssuer('Ack',sealIssuer('Ack',{...ackBody,observedAt:Date.parse(pin.revokedAt)-1}));
+  earlier.set(ackKey,raw);
+  const correlated=await make('correlated',earlier);
+  assert.equal(await correlated.precheck(),tag+'C');
+  assert.deepEqual(await snapshot(correlated),earlier);
+  const other=new Map(earlier),restoreKey=cleanup+'restore-ack',body=JSON.parse(other.get(restoreKey));
+  const {purpose,recordHash,...restore}=body;assert(purpose&&recordHash);
+  restore.deploymentId='dd444444-4444-4444-8444-444444444444';
+  other.set(restoreKey,encodeState('RestoreAck',sealState('RestoreAck',restore)));
+  const unmatched=await make('correlated-mismatch',other);
+  assert.equal(await unmatched.precheck(),tag+'E');
+  assert.notEqual(await unmatched.attempt(actorId,'ready'),'archived');
+  assert.deepEqual(await snapshot(unmatched),other);
+  assert.equal(await correlated.attempt(actorId,'interrupt'),'interrupted');
+  assert.deepEqual(await snapshot(correlated),earlier);
+  assert.equal(await correlated.attempt(actorId,'ready'),'archived');
+  const history=await snapshot(correlated),base='afw.finite-initial-history.v1:'+pin.entryHash+':';
+  assert.equal(history.get(base+'spent-issuer-revoke_grant:ack'),raw);
+  assert.equal(JSON.parse(history.get(base+'revoked-without-exchange')).authorizesEffects,false);
+  assert(!history.has(base+'cleanup-receipt'));
   // Same keys, different receipt. Reject before publication, even when
   // the changed record is structurally valid and has its own new hash.
   for(const [suffix,edit] of [
    ['K',null],['H',{rowHash:'0'.repeat(64)}],['S',{sendHash:'f'.repeat(64)}],
-   ['E',{observedAt:Date.parse(pin.revokedAt)-1}],['R',{observedAt:Date.parse(pin.recoveredAt)+1}]
+   ['E',{observedAt:JSON.parse(rows.get(sendKey)).issuedAt-1}],['R',{observedAt:Date.parse(pin.recoveredAt)+1}]
   ]){
    const next=new Map(rows),k=issuer+'revoke_grant:ack';
    const body=JSON.parse(next.get(k));delete body.recordHash;

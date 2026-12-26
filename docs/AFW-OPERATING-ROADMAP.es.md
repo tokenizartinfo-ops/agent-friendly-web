@@ -1,3 +1,9 @@
+26 de diciembre de 2026 UTC · QA cerrado. La lectura del PR 920 distinguió un acuse de revocación con hora anterior a la de la fila de D1. La comprobación terminó con la versión cerrada restaurada. El ensayo de suscripción sigue pendiente.
+
+Propuesta para el único permiso histórico vencido y sin canje. Se conserva el diagnóstico estricto `20E` y se comprueba por separado si el acuse identifica el envío y el resultado exacto de D1 dentro del plazo original. El resultado `20C` requiere también el plan, el estado y la restauración de esa ejecución. Sirve para contrastar el historial. El archivado vuelve a leer D1 y KV y conserva los registros originales. Sigue faltando el recibo exterior de esa alarma. Ni el historial ni la CI acreditan una suscripción, una revisión o una baja.
+
+El siguiente paso requiere validar la revisión exacta en QA cerrado. Ante una discrepancia se conserva el historial y se detiene la apertura. Antes de cualquier alta hay que comprobar el cierre de la ejecución nueva.
+
 03 diciembre 2026 UTC — PR772 SOURCE: [respaldo primario del receiver cerrado y Named Confirmation vacío](AFW-QA-PUBLISHER-EXISTING-RESOURCES-2026-12-03.es.md) para los dos bindings ausentes del baseline. Solo par exacto/pins/GET verificados; lectura independiente fresca y rollback propio ante deriva. Sin recursos o bindings remotos nuevos, accesos, deploy ni ventana live.
 
 03 diciembre 2026 UTC — SOURCE del primer publicador exclusivo QA en PR772: entrada autenticada fija, candidata/evidencias del mismo SHA, claim durable, upload/activate únicos, lectura independiente de QA publicado y rollback solo propio. Preparación bloquea recursos sin respaldo antes del claim; sin recursos nuevos, secretos leídos ni operación live. Ver [recibo](AFW-FIRST-QA-CANDIDATE-PUBLISHER-2026-12-03.es.md). No concede ARM, readiness ni fases superiores. Correcciones remotas 3078697/f615139 incorporadas; metadatos PR preservados. Validación final y CI en recibo de entrega.
