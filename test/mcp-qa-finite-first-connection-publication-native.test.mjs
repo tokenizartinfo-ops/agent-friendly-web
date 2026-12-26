@@ -1155,6 +1155,24 @@ test('native spent OAuth archive accepts exactly the revoked prefix and rolls ba
   };
   const snapshot=async stub=>new Map(await plain(stub.snapshot()));
   const stub=await make('successor',rows);
+  const tag='complete_observed/close_ack/identity/20';
+  assert.equal(await stub.precheck(),tag+'V');
+  assert.deepEqual(await snapshot(stub),rows);
+  // Same keys, different receipt. Reject before publication, even when
+  // the changed record is structurally valid and has its own new hash.
+  for(const [suffix,edit] of [
+   ['K',null],['H',{rowHash:'0'.repeat(64)}],['S',{sendHash:'f'.repeat(64)}],
+   ['E',{observedAt:Date.parse(pin.revokedAt)-1}],['R',{observedAt:Date.parse(pin.recoveredAt)+1}]
+  ]){
+   const next=new Map(rows),k=issuer+'revoke_grant:ack';
+   const body=JSON.parse(next.get(k));delete body.recordHash;
+   next.set(k,edit?encodeIssuer('Ack',sealIssuer('Ack',{...body,...edit})):'malformed');
+   const rejected=await make('precheck-'+suffix,next);
+   assert.equal(await rejected.precheck(),tag+suffix);
+   assert.deepEqual(await snapshot(rejected),next);
+   assert.equal(await rejected.attempt(actorId,'trace'),suffix==='K'?'actor_archive_issuer':'actor_archive_revocation');
+   assert.deepEqual(await snapshot(rejected),next);
+  }
   assert.equal(await stub.attempt(actorId,'early'),'barrier');
   assert.deepEqual(await snapshot(stub),rows);
   // The KV namespace represents the state after expiry. A surviving key

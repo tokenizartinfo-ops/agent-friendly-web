@@ -82,7 +82,7 @@ test('the R2 candidate is unavailable before any read if custody evidence is for
  assert.equal(requests,0);
 });
 
-test('the historical read requires both issuer keys and no SDK revocation keys before admission',()=>{
+test('the interrupted read needs an exact revocation comparison, not just both issuer keys',()=>{
  const tag='complete_observed/close_ack/identity';
  const input=keys=>{
   const data=fixture(),I0=start-1200000;
@@ -97,12 +97,12 @@ test('the historical read requires both issuer keys and no SDK revocation keys b
   data.custody.nativeResult.priorPreparation=structuredClone(prior);
   return data;
  };
- for(const suffix of ['','/00','/01','/02','/10','/11','/12','/21','/22']){
+ for(const suffix of ['','/00','/01','/02','/10','/11','/12','/20','/21','/22',...[...'PKBQTFLDSHAEXR'].map(k=>'/20'+k)]){
   assert.throws(()=>verifyFinitePreEntryEvidence(input(tag+suffix)),/Pre-entry evidence unavailable/);
  }
- const ok=input(tag+'/20');
+ const ok=input(tag+'/20V');
  const r=verifyFinitePreEntryEvidence(ok);
  assert.equal(r.status,'matched');assert.equal(r.authorizesDeployment,false);
- ok.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/22';
+ ok.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/20H';
  assert.throws(()=>verifyFinitePreEntryEvidence(ok));
 });

@@ -101,7 +101,7 @@ test('closed read distinguishes issuer and SDK cleanup keys in the same transact
    },
    list:async()=>new Map([['connection-authorization:'+'c'.repeat(64),'never-expose']])
   },id,()=>{});
-  assert.equal(result,tag+'/'+a+b);
+  assert.equal(result,tag+'/'+a+b+(a===2&&b===0?'P':''));
   assert(result.length<=40);
  };
  for(let a=0;a<=2;a++)for(let b=0;b<=2;b++)await read(a,b);
