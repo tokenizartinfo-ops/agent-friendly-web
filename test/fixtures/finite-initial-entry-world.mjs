@@ -182,12 +182,17 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
     import {DurableObject} from 'cloudflare:workers';
     import {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';
     import {revokedRead247 as proof} from './lib/mcp-qa-finite-independent-history.mjs';
+    import {inspectPriorFinitePreparation} from './lib/mcp-qa-finite-initial-observation.mjs';
     import {readSpentReservationBarrier} from './lib/mcp-qa-finite-reserved-read.mjs';
     export class Archive extends DurableObject {
      async seed(rows){
       await this.ctx.storage.transaction(async tx=>{for(const [key,raw] of rows)await tx.put(key,raw);});
      }
      async snapshot(){return [...await this.ctx.storage.list()];}
+     async precheck(){
+      const snapshot=await inspectPriorFinitePreparation({storage:this.ctx.storage,check(){}});
+      return snapshot.oauthJournalKeys;
+     }
      async attempt(actorId,mode){
       const storage=this.ctx.storage,key='afw.finite-initial-preparation.v1:entry';
       const previousEntry=await storage.get(key),I0=proof.I0+1080001;
