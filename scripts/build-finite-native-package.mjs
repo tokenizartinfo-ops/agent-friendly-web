@@ -1,4 +1,6 @@
 import {privateQaCompiler,checkQaProjection} from './qa-private-renewal-compiler.mjs';
+import {bootstrapShape,connectionShape} from '../lib/mcp-qa-finite-probe-profiles.mjs';
+import {revocationAnchor} from '../lib/mcp-qa-finite-probe-anchor.mjs';
 import assert from 'node:assert/strict';
 import {readFiniteR2Archive,storeFiniteR2Bundle,storeFiniteR2Candidate} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {createHash} from 'node:crypto';
@@ -76,6 +78,35 @@ async function inputs(cwd,revision){
   const role=roles.find(r=>paths[r]===path);if(role)assert.deepEqual(JSON.parse(bytes),finiteWranglerProfileTemplate(role));
  }return result;
 }
+// Evaluate only the public, deterministic data getters for this one bundle.
+// Build their exact values from the same checked tree, without duplicating
+// the complete historical catalogue or Wrangler definitions in the Worker.
+export function closedReaderProjections(cwd){
+ const getters=new Map([
+  [resolve(cwd,'lib/mcp-qa-finite-probe-profiles.mjs'),{bootstrapShape,connectionShape}],
+  [resolve(cwd,'lib/mcp-qa-finite-probe-anchor.mjs'),{revocationAnchor}]
+ ]);
+ return {name:'closed-reader-projections',setup(builder){
+  builder.onLoad({filter:/mcp-qa-finite-probe-(profiles|anchor)\.mjs$/},args=>{
+   const selected=getters.get(resolve(args.path));
+   if(!selected)fail();
+   const contents=Object.entries(selected).map(([name,read])=>{
+    const value=read(),wire=JSON.stringify(value);
+    assert.deepEqual(JSON.parse(wire),value);
+    return 'export function '+name+'(){return '+wire+';}';
+   }).join('\n');
+   return {contents,loader:'js'};
+  });
+  // The profile module only constructs and freezes its own static data.
+  // Keep all referenced exports, discard unused transitive imports only.
+  builder.onResolve({filter:/^\.\/mcp-qa-finite-profile\.mjs$/},args=>{
+   const file=resolve(args.resolveDir,args.path);
+   if(file!==resolve(cwd,'lib/mcp-qa-finite-profile.mjs'))fail();
+   return {path:file,sideEffects:false};
+  });
+ }};
+}
+
 export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTree){
  const assemblyInputs=['./closed-rollback.mjs','./pre-entry-custody-context.mjs'];
  const expectedExports=['IndependentClosure','PrivateQaBootstrap','PrivateQaNamedConfirmation','PrivateQaPreregistration','default'];
@@ -84,7 +115,7 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
   // The closed reader uses only lifetime bookkeeping from stage-work. The
   // owner-preparation module has no registration side effects and its HTTP
   // handlers and workflow YAML parser are outside this read-only bundle.
-  plugins:[privateQaCompiler(cwd,'probe'),{name:'closed-reader-imports',setup(builder){
+  plugins:[privateQaCompiler(cwd,'probe'),closedReaderProjections(cwd),{name:'closed-reader-imports',setup(builder){
    builder.onResolve({filter:/^\.\/mcp-qa-finite-owner-preparation\.mjs$/},args=>
     resolve(args.importer)===resolve(cwd,'lib/mcp-qa-finite-stage-work.mjs')
      ?{path:resolve(args.resolveDir,args.path),sideEffects:false}:undefined);
