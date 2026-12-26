@@ -19,7 +19,7 @@ test('closed build keeps the exact checked values without importing all historic
   publicStatic:finitePublicStaticExpectation('qaLive')});
  assert.deepEqual(mod.connectionShape(),finitePublicProfileTemplate('canaryLive'));
  const allowed=['commandId','sourceRevision','qaVersionId','I0','entryHash','initialInstanceId',
-  'capsuleHash','reservedAt','alarmAt','consumedAt','revokedAt','recoveredAt'];
+  'capsuleHash','reservedAt','alarmAt','consumedAt','revokedAt','recoveredAt','fencedAt','restoredId','planHash','stateHash'];
  assert.deepEqual(mod.revocationAnchor(),Object.fromEntries(allowed.map(k=>[k,revokedRead247[k]])));
  // Each call must yield the same committed values even if a caller mutates a copy.
  mod.connectionShape().bindings.pop();

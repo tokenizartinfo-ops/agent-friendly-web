@@ -1,3 +1,4 @@
+import {revokedRead247} from '../lib/mcp-qa-finite-independent-history.mjs';
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -113,7 +114,18 @@ function compareFinitePreEntryEvidence(input){
   // The writer still checks D1, KV and the original atomic archive independently.
   const prior=receipt.priorPreparation,keys=prior?.oauthJournalKeys;
   const prefix='complete_observed/close_ack/identity';
-  if(prior?.interrupted?.stage==='ack_without_receipt'&&typeof keys==='string'&&
+  if(keys===prefix+'/20C'){
+   // Only this interrupted predecessor may carry a separate clock proof.
+   // The actor still needs the first-primary row and every original record.
+   const p=revokedRead247;
+   requireState(prior.entry,{commandId:p.commandId,sourceRevision:p.sourceRevision,entryHash:p.entryHash,
+    initialInstanceId:p.initialInstanceId,I0:p.I0,operationDeadline:p.operationDeadline});
+   requireState(prior,{claimHash:p.claimHash,materialHash:p.materialHash,materialRowsPresent:true,
+    capsulePresent:true,cleanupJournalPresent:true,restoration:null});
+   requireState(prior.interrupted,{stage:'ack_without_receipt',planHash:p.planHash,
+    capsuleHash:p.capsuleHash,stateHash:p.stateHash});
+   if(!receipt.githubRead?.verified||!receipt.historicalGrant?.revocationVerified)fail();
+  }else if(prior?.interrupted?.stage==='ack_without_receipt'&&typeof keys==='string'&&
      keys.startsWith(prefix)&&keys!==prefix+'/20V')fail();
   requireState(restoration,{id:restorationDeploymentId,strategy:'percentage'});
   requireState(restoration.annotations,{'workers/message':'AFW closed QA restoration '+command.intentId});

@@ -153,7 +153,7 @@ test('closed custody reads a historical restore as evidence only within its orig
   assert.equal(result.priorPreparation.interrupted.stage,stage);
   const snapshot={...installed,restoration:null,interrupted:{...interrupted,stage},oauthJournalKeys};
   const tag='complete_observed/close_ack/identity';
-  for(const suffix of ['00','01','02','10','11','12','20','21','22',...[...'PKBQTFLDSHAEXRV'].map(k=>'20'+k)]){
+  for(const suffix of ['00','01','02','10','11','12','20','21','22',...[...'PKBQTFLDSHAEXRVC'].map(k=>'20'+k)]){
    const wire=tag+'/'+suffix,check=()=>read({...snapshot,oauthJournalKeys:wire});
    if(stage!=='ack_without_receipt'){assert.throws(check);continue;}
    assert.equal(check().priorPreparation.oauthJournalKeys,wire);
@@ -268,6 +268,12 @@ test('full v3 closed OAuth journal fits the bounded transport and keeps strict f
  const bounded={...base,priorPreparation:{...base.priorPreparation,restoration:null,interrupted,
   oauthJournalKeys:'complete_observed/close_ack/identity/20V'}};
  assert.deepEqual(read(JSON.stringify(bounded)),bounded);
+ const causal=structuredClone(bounded);
+ causal.priorPreparation.oauthJournalKeys='complete_observed/close_ack/identity/20C';
+ assert.deepEqual(read(JSON.stringify(causal)),causal);
+ const wrong=structuredClone(base);
+ wrong.priorPreparation.oauthJournalKeys=causal.priorPreparation.oauthJournalKeys;
+ assert.throws(()=>read(JSON.stringify(wrong)));
  const {oauthJournalKeys:removed,...prior}=base.priorPreparation;
  assert(removed);
  const withForm={...base,priorPreparation:{...prior,readJournal:'absent',readUpload:'absent',formKeys:'linked'}};
