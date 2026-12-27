@@ -409,6 +409,10 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  assert(confirmedPage.includes('<title>AFW · Configuración de lectura preparada</title>'));
  assert(confirmedPage.includes('<h1>Configuración de lectura preparada</h1>'));
  assert(confirmedPage.includes('elegí Reconectar'));
+ assert(confirmedPage.includes('AFW · QA principal'));
+ assert(confirmedPage.includes('sin marcar las observaciones'));
+ assert.deepEqual([...confirmedPage.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/connections/finite-prepare']);
+ assert(!confirmedPage.includes('chatgpt.com/'));
  const cutoffMarkup='<time datetime="'+new Date(before.native.alarm-510000).toISOString()+'">';
  assert(confirmedPage.includes(cutoffMarkup));
  assert.doesNotMatch(confirmedPage,/<form|<button|<script|name="handle"/i);
@@ -453,7 +457,11 @@ test('T3 same initial bytes produce connection and downstream',{timeout:120000},
  const closedNotice=await f.call('/monitoring',{headers});assert.equal(closedNotice.status,503);await closedNotice.body?.cancel();
  const noticeHeaders=await prepareNoticesStage(f,headers),noticeContext=await adoptNoticesStage(f);
  const noticeGet=await f.call('/monitoring',{headers:noticeHeaders});assert.equal(noticeGet.status,200);const noticeHtml=await noticeGet.text(),noticeHandle=/name="handle" value="([^"]+)"/.exec(noticeHtml)?.[1],noticeCookie=noticeGet.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');assert(noticeHandle&&noticeCookie);
- const noticePost=await f.call('/monitoring/grant',{method:'POST',headers:{...noticeHeaders,Origin:O,'Content-Type':'application/x-www-form-urlencoded',Cookie:noticeHeaders.Cookie+'; '+noticeCookie},body:new URLSearchParams({handle:noticeHandle})});assert.equal(noticePost.status,200);await noticePost.body?.cancel();
+ const noticePost=await f.call('/monitoring/grant',{method:'POST',headers:{...noticeHeaders,Origin:O,'Content-Type':'application/x-www-form-urlencoded',Cookie:noticeHeaders.Cookie+'; '+noticeCookie},body:new URLSearchParams({handle:noticeHandle})});assert.equal(noticePost.status,200);const recorded=await noticePost.text();
+ assert(recorded.includes(cutoffMarkup));
+ assert.deepEqual([...recorded.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/connections/finite-prepare','https://agentfriendlyweb.dev/expediente']);
+ assert.doesNotMatch(recorded,/<form|<button|<script|name="handle"|http-equiv/i);
+ assert(!recorded.includes(noticeHandle));
  const final=await readFirstConnectionProbe(f),link=final.rows.find(([k])=>k==='connection-preparation:'+noticeContext.preconnectionId+':notice');assert(link,'actual native NoticeLink follows actual GET/POST');
  const next=await f.call('/connections/finite-prepare',{headers:noticeHeaders});
  assert.equal(next.status,200,'the recorded notice link exposes the next owner decision');

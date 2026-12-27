@@ -100,7 +100,8 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(pins.canary.deploymentId,'d4cb0925-2a55-46d1-ac77-924a15c8211d');
  assert.notEqual(pins.canary.deploymentId,'29eb12df-35ac-4043-b616-a6dbd354921c');
  assert.notEqual(pins.canary.deploymentId,'0b2361be-bf9f-41cb-bcef-48a7e94f90e3');
- assert.equal(pins.canary.deploymentId,'e65ade49-363e-40d1-b872-b55b1377c44c');
+ assert.notEqual(pins.canary.deploymentId,'e65ade49-363e-40d1-b872-b55b1377c44c');
+ assert.equal(pins.canary.deploymentId,'d59db1a2-eaa4-4c66-bd1d-5a6d6c364a12');
  assert.equal(unacknowledgedRead.restoredId,'f53ee77d-e2a5-4a62-b48b-99b1ccc0527c');
  assert.notEqual(unacknowledgedRead.restoredId,pins.canary.deploymentId);
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
@@ -1684,7 +1685,8 @@ test('closed custody 52130623808 binds the unused 248 form only to the exact pos
  assert.equal(p.receiptHash,'335f733af259577d5d1ec9e610b0985e918ad79a3c58e8ad0fc6b59ec23d234c');
  assert.equal(p.baselineDeploymentId,revokedRead247.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'e65ade49-363e-40d1-b872-b55b1377c44c');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.alarmAt,p.I0+900000);
  const rows=[
  [
