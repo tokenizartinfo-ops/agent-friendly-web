@@ -1685,7 +1685,8 @@ test('closed custody 52130623808 binds the unused 248 form only to the exact pos
  assert.equal(p.receiptHash,'335f733af259577d5d1ec9e610b0985e918ad79a3c58e8ad0fc6b59ec23d234c');
  assert.equal(p.baselineDeploymentId,revokedRead247.restoredId);
  assert.equal(p.baselineVersionId,pins.canary.id);
- assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.restoredId,'e65ade49-363e-40d1-b872-b55b1377c44c');
+ assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.alarmAt,p.I0+900000);
  const rows=[
  [
