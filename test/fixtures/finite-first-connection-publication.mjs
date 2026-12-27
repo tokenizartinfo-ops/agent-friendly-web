@@ -537,7 +537,10 @@ export async function prepareNoticesStage(f,headers){
  const stageHeaders={...headers,Cookie:cookie};
  const approved=await f.call(path,{method:'POST',headers:{...stageHeaders,Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({handle,projectRef,decision:'approve'}).toString()});
  assert.equal(approved.status,200,'native notices publication receipt');
- await approved.body?.cancel();
+ const receipt=await approved.text();
+ assert.deepEqual([...receipt.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['/monitoring']);
+ assert.doesNotMatch(receipt,/<form|<button|<script|name="handle"|http-equiv/i);
+ assert(!receipt.includes(handle));
  return stageHeaders;
 }
 
