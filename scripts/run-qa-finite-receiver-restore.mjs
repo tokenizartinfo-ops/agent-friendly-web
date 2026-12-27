@@ -103,6 +103,7 @@ function readPointer(value){
 
 export async function runFiniteReceiverRestore({runtime=process.env,read=readFile,fetchImpl=fetch,
  now=Date.now,mono=()=>performance.now(),sleep=delay,report=()=>{}}={}){
+ let pointerFault=null,pointerRetries=0;
  let stage='dispatch',workerAck=false,policyAck=false,workerClosed=false,policyRemoved=false;
  try{
   const raw=await read(runtime.GITHUB_EVENT_PATH);
@@ -129,24 +130,43 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   const policyUrl=appUrl+'/policies/'+scope.policy_id;
   const ownedRestore='afw-finite-receiver-restore-'+runtime.GITHUB_RUN_ID+'-'+scope.source_revision;
   const versionUrl=id=>versions+id+'?include=modules';
+  const transientPointer=Symbol('transient receiver read');
+  const terminalPointer=Symbol('invalid receiver read');
+  const rejectPointer=(reason,transient=false)=>{
+   pointerFault=reason;
+   throw transient?transientPointer:terminalPointer;
+  };
   async function request(url,{method='GET',body,max=16384,missing=false}={}){
    if(preflightOnly&&method!=='GET')deny();
    const remaining=end-current();
    const headers={Authorization:'Bearer '+(url===mainUrl?githubToken:token),Accept:'application/json','Cache-Control':'no-cache'};
    if(url===mainUrl)headers['X-GitHub-Api-Version']='2022-11-28';
    if(body!==undefined)headers['Content-Type']='application/json';
-   const response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
-    signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
+   const checking=method==='GET'&&url===deployments+'?per_page=1'&&
+    ['restore_worker','policy_pointer','terminal_pointer'].includes(stage);
+   let response;
+   try{
+    response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
+     signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
+   }catch(error){
+    if(checking&&(error instanceof TypeError||error?.name==='TimeoutError'))rejectPointer('transport',true);
+    throw error;
+   }
    const at=current(),date=Date.parse(response.headers.get('date')??'');
    const absent=missing&&response.status===404;
    // The application policy DELETE can acknowledge asynchronously. Never
    // extend this exception to a deployment, or treat acceptance as removal.
    const accepted=method==='DELETE'&&url===policyUrl&&response.status===202;
+   const stale=!Number.isFinite(date)||Math.abs(at-date)>5000||
+    ![null,'0'].includes(response.headers.get('age'))||
+    ['HIT','REVALIDATED','STALE','UPDATING'].includes(response.headers.get('cf-cache-status')?.toUpperCase());
+   if(checking&&(response.status!==200||stale)){
+    void response.body?.cancel().catch(()=>{});
+    if(response.status===200)rejectPointer('freshness',true);
+    rejectPointer('http_'+response.status,[502,503,504].includes(response.status)&&!response.headers.has('retry-after'));
+   }
    if((!absent&&!accepted&&(method==='GET'?response.status!==200:![200,201].includes(response.status)))||
-      !Number.isFinite(date)||Math.abs(at-date)>5000||
-      ![null,'0'].includes(response.headers.get('age'))||
-      ['HIT','REVALIDATED','STALE','UPDATING'].includes(response.headers.get('cf-cache-status')?.toUpperCase())||
-      response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')deny();
+      stale||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')deny();
    const value=JSON.parse(await readBoundedDossierText(response,max,Math.min(5000,end-at)));
    current();
    if(absent){
@@ -223,7 +243,8 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   // The workflow serializes this receiver's GitHub writers. Cloudflare offers
   // no documented compare-and-swap here. An outside writer can still race the
   // final GET/POST interval. Never write past an observed mismatch.
-  assertLive(await getPointer());
+  const previous=await getPointer();
+  assertLive(previous);
   effectWindow();
   stage='restore_worker';
   let deploymentAck;
@@ -231,16 +252,45 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    const ack=await request(deployments,{method:'POST',body:{strategy:'percentage',
     versions:[{version_id:receiver.versionId,percentage:100}],annotations:{'workers/message':ownedRestore}}});
    if(uuid(ack?.id)&&ack.id!==scope.live_deployment){deploymentAck=ack.id;workerAck=true;}
-  }catch{/* Read the primary once. Never repeat an ambiguous POST. */}
-  const actual=await getPointer();
-  assertClosed(actual);
-  if(workerAck&&actual.id!==deploymentAck)deny();
-  workerClosed=true;
-
-  stage='policy_pointer';
-  const beforeDelete=await getPointer();
-  assertClosed(beforeDelete);
-  if(beforeDelete.id!==actual.id)deny();
+  }catch{/* Reconcile by reading. Never repeat an ambiguous POST. */}
+  // Only GETs can be repeated. A transient observation breaks the pair.
+  // Keep the first closed deployment pinned even if the POST response was lost.
+  const pauses=[250,750,1500];
+  let actual;
+  async function observeClosed(pair){
+   let consecutive=0;
+   for(;;){
+    effectWindow();
+    let seen;
+    try{seen=await getPointer();}
+    catch(error){
+     if(error!==transientPointer){
+      if(error!==terminalPointer)pointerFault='invalid_response';
+      throw error;
+     }
+    }
+    if(seen){
+     if(workerAck&&seen.id===previous.id&&seen.version===previous.version&&seen.message===previous.message){
+      pointerFault='previous_deployment';
+     }else{
+      try{assertClosed(seen);}
+      catch{rejectPointer('deployment_changed');}
+      if(workerAck&&seen.id!==deploymentAck||actual&&actual.id!==seen.id)rejectPointer('deployment_changed');
+      actual??=seen;
+      workerClosed=true;
+      if(!pair||++consecutive===2)return seen;
+      stage='policy_pointer';
+      continue;
+     }
+    }
+    consecutive=0;
+    const wait=pauses[pointerRetries];
+    if(wait===undefined||current()+wait>=end)deny();
+    pointerRetries++;
+    await sleep(wait);
+   }
+  }
+  await observeClosed(true);
   stage='policy_identity';
   const beforePolicy=await getAccess();
   if(beforePolicy.policy!==access.policy||beforePolicy.audience!==access.audience||beforePolicy.client!==access.client)deny();
@@ -266,13 +316,11 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   }
   if(!policyRemoved)deny();
   stage='terminal_pointer';
-  const terminal=await getPointer();
-  assertClosed(terminal);
-  if(terminal.id!==actual.id)deny();
+  const terminal=await observeClosed(false);
   return {status:workerAck&&policyAck?'restored_observed':'closed_observed_uncertain',scopeHash,
-   versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,mayRetry:false};
+   versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,pointerFault,pointerRetries,mayRetry:false};
  }catch{
-  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,mayRetry:false};
+  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,pointerFault,pointerRetries,mayRetry:false};
  }
 }
 

@@ -78,7 +78,10 @@ function fixture(){
    return;
   }
   if(state.phase==='restore'){
-   assert.equal(state.removed,true);
+   if(!state.removed){
+    assert.equal(state.version,pin.versionId);
+    assert.equal(requests.filter(r=>r.method!=='GET').length,1);
+   }
    assert(ms>0&&ms<=2000);
    advance(ms);
    return;
@@ -116,10 +119,16 @@ function fixture(){
    return cfResponse(policy);
   case 'GET '+versionPath+pin.versionId+'?include=modules':return cfResponse(closed);
   case 'GET '+versionPath+liveVersion+'?include=modules':return cfResponse(live);
-  case 'GET '+deploymentPath+'?per_page=1':return cfResponse({deployments:[{
-   id:state.deployment,strategy:'percentage',versions:[{version_id:state.version,percentage:100}],
-   annotations:{'workers/message':state.restoreMessage},
-  }]});
+  case 'GET '+deploymentPath+'?per_page=1':{
+   const row={id:state.deployment,strategy:'percentage',versions:[{version_id:state.version,percentage:100}],
+    annotations:{'workers/message':state.restoreMessage}};
+   if(state.version===pin.versionId&&state.readRestored){
+    state.pointerReads=(state.pointerReads??0)+1;
+    const answer=state.readRestored(state.pointerReads,row);
+    if(answer)return answer;
+   }
+   return cfResponse({deployments:[row]});
+  }
   case 'POST '+deploymentPath:{
    const {annotations,strategy,versions}=JSON.parse(init.body);
    assert.equal(strategy,'percentage');
@@ -295,4 +304,84 @@ for(const failure of ['frozen','late','changed','large'])test('residual receiver
  assert.equal(result.mayRetry,false);
  assert.equal(tails,failure==='large'?0:1);
  assert.deepEqual(f.effects(),[]);
+});
+
+for(const fault of ['timeout','503','old-live','cached','old-date'])test('receiver rechecks closure after transient second GET: '+fault,async()=>{
+ const f=fixture();
+ f.state.readRestored=(n,row)=>{
+  if(n!==2)return;
+  if(fault==='timeout')throw new TypeError('private transport detail');
+  if(fault==='503')return new Response(null,{status:503});
+  if(fault==='old-live'){
+   row.id=liveDeployment;row.versions[0].version_id=liveVersion;row.annotations={};
+   return;
+  }
+  return Response.json({success:true,result:{deployments:[row]},errors:[],messages:[]},
+   {headers:{date:new Date(f.state.now-(fault==='old-date'?15000:0)).toUTCString(),
+    'cf-cache-status':fault==='cached'?'HIT':'DYNAMIC'}});
+ };
+ const r=await f.run();
+ assert.equal(r.status,'restored_observed');
+ assert.equal(r.pointerRetries,1);
+ assert(!JSON.stringify(r).includes('private transport detail'));
+ assert.deepEqual(f.effects().map(x=>x.method),['POST','DELETE']);
+ const before=f.requests.slice(f.requests.findIndex(x=>x.method==='POST')+1,f.requests.findIndex(x=>x.method==='DELETE'));
+ assert.equal(before.filter(x=>x.url===deploymentPath+'?per_page=1').length,4);
+ assert.deepEqual(before.slice(-3).map(x=>x.url),[apps,service,policies]);
+});
+for(const fault of ['foreign','other-closed','wrong-label','split','denied','malformed','expired','stuck','policy-drift'])test('never deletes on unsafe closure evidence: '+fault,async()=>{
+ const f=fixture();
+ f.state.readRestored=(n,row)=>{
+  if(n===1)return;
+  if(fault==='foreign')row.id=policyId;
+  if(fault==='other-closed')row.versions[0].version_id=policyId;
+  if(fault==='wrong-label')row.annotations={};
+  if(fault==='split')row.versions[0].percentage=50;
+  if(fault==='denied')return new Response(null,{status:403});
+  if(fault==='malformed')return new Response('bad',{headers:{date:new Date(f.state.now).toUTCString(),'content-type':'application/json'}});
+  if(fault==='expired')f.advance(89999);
+  if(fault==='policy-drift'&&n===2)f.policy.updated_at='replaced';
+  if(fault==='stuck'||fault==='expired'||fault==='policy-drift'&&n===2)return new Response(null,{status:502});
+ };
+ const r=await f.run();
+ assert.equal(r.status,'admin_pending');
+ assert.equal(r.workerAck,true);
+ assert.equal(r.policyRemoved,false);
+ assert.deepEqual(f.effects().map(x=>x.method),['POST']);
+ assert.equal(f.state.pointerReads,fault==='stuck'?5:fault==='policy-drift'?4:2);
+ assert.equal(r.stage,fault==='policy-drift'?'policy_identity':'policy_pointer');
+ assert.equal(r.mayRetry,false);
+});
+test('a failed read never hides an intervening change, even on the second confirmation',async()=>{
+ const f=fixture();
+ f.state.readRestored=(n,row)=>{
+  if(n===2)return new Response(null,{status:504});
+  if(n===4)row.id=policyId;
+ };
+ const r=await f.run();
+ assert.equal(r.status,'admin_pending');
+ assert.equal(r.pointerFault,'deployment_changed');
+ assert.deepEqual(f.effects().map(x=>x.method),['POST']);
+});
+
+test('a stale initial pointer and an unavailable terminal read share a bounded read budget',async()=>{
+ const f=fixture();
+ f.state.readRestored=(n,row)=>{
+  if(n===1){row.id=liveDeployment;row.versions[0].version_id=liveVersion;row.annotations={};}
+  if(n===4)return new Response(null,{status:503});
+ };
+ const r=await f.run();
+ assert.equal(r.status,'restored_observed');
+ assert.equal(r.pointerRetries,2);
+ assert.equal(f.state.pointerReads,5);
+ assert.deepEqual(f.effects().map(x=>x.method),['POST','DELETE']);
+});
+test('a provider retry directive does not trigger a second read or extend the deadline',async()=>{
+ const f=fixture();
+ f.state.readRestored=n=>n===2?new Response(null,{status:503,headers:{'retry-after':'90'}}):undefined;
+ const r=await f.run();
+ assert.equal(r.pointerFault,'http_503');
+ assert.equal(r.pointerRetries,0);
+ assert.equal(r.status,'admin_pending');
+ assert.deepEqual(f.effects().map(x=>x.method),['POST']);
 });
