@@ -5,7 +5,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {approvedReadRecovery,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {approvedReadRecovery,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1674,4 +1674,46 @@ test('one recovery selector binds distinct closed runs without treating a comman
   assert.throws(()=>approvedReadRecovery({commandId:proof.commandId}));
  }
  assert.throws(()=>approvedReadRecovery({...revokedRead247,commandId:installedRead245.commandId}));
+});
+
+test('closed custody 52130623808 binds the unused 248 form only to the exact post-247 chain',()=>{
+ const p=expiredForm248,before=p.I0+1080001;
+ assert.ok(Object.isFrozen(p));
+ assert.equal(p.commandId,8108299045);
+ assert.equal(p.entryHash,'82eeff5b7c59e7115e90fce14f3da196db5457057e71a1732abf2ab4efd162be');
+ assert.equal(p.receiptHash,'335f733af259577d5d1ec9e610b0985e918ad79a3c58e8ad0fc6b59ec23d234c');
+ assert.equal(p.baselineDeploymentId,revokedRead247.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.alarmAt,p.I0+900000);
+ const rows=[
+ [
+  "e65ade49-363e-40d1-b872-b55b1377c44c",
+  "2607abae-cec3-4e35-89eb-8b8572262b54",
+  "2026-12-27T01:27:08.469225Z",
+  "afw-finite-initial-restore-f3b7335dd7c25b20774c9d2c380e45f615f2c82aeb06d182e62484f8375d151c"
+ ],
+ [
+  "21c3c0ea-747b-42c9-9320-4d2c257de87b",
+  "bc178093-35b5-44d7-9ba3-a293da097306",
+  "2026-12-27T01:12:20.623695Z",
+  "afw-finite-initial-activate-f3b7335dd7c25b20774c9d2c380e45f615f2c82aeb06d182e62484f8375d151c"
+ ],
+ [
+  "0b2361be-bf9f-41cb-bcef-48a7e94f90e3",
+  "2607abae-cec3-4e35-89eb-8b8572262b54",
+  "2026-12-24T18:23:16.562807Z",
+  "afw-finite-initial-restore-cf44d09d399144d51a57e532184fc482c2877526796911ec4870f2d889041280"
+ ]
+].map(([id,version_id,created_on,message])=>({
+  id,created_on,strategy:'percentage',versions:[{version_id,percentage:100}],annotations:{'workers/message':message}
+ }));
+ assert.deepEqual(verifyExpiredFormChain(rows,before,p),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ for(const proof of [revokedRead247,expiredForm240,spentForm241,{...p},null])assert.throws(()=>verifyExpiredFormChain(rows,before,proof));
+ for(const t of [p.observedAt,before-1,NaN])assert.throws(()=>verifyExpiredFormChain(rows,t,p));
+ for(const edit of [r=>r.shift(),r=>r.reverse(),r=>r.push(r[0]),r=>r[0].id=revokedRead247.restoredId,
+  r=>r[1].versions[0].version_id=p.baselineVersionId,r=>r[1].created_on=p.createdOn,
+  r=>r[2].annotations['workers/message']=r[0].annotations['workers/message'],r=>r[0].versions[0].percentage=99]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyExpiredFormChain(copy,before,p));
+ }
 });
