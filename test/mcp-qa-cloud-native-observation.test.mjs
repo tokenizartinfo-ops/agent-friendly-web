@@ -575,3 +575,56 @@ test('custody reserves a publication slot before the upload and never signals re
  assert.equal(r.finalReadback,null);assert.equal(r.finalClosedVerified,false);
  assert.equal(x.f.version,x.f.pins.qaClosed.id);
 });
+
+test('custody retries only a transient read of the acknowledged inactive candidate, never its upload',async()=>{
+ for(const failure of [404,503,'transport']){
+  const seen=[];
+  const x=await fixture({custody:true,transport:({url,init,f,response})=>{
+   if(init.method!=='GET'||!url.pathname.endsWith('/versions/'+CANDIDATE)||f.version===CANDIDATE)return;
+   seen.push(url.href);
+   if(seen.length!==1)return;
+   if(failure==='transport')throw Error('PRIVATE_READ');
+   return response(null,failure);
+  }});
+  const r=await x.run();
+  assert.equal(r.nativeCustodyObservationVerified,true);
+  assert.equal(seen.length,2);assert.equal(seen[0],seen[1]);
+  assert.equal(r.posts.upload,1);assert.equal(r.posts.activate,1);assert.equal(r.posts.restore,1);
+  assert.equal(r.posts.createWorkflow,0);assert.equal(r.finalClosedVerified,true);
+  assert.equal(Object.hasOwn(r,'custodyVersionReadFailures'),false);
+ }
+});
+test('custody stops on denial, backoff, bad metadata or a second miss without exposing provider data',async()=>{
+ for(const failure of [403,429,'backoff','profile',404]){
+  let reads=0;
+  const x=await fixture({custody:true,transport:({url,init,response})=>{
+   if(init.method!=='GET'||!url.pathname.endsWith('/versions/'+CANDIDATE))return;
+   reads++;
+   if(failure==='profile')return response({id:CANDIDATE,private:'PRIVATE_BODY'});
+   const r=response('PRIVATE_BODY',failure==='backoff'?503:failure);
+   if(failure==='backoff')r.headers.set('retry-after','1');
+   return r;
+  }});
+  const r=await x.run();
+  assert.equal(reads,failure===404?2:1);
+  assert.equal(r.stage,failure==='profile'?'inactive_profile':'inactive_readback');
+  assert.equal(r.nativeCustodyObservationVerified,false);assert.equal(r.finalClosedVerified,true);
+  assert.equal(r.posts.upload,1);assert.equal(r.posts.activate,0);assert.equal(r.posts.restore,0);
+  assert.equal(r.posts.createWorkflow,0);assert.equal(r.externalStartReady,false);
+  if(failure!=='profile')assert.deepEqual(r.custodyVersionReadFailures,
+   Array.from({length:reads},(_,i)=>({role:'candidate',attempt:i+1,stage:'http',
+    httpStatus:failure==='backoff'?503:failure,retryAfter:failure==='backoff'})));
+  assert.equal(JSON.stringify(r).includes('PRIVATE_BODY'),false);
+ }
+});
+test('custody cannot borrow the activation reserve for another read',async()=>{
+ let reads=0;
+ const x=await fixture({custody:true,transport:({url,init,response,f,admission})=>{
+  if(init.method!=='GET'||!url.pathname.endsWith('/versions/'+CANDIDATE))return;
+  reads++;f.wall=admission.expiresAt-182000;
+  return response(null,503);
+ }});
+ const r=await x.run();
+ assert.equal(reads,1);assert.equal(r.posts.upload,1);assert.equal(r.posts.activate,0);
+ assert.equal(r.externalStartReady,false);assert.equal(r.nativeCustodyObservationVerified,false);
+});
