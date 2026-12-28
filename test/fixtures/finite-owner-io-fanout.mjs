@@ -51,7 +51,7 @@ const ioEnd=row=>{if(!row)return;row.endedAt=Date.now();row.endMono=performance.
  once("if(consumptionChild!==l||consumptionStore!==store||!consumption)fail();","if(consumptionChild!==l||consumptionStore!==store||!consumption)fail();if(ioState())ioState().same={child:consumptionChild===l,store:consumptionStore===store};");
  once("onAbort=()=>clock.close();originalLease.signal.addEventListener('abort',onAbort,{once:true});","onAbort=()=>{if(ioState())ioState().parentAborted=true;clock.close();};originalLease.signal.addEventListener('abort',onAbort,{once:true});");
  once("const qaWork=retain(Promise.resolve().then(readQaPrimary)),mWork=retain(Promise.resolve().then(readMPrimary));","const qaWork=retain(Promise.resolve().then(()=>{ioBranch('qa','pending');return readQaPrimary();}).finally(()=>ioBranch('qa','settled'))),mWork=retain(Promise.resolve().then(()=>{ioBranch('m','pending');return readMPrimary();}).finally(()=>ioBranch('m','settled')));");
- once("const joined=await retain(Promise.allSettled(work));","const joined=await retain(Promise.allSettled(work));await ioCheckpoint('joined-before-consumption');");
+ once("const joined=await retain(Promise.allSettled(work));","const joined=await retain(Promise.allSettled(work));if(ioState()&&ioSnapshot>=15&&ioSnapshot<=24&&postIdentity){const state=ioState();(state.postJoins??=[]).push({snapshot:ioSnapshot,first:state.factualFirst,all:state.factualAll});}await ioCheckpoint('joined-before-consumption');");
  once("const observed=await primary();","const observed=await primary();await ioCheckpoint('after-first');");
  once("const qualified=await qualify(first,observed),again=await primary(),second=await facts(),secondQualified=await qualify(second,again);","const qualified=await qualify(first,observed);await ioCheckpoint('between');const again=await primary(),second=await facts(),secondQualified=await qualify(second,again);");
 
@@ -86,7 +86,7 @@ export function extendFiniteOwnerIo(entry){
   const c=s.child,sessions=c?(this.sdkPrimary??[]).slice(c.sqlFirst,c.sqlLast):[];
   let factual=0,preflight=0,writes=0;
   for(const session of sessions){if(session.queries.length===8)preflight+=8;else for(const sql of session.queries){if(sql.startsWith('SELECT '))factual++;else writes++;}}
-  return {batches:s.batches??0,decodes:s.decodes??0,overlappedFences:s.overlappedFences,factualFirst:s.factualFirst??0,factualAll:s.factualAll??0,rows:s.rows,branches:s.branches,active:s.active,peak:s.peak,snapshots:s.snapshots,child:s.child,same:s.same??null,held:s.held??null,checkpointHeld:s.checkpointHeld??null,parentAborted:s.parentAborted??false,sql:{factual,preflight,writes}};
+  return {postJoins:s.postJoins??[],batches:s.batches??0,decodes:s.decodes??0,overlappedFences:s.overlappedFences,factualFirst:s.factualFirst??0,factualAll:s.factualAll??0,rows:s.rows,branches:s.branches,active:s.active,peak:s.peak,snapshots:s.snapshots,child:s.child,same:s.same??null,held:s.held??null,checkpointHeld:s.checkpointHeld??null,parentAborted:s.parentAborted??false,sql:{factual,preflight,writes}};
  }
 `);
 }
