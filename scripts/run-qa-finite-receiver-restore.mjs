@@ -104,7 +104,7 @@ function readPointer(value){
 export async function runFiniteReceiverRestore({runtime=process.env,read=readFile,fetchImpl=fetch,
  now=Date.now,mono=()=>performance.now(),sleep=delay,report=()=>{}}={}){
  let pointerFault=null,pointerRetries=0;
- let stage='dispatch',workerAck=false,policyAck=false,workerClosed=false,policyRemoved=false;
+ let stage='dispatch',policyFault=null,workerAck=false,policyAck=false,workerClosed=false,policyRemoved=false;
  try{
   const raw=await read(runtime.GITHUB_EVENT_PATH);
   if(Buffer.byteLength(raw)>262144)deny();
@@ -153,6 +153,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     throw error;
    }
    const at=current(),date=Date.parse(response.headers.get('date')??'');
+   if(method==='DELETE'&&url===policyUrl&&![200,201,202].includes(response.status))policyFault='http_'+response.status;
    const absent=missing&&response.status===404;
    // The application policy DELETE can acknowledge asynchronously. Never
    // extend this exception to a deployment, or treat acceptance as removal.
@@ -299,7 +300,8 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   try{
    const ack=await request(policyUrl,{method:'DELETE'});
    policyAck=ack?.id===scope.policy_id;
-  }catch{/* Reconcile by reading. Never repeat an ambiguous DELETE. */}
+   if(!policyAck)policyFault='ack_mismatch';
+  }catch{policyFault??='unconfirmed';/* Reconcile by reading. Never repeat an ambiguous DELETE. */}
   // Allow a short propagation delay only after a matching acknowledgement.
   // Identity drift, authorization errors and malformed responses fail closed.
   stage='policy_readback';
@@ -318,9 +320,9 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   stage='terminal_pointer';
   const terminal=await observeClosed(false);
   return {status:workerAck&&policyAck?'restored_observed':'closed_observed_uncertain',scopeHash,
-   versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,pointerFault,pointerRetries,mayRetry:false};
+   versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }catch{
-  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,pointerFault,pointerRetries,mayRetry:false};
+  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }
 }
 
