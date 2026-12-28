@@ -1,0 +1,109 @@
+name: AFW isolated public case 932
+on:
+  pull_request:
+    paths:
+      - 'scripts/public-case932-inactive.py'
+      - '.github/workflows/afw-case932-inactive.yml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        default: verify_only
+        options: [verify_only, upload_inactive]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: afw-public-inactive-upload
+  cancel-in-progress: false
+env:
+  WRANGLER_SEND_METRICS: 'false'
+  PYTHONDONTWRITEBYTECODE: '1'
+  AFW_QUALIFIER_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  package:
+    if: github.repository == 'tokenizartinfo-ops/agent-friendly-web' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      digest: ${{ steps.archive.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 296fabddb796f23c16822bc15e49170da8064c08
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - name: Build only the published release plus the six reviewed case files
+        run: |
+          test "$(git rev-parse HEAD^{tree})" = "200a66b703f4c3df35782b29ffd2657083b6def8"
+          test "$(git cat-file -p HEAD | sed -n 's/^parent //p')" = "bda722d9238b25c35afd76ce62227226c6c77d2a"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test test/tokenizart-case-freshness.test.mjs
+          npm run build
+          cmp public/cases/tokenizart/observed-2026-12-28.json dist/client/cases/tokenizart/observed-2026-12-28.json
+      - uses: actions/upload-artifact@v4
+        id: archive
+        with:
+          name: afw-case932-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify identity, archive, build content and dry run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFW_BUILD_ID: ${{ needs.package.outputs.artifact }}
+          AFW_BUILD_DIGEST: ${{ needs.package.outputs.digest }}
+        run: python3 scripts/public-case932-inactive.py verify_only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afw-case932-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/public-case932-receipt.json
+          retention-days: 7
+          if-no-files-found: error
+  upload:
+    needs: [package, verify]
+    if: github.repository == 'tokenizartinfo-ops/agent-friendly-web' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.operation == 'upload_inactive'
+    environment: afw-public-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Upload only a previously qualified, inactive version with zero traffic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AFW_BUILD_ID: ${{ needs.package.outputs.artifact }}
+          AFW_BUILD_DIGEST: ${{ needs.package.outputs.digest }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.AFW_PUBLIC_UPLOAD_TOKEN }}
+        run: python3 scripts/public-case932-inactive.py upload_inactive
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afw-case932-inactive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/public-case932-receipt.json
+          retention-days: 7
+          if-no-files-found: error
