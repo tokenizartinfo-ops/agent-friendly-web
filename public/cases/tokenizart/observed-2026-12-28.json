@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "observedOn": "2026-12-28",
+  "method": "Public GETs from both home pages, index validation, MCP tools/list and one Spanish educational tools/call. Catalogue entries are not successful calls.",
+  "tokenizart": {
+    "root": "https://www.tokenizart.com/",
+    "index": "https://www.tokenizart.com/agent-guides/index.json",
+    "tasks": 109,
+    "languageReferences": {
+      "es": 109,
+      "en": 109,
+      "pt-BR": 109
+    },
+    "manual": "https://www.tokenizart.com/agent-guides/manual.json",
+    "manualEdition": 37,
+    "skills": 22,
+    "skillIndex": "https://www.tokenizart.com/.well-known/agent-skills/index.json"
+  },
+  "atelier": {
+    "root": "https://atelier.tokenizart.com/",
+    "map": "https://atelier.tokenizart.com/guide-map.xml",
+    "locations": 57,
+    "skills": 9,
+    "skillIndex": "https://atelier.tokenizart.com/.well-known/agent-skills/index.json",
+    "guideHome": [
+      {
+        "url": "https://atelier.tokenizart.com/learn/es/index.html",
+        "lang": "es"
+      },
+      {
+        "url": "https://atelier.tokenizart.com/learn/en/index.html",
+        "lang": "en"
+      },
+      {
+        "url": "https://atelier.tokenizart.com/learn/pt/index.html",
+        "lang": "pt-BR"
+      }
+    ]
+  },
+  "education": {
+    "observedAt": "2026-12-28T17:20:06.811Z",
+    "card": "https://www.tokenizart.com/.well-known/mcp/server-card.json",
+    "listed": [
+      "explain_tokenizart",
+      "find_atelier_guide",
+      "list_atelier_chapters",
+      "read_atelier_manual"
+    ],
+    "example": {
+      "tool": "read_atelier_manual",
+      "arguments": {
+        "task": "nfc-read",
+        "language": "es",
+        "screen": 1
+      },
+      "reference": "https://www.tokenizart.com/agent-guides/es/nfc-read.json",
+      "chapter": "https://www.tokenizart.com/aula-media/Atelier-NFC-21/Entrega/Manual-Atelier.html#es/nfc-read",
+      "outcome": "matching_task_and_chapter",
+      "testedCount": 1
+    }
+  },
+  "limits": {
+    "accountAccess": false,
+    "privateAction": false,
+    "signature": false,
+    "liveScan": false,
+    "rankingMeasured": false,
+    "commercialImpactMeasured": false
+  },
+  "observations": [
+    {
+      "url": "https://www.tokenizart.com/",
+      "status": 200,
+      "contentType": "text/html",
+      "sha256": "f186f09a980708f3a453c61068b569cd7bc3c797b7fec7f9aad02f4ce696a91e"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/",
+      "status": 200,
+      "contentType": "text/html",
+      "sha256": "442b863912b9129bc1766cf2ed27415ddef316ed24a014c717889e7fdf47f319"
+    },
+    {
+      "url": "https://www.tokenizart.com/agent-guides/index.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "464ca99dc00efab4e8c62c00cb2423b6965ddca30b54d48d93bb09387bb496a0"
+    },
+    {
+      "url": "https://www.tokenizart.com/.well-known/mcp/server-card.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "b5a9b82cf34778ba41829d0151d0877a897237d3c804fcba500fc56fb780f30e"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/guide-map.xml",
+      "status": 200,
+      "contentType": "application/xml",
+      "sha256": "b99c43dd4836bc179ea6660c0f429dd066dc6d436e2d1c6578c681051c08e313"
+    },
+    {
+      "url": "https://www.tokenizart.com/agent-guides/manual.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "87b19dc6e4396630fd116507ae32cc8a0ab65c379cc480261bb0ad74228409c1"
+    },
+    {
+      "url": "https://www.tokenizart.com/agent-guides/compare.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "57abe7d9187e47cd76235405a820aa64c354fa4742fede6a194f87e60c953e8d"
+    },
+    {
+      "url": "https://www.tokenizart.com/agent-guides/es/nfc-read.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "fbcb9259e56bddfc82a5f56cfe836770eb6f74da05c6c6915239d1ac4b00cb9b"
+    },
+    {
+      "url": "https://www.tokenizart.com/.well-known/agent-skills/index.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "64b58f4e4b5cbef23eb817c832c555160c5c55db1845096595bb86109794e2ff"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/.well-known/agent-skills/index.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "ecebaefb3b28c9e6daaf381f72fd71028dfc3399e29f92b52796ec140e8f2222"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/learn/es/index.html",
+      "status": 200,
+      "contentType": "text/html",
+      "sha256": "d20afb9123ef0ea9c30d3d5565089224d94dd208264163f75a897d63e3fe8711"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/learn/en/index.html",
+      "status": 200,
+      "contentType": "text/html",
+      "sha256": "b3cb53cfacac788faea1adf8c2c227ecdabd7fdda105cde1fb727c7cfe3699a8"
+    },
+    {
+      "url": "https://atelier.tokenizart.com/learn/pt/index.html",
+      "status": 200,
+      "contentType": "text/html",
+      "sha256": "2f645761f28ef566fa03bd3ef808943951290e766f528fb38e5a0cff8355af6c"
+    },
+    {
+      "url": "https://www.tokenizart.com/biblioteca/recursos-agenticos/catalog.json",
+      "status": 200,
+      "contentType": "application/json",
+      "sha256": "14e4d27ff2fa23177818fc63c81d2b2ea07a862f1613a0406c4e97348717b554"
+    }
+  ]
+}

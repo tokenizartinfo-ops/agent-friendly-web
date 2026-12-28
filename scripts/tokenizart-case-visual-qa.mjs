@@ -48,7 +48,7 @@ try{
  const browser=await chromium.launch({headless:true});
  const checks=[];
  try{
- for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+ for(const viewport of [{width:1440,height:900},{width:820,height:1050},{width:390,height:844},{width:320,height:700}]){
  const context=await browser.newContext({viewport,reducedMotion:'reduce'});
  const page=await context.newPage();const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
@@ -56,7 +56,15 @@ try{
  await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
  const response=await page.goto(base+'/casos/tokenizart',{waitUntil:'networkidle'});
  assert.equal(response.status(),200);assert.equal(await page.locator('#afw-main-content').count(),1);assert.equal(await page.locator('h1').count(),1);
- assert.deepEqual(await page.locator('[data-current-metric] strong').allTextContents(),['87','87','95']);
+ assert.deepEqual(await page.locator('[data-capability] strong').allTextContents(),['109','4','57']);
+ assert.equal(await page.locator('[data-case-check]').getAttribute('data-case-check'),'2026-12-28');
+ assert.equal(await page.locator('#november-measurements [data-historical-metric]').first().isVisible(),false);
+ assert.deepEqual(await page.locator('#november-measurements [data-historical-metric] strong').allTextContents(),['87','87','95']);
+ const archive=page.locator('#november-measurements > summary');
+ await archive.focus();await page.keyboard.press('Enter');
+ assert.equal(await page.locator('[data-historical-metric]').first().isVisible(),true);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.keyboard.press('Enter');await page.evaluate(()=>window.scrollTo(0,0));
  assert.equal(await page.locator('#previous-measurements').getAttribute('open'),null);
  assert.equal(await page.locator('#previous-measurements table').isVisible(),false);
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
@@ -69,7 +77,7 @@ try{
  await page.screenshot({path:path.join(output,'expanded-'+viewport.width+'.png'),fullPage:true});
  await history.focus();await page.keyboard.press('Enter');
  assert.equal(await page.locator('#previous-measurements table').isVisible(),false);
- checks.push({viewport,overflow,errors,currentScores:[87,87,95],historyKeyboardToggle:true});
+ checks.push({viewport,overflow,errors,capabilities:[109,4,57],historicalScores:[87,87,95],historyKeyboardToggle:true});
  await context.close();
  }
  }finally{await browser.close();}
