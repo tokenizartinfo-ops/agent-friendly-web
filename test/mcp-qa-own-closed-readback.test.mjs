@@ -35,7 +35,7 @@ test('final active pointer drift blocks and performs no write',async()=>{const x
 test('closed profile fingerprint retains the exact original domain and stays separate from restoration',async()=>{const a=await import('../lib/mcp-restoration-configuration.mjs'),f=qaClosedHttpFixture(),v=f.versions[f.pins.qaClosed.id];assert.equal(typeof a.qaClosedConfigurationHash,'function');assert.equal(a.qaClosedConfigurationHash(v),f.pins.qaClosed.configurationHash);assert.notEqual(a.restorationConfigurationHash(v),f.pins.qaClosed.configurationHash);});
 for(const info of [[],null,1])test('malformed empty inventory metadata fails closed: '+JSON.stringify(info),async()=>{const x=await fixture();x.f.mutate=({url,response})=>{if(url.pathname.endsWith('/schedules'))response.body.result_info=info;};try{await assert.rejects(x.run());}finally{x.c.close();}});
 
-for(const [label,retired] of [['earlier','29eb12df-35ac-4043-b616-a6dbd354921c'],['prior','0b2361be-bf9f-41cb-bcef-48a7e94f90e3'],['previous','e65ade49-363e-40d1-b872-b55b1377c44c']])
+for(const [label,retired] of [['earlier','29eb12df-35ac-4043-b616-a6dbd354921c'],['prior','0b2361be-bf9f-41cb-bcef-48a7e94f90e3'],['after 248','e65ade49-363e-40d1-b872-b55b1377c44c'],['after 250','d59db1a2-eaa4-4c66-bd1d-5a6d6c364a12']])
 for(const changedRead of [1,2])test('same closed canary version on a retired deployment fails at pointer read '+changedRead+' ('+label+')',async()=>{
  const x=await fixture();
  let pointers=0,original;
