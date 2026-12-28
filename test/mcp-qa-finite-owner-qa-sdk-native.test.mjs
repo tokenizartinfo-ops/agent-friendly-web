@@ -296,6 +296,15 @@ async function fanoutMetrics(f,form,response,{peak}){
  // fresh pairs directly before the first SEND and after the last ACK
  // run on the parent. Only the five intervening pairs spend child time.
  assert.equal(full.length,40);assert.equal(narrow.length,40);
+ // Each sealed POST observation has returned both complete D1 lanes by
+ // the time we consume the provider results. Two consecutive joins must
+ // be exactly four fresh first() and three fresh all() reads apart.
+ assert.deepEqual(state.postJoins.map(s=>s.snapshot),[15,16,17,18,19,20,21,22,23,24]);
+ for(let i=1;i<state.postJoins.length;i++){
+  const here=state.postJoins[i],prior=state.postJoins[i-1];
+  assert.equal(here.first-prior.first,4);
+  assert.equal(here.all-prior.all,3);
+ }
  assert.deepEqual(counts,Object.fromEntries(['verify-reader','verify-publisher','qa-deployment','m-deployment'].map(k=>[k,10])));
  assert.deepEqual(state.sql,{factual:80,preflight:16,writes:2});
  const grantSend=read(':grant:send'),consumeAck=read(':consume:ack');
@@ -615,6 +624,24 @@ test('sealed POST rejects loss of either mutable observation before approval',as
   assert.equal(await plain(f.stub.sdkGrant(form.identity.grantId)),null);
  },{observed:false,io:true});
 });
+
+for(const [fail,failAt] of [['events',23],['fence',24]]){
+ test('sealed POST releases no code after a failed fresh '+fail+' read at '+failAt,{timeout:60000},()=>world(async f=>{
+  const form=await consent(f);
+  await f.stub.ioConfigure({fail,failAt});
+  const response=await f.post(form);
+  assert.equal(response.headers.get('Location'),null);
+  assert.equal(await status(response),503);
+  const state=await plain(f.stub.ioObservation()),rows=await plain(f.stub.snapshot());
+  assert.equal(state.active,0);assert.equal(state.snapshots,failAt);
+  const keys=rows.map(([key])=>key);
+  assert(keys.some(k=>k.endsWith(':grant:send')));
+  assert(!keys.some(k=>k.endsWith(':grant:ack')||k.endsWith(':sdk_complete:send')));
+  assert(await plain(f.stub.sdkGrant(form.identity.grantId)),'D1 mutation is distinct from a grant acknowledgement');
+  assert.equal(await status(f.post(form)),503);
+  assert.deepEqual(await plain(f.stub.snapshot()),rows);
+ },{observed:false,io:true}));
+}
 
 // Fail the second observation at each boundary in the original POST.
 // A durable consume is never a reason to adopt an unfinished grant.
