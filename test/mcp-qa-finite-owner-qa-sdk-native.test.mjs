@@ -723,9 +723,12 @@ test('OAuth page distinguishes a failed private read and keeps the API failure c
  assert.equal(denied.headers.get('Location'),null);
  const body=await denied.text();
  assert.match(body,/No pudimos comprobar la lectura/);
+ assert.match(body,/Referencia para AFW[ ·]+R3/);
+ assert.equal(denied.headers.has('x-afw-read-check'),false);
  assert.doesNotMatch(body,/SYN-state|client_id|handle|Bearer|Cookie|<form|<script|<a /i);
  const api=await f.get({...navigation,Accept:'application/json'});
  assert.equal(api.status,503);
+ assert.equal(api.headers.has('x-afw-read-check'),false);
  assert.deepEqual(await api.json(),{status:'admin_pending',mayRetry:false,operationalReadiness:false});
  assert.deepEqual(await plain(f.stub.snapshot()),prior);
 },{observed:false,io:true}));
@@ -749,3 +752,45 @@ for(const [fail,failAt,reference] of [
   assert.equal(await status(f.post(form)),503);assert.deepEqual(await plain(f.stub.snapshot()),rows);
  },{observed:false,io:true}));
 }
+
+test('only the opening GET can finish a slow verified module body within the original request',{timeout:60000},()=>world(async f=>{
+ await f.stub.ioConfigure({hold:'qa-version'});
+ const pending=f.get();
+ try{
+  await ioWait(f,s=>s.held?.phase==='body'&&s.factualAll===1);
+  await new Promise(resolve=>setTimeout(resolve,5250));
+  const paused=await plain(f.stub.ioObservation());
+  assert.equal(paused.snapshots,1);
+  assert.equal(paused.active,1);
+  assert.equal((await observe(f)).calls.length,0);
+  assert.equal((await plain(f.stub.sdkGrants())).length,f.history.length);
+  await f.stub.ioRelease('all');
+  const r=await pending;
+  assert.equal(r.status,200);
+  assert.match(await r.text(),/name="handle"/);
+  const rows=(await plain(f.stub.ioObservation())).rows.filter(x=>x.category==='qa-version');
+  assert.equal(rows.filter(x=>x.snapshot===1).length,1);
+  assert.deepEqual(rows.slice(0,2).map(x=>x.snapshot),[1,2]);
+  assert(rows[0].endMono-rows[0].startMono>=5000);
+  assert(rows.every(x=>x.outcome==='fulfilled'));
+ }finally{
+  await f.stub.ioRelease('all');
+  await pending.then(async r=>{if(r.body&&!r.body.locked)await r.body.cancel();},()=>{});
+ }
+},{observed:false,io:true}));
+
+test('a stalled opening module cannot outlive the transfer deadline, create a grant or release the actor early',{timeout:60000},()=>world(async f=>{
+ await f.stub.ioConfigure({hold:'m-current-version'});
+ const pending=f.get();
+ try{
+  await ioWait(f,s=>s.held?.phase==='body');
+  await ioDeny(f,await pending);
+  const s=await plain(f.stub.ioObservation());
+  assert.equal(s.snapshots,1);
+  assert.equal(s.rows.filter(x=>x.category==='m-current-version').length,1);
+  await ioPhysicalRelease(f);
+ }finally{
+  await f.stub.ioRelease('all');
+  await pending.then(async r=>{if(r.body&&!r.body.locked)await r.body.cancel();},()=>{});
+ }
+},{observed:false,io:true}));

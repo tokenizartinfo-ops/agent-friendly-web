@@ -266,6 +266,7 @@ for(const failure of ['stuck','replaced','denied','null_policy','unreadable','wr
  assert.equal(r.workerClosed,true);
  assert.equal(r.policyRemoved,failure==='wrong_ack');
  assert.equal(r.policyAck,!['denied','wrong_ack'].includes(failure));
+ assert.equal(r.policyFault,failure==='denied'?'http_403':failure==='wrong_ack'?'ack_mismatch':undefined);
  assert.equal(r.mayRetry,false);
  assert.deepEqual(f.effects().map(v=>v.method),['POST','DELETE']);
  const after=f.requests.slice(f.requests.findIndex(x=>x.method==='DELETE')+1);
