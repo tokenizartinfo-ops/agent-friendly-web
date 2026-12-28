@@ -104,7 +104,10 @@ function fixture(){
   assert.equal(headers.Authorization,url===gh?'Bearer synthetic-gh':'Bearer synthetic-cf');
   switch(method+' '+url){
   case 'GET '+gh:return response({ref:'refs/heads/main',object:{type:'commit',sha}});
-  case 'GET '+apps:return cfResponse(app);
+  case 'GET '+apps:{
+   if(state.appReply){const reply=state.appReply();if(reply)return reply;}
+   return cfResponse(app);
+  }
   case 'GET '+service:return cfResponse(token);
   case 'GET '+policies:
    if(state.failure==='forbidden')return response({},403);
@@ -385,4 +388,47 @@ test('a provider retry directive does not trigger a second read or extend the de
  assert.equal(r.pointerRetries,0);
  assert.equal(r.status,'admin_pending');
  assert.deepEqual(f.effects().map(x=>x.method),['POST']);
+});
+
+test('one Access application GET timeout during preflight can recover before the original alarm',async()=>{
+ const f=fixture();let reads=0;
+ f.state.appReply=()=>{if(++reads===1)throw new DOMException('timeout','TimeoutError');};
+ const out=await f.run();
+ assert.equal(out.status,'restored_observed');
+ assert.equal(f.ready.length,1);
+ assert.equal(f.ready[0].restoreAt,restoreAt);
+ assert.deepEqual(f.effects().map(t=>[t.method,t.at]),[['POST',restoreAt],['DELETE',restoreAt]]);
+ assert.equal(f.requests.filter(t=>t.url===apps&&t.at<restoreAt).length,2);
+});
+
+for(const fault of ['twice','rate','forbidden','stale','malformed','expiry','drift','other'])
+test('the read-only Access recovery cannot arm on '+fault,async()=>{
+ const f=fixture();let reads=0;
+ f.state.appReply=()=>{
+  reads++;
+  const status=n=>Response.json({success:false},{status:n,headers:{date:new Date(f.state.now).toUTCString()}});
+  if(fault==='rate')return status(429);
+  if(fault==='forbidden')return status(403);
+  if(fault==='malformed')return status(200);
+  if(fault==='other')throw new TypeError('unexpected');
+  if(fault==='stale')return Response.json({success:true,result:f.app},{headers:{date:new Date(f.state.now-20000).toUTCString()}});
+  if(fault==='expiry')f.advance(expiry-start);
+  if(fault==='drift'&&reads===2){f.app.domain+='-other';return;}
+  throw new DOMException('timeout','TimeoutError');
+ };
+ const result=await f.run();
+ assert.equal(result.status,'admin_pending');
+ assert.equal(reads,['twice','drift'].includes(fault)?2:1);
+ assert.deepEqual(f.ready,[]);
+ assert.deepEqual(f.effects(),[]);
+});
+
+test('the restore fence keeps its single Access check on timeout',async()=>{
+ const f=fixture();let reads=0;
+ f.state.whenWaiting=()=>{f.state.appReply=()=>{reads++;throw new DOMException('timeout','TimeoutError');};};
+ const r=await f.run();
+ assert.equal(r.status,'admin_pending');
+ assert.equal(r.stage,'restore_fence');
+ assert.equal(reads,1);
+ assert.deepEqual(f.effects(),[]);
 });

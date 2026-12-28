@@ -136,6 +136,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    pointerFault=reason;
    throw transient?transientPointer:terminalPointer;
   };
+  let retriedApplication=false;
   async function request(url,{method='GET',body,max=16384,missing=false}={}){
    if(preflightOnly&&method!=='GET')deny();
    const remaining=end-current();
@@ -149,6 +150,15 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
      signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
    }catch(error){
+    // A request timeout with no response is distinct from a provider refusal.
+    // Only the preflight application read has one spare transport attempt.
+    // Do not retry a response, a mutation, or anything after the wait begins.
+    if(stage==='preflight'&&!retriedApplication&&url===appUrl&&method==='GET'&&
+       body===undefined&&!missing&&error?.name==='TimeoutError'&&
+       current()+5000+reviewMs<expiry){
+     retriedApplication=true;
+     return request(appUrl);
+    }
     if(checking&&(error instanceof TypeError||error?.name==='TimeoutError'))rejectPointer('transport',true);
     throw error;
    }
