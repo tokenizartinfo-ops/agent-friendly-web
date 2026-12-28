@@ -612,8 +612,8 @@ export function instrumentFirstConnection(source,{mutation=null}={}){
 
 function instrumentFirstConnectionObserverIo(source){
  const once=(needle,next)=>{assert.equal(source.split(needle).length,2,'passive native HTTP source marker');source=source.replace(needle,()=>next);};
- const declaration="const request=(path,cap=65536,token=reader)=>child(async l=>{\n    let response,stream;";
- once(declaration,"const request=(path,cap=65536,token=reader)=>child(async l=>{\n    const io={kind:'observer',method:'GET',bytes:0,reads:0,cancelCalls:0,cancelSettled:0,settled:false};(globalThis.__t3Http??=[]).push(io);let response,stream;");
+ const declaration="const request=(path,cap=65536,token=reader,freshId)=>child(async l=>{\n    let response,stream;";
+ once(declaration,"const request=(path,cap=65536,token=reader,freshId)=>child(async l=>{\n    const io={kind:'observer',method:'GET',bytes:0,reads:0,cancelCalls:0,cancelSettled:0,settled:false};(globalThis.__t3Http??=[]).push(io);let response,stream;");
  const loop="for(;;){const part=await retain(stream.read());current(l);";
  once(loop,"for(;;){const part=await retain(stream.read());io.reads++;io.bytes+=part.value?.byteLength??0;current(l);");
  const ending="}finally{if(stream)await retain(stream.cancel()).catch(()=>{});else if(response?.body&&!response.body.locked)await retain(response.body.cancel()).catch(()=>{});}";
@@ -624,7 +624,7 @@ export function instrumentFirstConnectionEngine(source){
  // The instrumentation needles use the repository's LF line endings.
  source=source.replaceAll('\r\n','\n');
  const once=(needle,next)=>{assert.equal(source.split(needle).length,2,'passive fixed engine HTTP marker');source=source.replace(needle,()=>next);};
- once("async function http(method,path,body,c){\n  check(c);","async function http(method,path,body,c){\n  const io={kind:'engine',method,bytes:0,reads:0,cancelCalls:0,cancelSettled:0,settled:false};(globalThis.__t3Http??=[]).push(io);check(c);");
+ once("async function http(method,path,body,c,freshId){\n  check(c);","async function http(method,path,body,c,freshId){\n  const io={kind:'engine',method,bytes:0,reads:0,cancelCalls:0,cancelSettled:0,settled:false};(globalThis.__t3Http??=[]).push(io);check(c);");
  once("for(;;){const part=await retain(reader.read());check(c);","for(;;){const part=await retain(reader.read());io.reads++;io.bytes+=part.value?.byteLength??0;check(c);");
 
  for(const [method,effect]of [['upload','upload'],['activate','activation']]){

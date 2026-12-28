@@ -373,6 +373,18 @@ export function createInitialEntrySynOutbound({f,firstConnection,jwk,w,mode,crea
    return Response.json(payload,options);
   };
   if(firstConnection)f.providerRegistry.requests.push({phase:providerPhase,url:req.url,method:req.method,...(req.method==='POST'?{body:await req.clone().text()}:{})});
+  // Only the fresh inactive immutable version is allowed to lag. Both readers
+  // must still obtain their own bytes, never another upload or deployment.
+  if(firstConnection&&f.visibility&&req.method==='GET'&&f.uploads.length===2&&f.activations.length===1&&
+     req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/'+f.uploaded.id+'?include=modules'){
+   const lane=req.headers.has('content-type')?'engine':'owner';
+   const calls=f.visibility.calls;calls[lane]=(calls[lane]??0)+1;
+   if(calls[lane]===1||f.visibility.mode==='absent'){
+    const status=f.visibility.mode==='denied'?403:404;
+    return new Response('{"success":false,"result":null}',{status,headers:{date:new Date().toUTCString(),'content-type':'application/json',
+      ...(f.visibility.mode==='backoff'?{'Retry-After':'3'}:{})}});
+   }
+  }
   await delayFiniteOwnerIo(f,req);
   if(req.url.endsWith('/cdn-cgi/access/certs'))return respond({keys:[jwk]});
   f.requests.push(req.url);(f.observationTimes??=[]).push({at:Date.now(),method:req.method,kind:new URL(req.url).origin==='https://api.cloudflare.com'?'provider':'ledger'});(f.requestMethods??=[]).push(req.method);

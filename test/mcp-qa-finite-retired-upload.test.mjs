@@ -5,7 +5,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1731,4 +1731,33 @@ test('closed custody 52130623808 binds the unused 248 form only to the exact pos
   r=>r[2].annotations['workers/message']=r[0].annotations['workers/message'],r=>r[0].versions[0].percentage=99]){
   const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyExpiredFormChain(copy,before,p));
  }
+});
+
+test('closed run 52386399319 accepts only restored 255 and rejects serving the read upload 256',()=>{
+ const p=inactiveUpload256,prior=revokedRead254,before=p.I0+1080001;
+ assert.equal(p.commandId,8162648930);
+ assert.equal(inactiveUploadFor(p.commandId),p);
+ assert.equal(inactiveUploadFor(String(p.commandId)),null);
+ assert.equal(inactiveUploadFor(prior.commandId),null);
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ const start={id:p.versionId,number:255,created_on:p.createdOn,urls:[]};
+ const read={id:p.inactiveVersionId,number:256,created_on:p.inactiveCreatedOn,urls:[]};
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'restore-'+p.planHash],
+  [p.activationId,p.versionId,p.activationAt,'activate-'+p.planHash],
+  [prior.restoredId,prior.baselineVersionId,prior.recoveredAt,'restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',versions:[{version_id,percentage:100}],annotations:{'workers/message':'afw-finite-initial-'+msg}}));
+ const verify=(r=rows,a=start,b=read,t=before,pin=p)=>verifyInactiveUpload(r,a,b,t,pin);
+ assert.deepEqual(verify(),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ for(const pin of [{...p},inactiveUpload239,inactiveUpload236,prior,null])assert.throws(()=>verify(rows,start,read,before,pin));
+ assert.throws(()=>verify(rows,start,read,before-1));
+ for(const patch of [{id:prior.versionId},{number:239},{created_on:p.endedAt},{urls:['foreign']}]){
+  assert.throws(()=>verify(rows,{...start,...patch}));
+  assert.throws(()=>verify(rows,start,{...read,...patch}));
+ }
+ for(const i of [0,1,2])for(const change of [d=>d.id='other',d=>d.versions[0].version_id=p.inactiveVersionId,
+  d=>d.versions.push({version_id:p.inactiveVersionId,percentage:1}),d=>d.annotations={},d=>d.created_on=p.endedAt]){
+  const altered=structuredClone(rows);change(altered[i]);assert.throws(()=>verify(altered));
+ }
+ assert.throws(()=>verify([rows[0],rows[1],rows[1],rows[2]]));
 });

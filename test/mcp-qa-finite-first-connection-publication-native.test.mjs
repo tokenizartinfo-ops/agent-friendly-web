@@ -921,6 +921,28 @@ for(const part of ['ok','version1','version2','project'])test('connection ACK ov
  }finally{await r.body?.cancel();}
 });
 
+for(const mode of ['late','absent','denied','backoff'])test('only an acknowledged inactive read tolerates one visibility miss: '+mode,{timeout:120000},async t=>{
+ const f=await fixture(t);await f.stub.firstConnectionConfigure('normal');
+ f.visibility={mode,calls:{}};const before=f.providerRegistry.requests.length;
+ const r=await approveFirstConnection(f);
+ try{
+  const pass=mode==='late',probe=await readFirstConnectionProbe(f);
+  assert.equal(r.status,pass?200:503);
+  assert.equal(f.uploads.length,2,'exactly one new upload');
+  assert.equal(f.activations.length,pass?2:1);
+  const trace=f.providerRegistry.requests.slice(before);
+  const posts=trace.filter(q=>q.method==='POST').map(q=>new URL(q.url).pathname.split('/').at(-1));
+  assert.deepEqual(posts,pass?['versions','deployments']:['versions']);
+  const sends=effectRows(probe).filter(([k])=>k.endsWith(':send')).map(([,v])=>JSON.parse(v).effect);
+  assert.deepEqual(sends.sort(),pass?['activation','upload']:['upload']);
+  assert.equal(receipts(probe).length,pass?1:0);
+  const {engine,owner}=f.visibility.calls;
+  assert.equal(engine,pass||mode==='absent'?2:1);
+  if(pass)assert.equal(owner,3,'both independent observations plus one visibility check');
+  else assert((owner??0)<=(mode==='absent'?2:1));
+ }finally{await r.body?.cancel();}
+});
+
 for(const lane of ['ok','engine','owner'])test('both inactive module reads must settle before any activation SEND: '+lane,{timeout:120000},async t=>{
  const f=await fixture(t);await f.stub.firstConnectionConfigure('inactive-read-'+lane);
  const r=await approveFirstConnection(f);
