@@ -74,3 +74,29 @@
  .archiveLinks { columns: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .page { scroll-behavior: auto; } }
+
+/* One verifiable question, kept readable without client-side scripting. */
+.example { display: grid; grid-template-columns: 1.12fr 1fr; gap: clamp(24px,4vw,62px); align-items: center; padding: clamp(22px,4vw,44px); margin-bottom: 44px; border-radius: 12px; border: 2px solid #342b22; background: #fffaf1; box-shadow: 5px 5px 0 #bca687; }
+.example h2 { font-size: clamp(28px,3.2vw,43px); line-height: 1.14; }
+.example p { margin-top: .55rem; color: #564434; }
+.example a, .source, .note a { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; color: #553716; min-height: 44px; }
+.example > div > a, .source { margin-top: 12px; }
+.example ol { list-style: none; padding: 0; margin: 0; }
+.example li { display: flex; align-items: flex-start; gap: 14px; padding: 8px 0 16px; }
+.example li + li { border-top: 1px solid #cebea8; }
+.example li > span { flex: none; display: grid; place-items: center; border-radius: 50%; width: 32px; height: 32px; color: #fffaf1; background: #674529; margin-top: 6px; font-weight: 750; }
+.example li p { margin-top: 0; line-height: 1.5; }
+.metric[data-capability] { display: flex; flex-direction: column; }
+.metric[data-capability] .score { flex-wrap: wrap; }
+.metric[data-capability] .score + p { flex: 1; }
+.page code { overflow-wrap: anywhere; }
+.page .eyebrow { font-size: 14px; letter-spacing: .075em; }
+.page .date { font-size: 14px; }
+.page .domain { font-size: 15px; }
+@media (max-width: 900px) {
+ .example, .metrics { grid-template-columns: minmax(0,1fr); }
+ .example { gap: 14px; }
+ .heading { align-items: start; flex-direction: column; gap: 12px; }
+ .page h1, .page h2, .page h3, .page a { overflow-wrap: anywhere; }
+ .metric[data-capability] .score strong { font-size: 46px; }
+}
