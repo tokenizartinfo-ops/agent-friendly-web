@@ -5,7 +5,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {unacknowledgedConsent260,verifyUnacknowledgedConsent260,installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -767,7 +767,7 @@ test('unused expired consent requires the exact predecessor, time window and sin
  }
 });
 
-for(const p of [expiredConsentHistory,expiredRead226,expiredRead234])test('unused expired request '+p.commandId+' needs its primary witness, exact journal and no grant or monitoring effects',async()=>{
+for(const p of [expiredConsentHistory,expiredRead226,expiredRead234,unacknowledgedConsent260])test('unused expired request '+p.commandId+' needs its primary witness, exact journal and no grant or monitoring effects',async()=>{
  const scopes=['afw:project:read','afw:evidence:read'];
  const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth,root,sdk,identityHash,reservationHash,send}=sealedReservation(p,scopes);
  const consent={handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
@@ -788,16 +788,38 @@ for(const p of [expiredConsentHistory,expiredRead226,expiredRead234])test('unuse
  }
  for(const edit of [{consents:0},{handle_hash:h(8)},{consumed_at:new Date(r).toISOString()},{kind:'other'},
   {expires_at:new Date(c-1).toISOString()},{scopes_json:'["afw:project:read"]'}])await assert.rejects(primary([{...row,...edit}]));
- ack('authorization',auth.recordHash,consent,r+40);
  const linkKey='connection-authorization:'+authorizationHash;
  const link={preconnectionId:shared.preconnectionId,authorizationHash,sourceRevision:p.sourceRevision,
   subjectHash:evidence('subject',{accessRealmHash:h(6),subject:person.subject}),
   projectRef:h(8),clientId:person.clientId,resource:person.resource,issuedAt:r+50,expiresAt:c};
- rows.set(linkKey,encode('AuthorizationLink',link));
  const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...rows].filter(([k])=>k.startsWith(prefix))),
   archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{owner:{accessRealmHash:h(6)},expiresAt:c},
   material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},ticket:{projectRef:h(8)},
   activation:{receiptHash:h(7),completedAt:r-200},barrier:original,...extra});
+ if(p===unacknowledgedConsent260){
+  const saved=new Map(rows),copies=await read();
+  assert.equal(copies.length,10);
+  assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),saved);
+  assert.deepEqual(rows,saved);
+  await assert.rejects(read({proof:{...p}}));
+  await assert.rejects(read({barrier:{...original}}));
+  for(const k of ['user_id','project_id','client_id','resource']){
+   await assert.rejects(read({barrier:await primary([{...row,[k]:'different'}])}));
+  }
+  for(const [key,raw] of saved){
+   rows.delete(key);await assert.rejects(read());rows.set(key,raw);
+  }
+  for(const key of [I+shared.preconnectionId+':consume:send',I+shared.preconnectionId+':grant:send',
+   S+shared.preconnectionId+':sdk_approve:send','connection-authorization:'+h(9)]){
+   rows.set(key,'foreign');await assert.rejects(read());rows.delete(key);
+  }
+  rows.set(linkKey,encode('AuthorizationLink',link));await assert.rejects(read());rows.delete(linkKey);
+  ack('authorization',auth.recordHash,consent,r+40);await assert.rejects(read());
+  rows.set(linkKey,encode('AuthorizationLink',link));await assert.rejects(read());
+  return;
+ }
+ ack('authorization',auth.recordHash,consent,r+40);
+ rows.set(linkKey,encode('AuthorizationLink',link));
  const copies=await read();
  if(p===expiredRead234){
   const saved=new Map(rows);
@@ -1092,6 +1114,37 @@ test('230 archives one consumed, fenced form only with the exact issuer prefix a
  }
  put('grant:send','Send',grant);
  assert.equal((await read()).length,copies.length);
+});
+
+test('260 accepts only the exact restored pair after 258 and a separate window',()=>{
+ const p=unacknowledgedConsent260,prior=installedRead258,t=p.I0+1080001;
+ assert.equal(p.commandId,8189551883);
+ assert.equal(p.receiptHash,'247ae72edb751a50f1e8fd37fd8cf890e34fcdd5a1371238c115476fd52abdc4');
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'669b7e09-8507-466e-bbc0-3b87e7a9483a');
+ assert.notEqual(p.restoredId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(isExpiredConsent(p),false);
+ assert.equal(isSealedConsent(p),true);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isSealedConsent({...p}),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [prior.restoredId,p.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,number:260,urls:[]};
+ assert.deepEqual(verifyUnacknowledgedConsent260(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyUnacknowledgedConsent260(rows,version,t-1));
+ for(const edit of [{number:259},{id:p.versionId},{urls:['preview']},{created_on:p.createdOn}])
+  assert.throws(()=>verifyUnacknowledgedConsent260(rows,{...version,...edit},t));
+ for(const mutate of [r=>r[0].id=prior.restoredId,r=>r[0].annotations={},r=>r[1].annotations=r[0].annotations,
+  r=>r[2].annotations={},r=>r[3].annotations=r[0].annotations,r=>r[3].id=p.restoredId,
+  r=>r[1].versions[0].percentage=99,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyUnacknowledgedConsent260(copy,version,t));
+ }
 });
 
 test('234 accepts only the exact restored pair after 232 and a separate window',()=>{
@@ -1682,7 +1735,8 @@ test('one recovery selector binds distinct closed runs without treating a comman
   [installedRead245,verifyInstalledRead245,244],[revokedRead247,verifyRevokedRead247,246],
   [installedRead250,verifyInstalledRead250,249],
   [installedRead252,verifyInstalledRead252,251],
-  [installedRead258,verifyInstalledRead258,257]
+  [installedRead258,verifyInstalledRead258,257],
+  [unacknowledgedConsent260,verifyUnacknowledgedConsent260,259]
  ]){
   const result=approvedReadRecovery({...proof});
   assert.equal(result.proof,proof);
