@@ -52,6 +52,25 @@ async function readSummary(f,token){
   return await client.callTool({name:'read_project_summary',arguments:{}});
  }finally{await client.close();}
 }
+
+for(const scenario of ['normal','bounded','drift']){
+ test('notices GET after actual OAuth exchange with original ticket / '+scenario,()=>world(async f=>{
+  const issuedGrant=await issued(f),response=await exchange(f,issuedGrant);
+  assert.equal(response.status,200);await response.body?.cancel();
+  const before=await plain(f.stub.sdkGrant(issuedGrant.app.id));assert.notEqual(before.exchanged_at,'');
+  const choice=await plain(f.stub.sdkNoticeChoice(f.headers,f.source.currentPublication.versionId,scenario));
+  console.info('SYN notice GET after exchange',scenario,JSON.stringify(choice));
+  assert.deepEqual(await plain(f.stub.sdkGrant(issuedGrant.app.id)),before);
+  if(scenario==='drift'){
+   assert.equal(choice.changed,true);assert.equal(choice.status,503);
+   assert.equal(choice.noticeTickets,0);assert.equal(choice.form,false);return;
+  }
+  assert.equal(choice.status,200);assert.equal(choice.form,true);assert.equal(choice.noticeTickets,1);
+  assert.deepEqual(choice.modules,[2,2,2],'two fresh observations of each immutable version per request');
+  assert(choice.heads>2&&choice.checks>=2*choice.heads,'active heads and both permissions stayed live');
+ }));
+}
+
 test('valid actual QA code exchanges through actual M bounded response and actual MCP original permission',()=>world(async f=>{
  const x=await issued(f),r=await exchange(f,x);assert.equal(r.status,200);const payload=await r.json();
  assert.equal(typeof payload.access_token,'string');assert.equal(payload.token_type.toLowerCase(),'bearer');assert.equal(Object.hasOwn(payload,'refresh_token'),false);
