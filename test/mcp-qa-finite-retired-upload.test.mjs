@@ -4,8 +4,8 @@ import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-p
 import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-finite-reserved-read.mjs';
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
-import {sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {unacknowledgedConsent260,verifyUnacknowledgedConsent260,installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {finiteOwnerSdkCleanupCorrelation,sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
+import {exchangedRead262,verifyExchangedRead262,unacknowledgedConsent260,verifyUnacknowledgedConsent260,installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -693,7 +693,7 @@ function sealedReservation(p,scopes){
   originalRequestId:u(3),originalRequestHash:requestHash,bindingHash:requestHash,issuedAt:r-90,deadline:r+50});
  sdk('sdk_begin:observed','SdkObserved','sdk-observed',{sendHash:begin.recordHash,
   resultHash:hash('afw.finite-owner-sdk-begin-result.v1',{authorizationHash,requestHash}),observedAt:r-10,outcome:'resolved'});
- return {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,key,put,ack,auth,opened,root,sdk,identityHash,reservationHash,send};
+ return {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,key,put,ack,auth,opened,root,sdk,identity,identityHash,reservationHash,send};
 }
 
 test('interrupted authorization preserves all ten original issuer and SDK records without an ACK',async()=>{
@@ -1145,6 +1145,37 @@ test('260 accepts only the exact restored pair after 258 and a separate window',
   r=>r[2].annotations={},r=>r[3].annotations=r[0].annotations,r=>r[3].id=p.restoredId,
   r=>r[1].versions[0].percentage=99,r=>r.push(r[0])]){
   const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyUnacknowledgedConsent260(copy,version,t));
+ }
+});
+
+test('262 accepts only the exact restored pair after 260 and a separate window',()=>{
+ const p=exchangedRead262,prior=unacknowledgedConsent260,t=p.I0+1080001;
+ assert.equal(p.commandId,8196975937);
+ assert.equal(p.receiptHash,'447e47109aca99472e4a0d737ca2c513b53829cca66a9e870eab1b64694978d1');
+ assert.equal(p.baselineDeploymentId,prior.restoredId);
+ assert.equal(p.restoredId,'1c8c5a92-a10b-4703-b49c-29d95b54fb37');
+ assert.notEqual(p.restoredId,prior.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(isExpiredConsent(p),false);
+ assert.equal(isSealedConsent(p),true);
+ assert.equal(isRestoredInstallation(p),true);
+ assert.equal(isSealedConsent({...p}),false);
+ const rows=[
+  [p.restoredId,p.baselineVersionId,p.recoveredAt,'afw-finite-initial-restore-'+p.planHash],
+  [p.connectionId,p.connectionVersionId,p.connectionAt,null],
+  [p.activationId,p.versionId,p.activationAt,'afw-finite-initial-activate-'+p.planHash],
+  [prior.restoredId,p.baselineVersionId,prior.recoveredAt,'afw-finite-initial-restore-'+prior.planHash]
+ ].map(([id,version_id,created_on,msg])=>({id,created_on,strategy:'percentage',
+  annotations:msg?{'workers/message':msg}:{},versions:[{version_id,percentage:100}]}));
+ const version={id:p.connectionVersionId,created_on:p.connectionCreatedOn,number:262,urls:[]};
+ assert.deepEqual(verifyExchangedRead262(rows,version,t),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ assert.throws(()=>verifyExchangedRead262(rows,version,t-1));
+ for(const edit of [{number:261},{id:p.versionId},{urls:['preview']},{created_on:p.createdOn}])
+  assert.throws(()=>verifyExchangedRead262(rows,{...version,...edit},t));
+ for(const mutate of [r=>r[0].id=prior.restoredId,r=>r[0].annotations={},r=>r[1].annotations=r[0].annotations,
+  r=>r[2].annotations={},r=>r[3].annotations=r[0].annotations,r=>r[3].id=p.restoredId,
+  r=>r[1].versions[0].percentage=99,r=>r.push(r[0])]){
+  const copy=structuredClone(rows);mutate(copy);assert.throws(()=>verifyExchangedRead262(copy,version,t));
  }
 });
 
@@ -1631,16 +1662,16 @@ test('247 needs the same primary read-only grant, revoked and never exchanged',a
   {consumed_at:''},{fenced_at:p.fencedAt+1}])await assert.rejects(primary([{...row,...edit}]));
 });
 
-test('247 accepts the exact spent OAuth prefix only with grant revocation and an intact receipt',async()=>{
- const p=revokedRead247,scopes=['afw:project:read','afw:evidence:read'],t=Date.parse(p.consumedAt);
- const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth,root,sdk,identityHash,reservationHash,send,put}=sealedReservation(p,scopes);
+for(const p of [revokedRead247,exchangedRead262])test((p===exchangedRead262?'262':'247')+' accepts the exact spent OAuth prefix only with grant revocation and an intact receipt',async()=>{
+ const exchanged=p===exchangedRead262,scopes=['afw:project:read','afw:evidence:read'],t=Date.parse(p.consumedAt);
+ const {shared,rows,actorId,enrollmentHash,person,barrier,r,c,authorizationHash,ack,auth,root,sdk,identity,identityHash,reservationHash,send,put}=sealedReservation(p,scopes);
  const consent={handle_hash:authorizationHash,user_id:person.subject,kind:'authorize',project_id:person.projectId,
   client_id:person.clientId,resource:person.resource,scopes_json:JSON.stringify(scopes),expires_at:new Date(c).toISOString(),consumed_at:''};
  const current={...consent,consumed_at:p.consumedAt};
  const issued={id:barrier.grant_id,user_id:person.subject,project_id:person.projectId,client_id:person.clientId,
   resource:person.resource,scopes_json:'["afw:project:read"]',created_at:p.consumedAt,expires_at:consent.expires_at,
   revoked_at:'',exchanged_at:''};
- const revoked={...issued,revoked_at:p.revokedAt};
+ const revoked={...issued,revoked_at:p.revokedAt,exchanged_at:p.exchangedAt??''};
  const row={...barrier,...current,consents:1,grants:1,events:0,tickets:0,
   ...Object.fromEntries(Object.entries(revoked).map(([key,value])=>['issued_'+key,value]))};
  const primary=(results,proof=p)=>readSpentReservationBarrier({withSession(mode){
@@ -1651,6 +1682,13 @@ test('247 accepts the exact spent OAuth prefix only with grant revocation and an
   }};
  }},()=>{},proof,empty247());
  const original=await primary([row]);
+ if(exchanged){
+  for(const bad of [{issued_exchanged_at:''},{issued_exchanged_at:p.consumedAt},{issued_exchanged_at:p.revokedAt},
+   {issued_revoked_at:''},{issued_scopes_json:'["afw:evidence:read"]'},{events:1},{tickets:1},{grants:2}]){
+   await assert.rejects(primary([{...row,...bad}]));
+  }
+  await assert.rejects(primary([row],{...p}));
+ }
  ack('authorization',auth.recordHash,consent,r+40);
  rows.set('connection-authorization:'+authorizationHash,encode('AuthorizationLink',{preconnectionId:shared.preconnectionId,
   authorizationHash,sourceRevision:p.sourceRevision,subjectHash:evidence('subject',{accessRealmHash:h(6),subject:person.subject}),
@@ -1691,17 +1729,66 @@ test('247 accepts the exact spent OAuth prefix only with grant revocation and an
   originalRequestId:u(9),originalRequestHash:h(9),bindingHash:expectedRecord.recordHash,issuedAt:t+60,deadline:t+400});
  const completed={sendHash:complete.recordHash,resultHash:h(8),observedAt:t+61,outcome:'resolved'};
  const writeObserved=edit=>sdk('sdk_complete:observed','SdkObserved','sdk-observed',{...completed,...edit});
- writeObserved();
+ const completedRecord=writeObserved();
+ const correlationHash=finiteOwnerSdkCleanupCorrelation({root,expectedGrant:expectedRecord,completeSend:complete,identity});
+ const reference={rootHash:root.recordHash,expectedGrantHash:expectedRecord.recordHash,completeSendHash:complete.recordHash,
+  completeObservedHash:completedRecord.recordHash,correlationHash,sdkGrantId:'ExampleGrant0123',
+  createdAt:Math.floor(complete.issuedAt/1000),expiresAt:null,observedAt:t+62};
+ const writeReference=edit=>sdk('reference','SdkGrantReference','sdk-reference',{...reference,...edit});
+ const restored=Date.parse(p.recoveredAt),own=owner+shared.preconnectionId+':',closure=new Map();
+ const retirement={plan:{recordHash:p.planHash,baselineVersionId:p.baselineVersionId},closure,
+  restoreSend:{recordHash:h(8)},restoreAck:{recordHash:h(9),deploymentId:p.restoredId,acknowledgedAt:restored+10},
+  restoration:{observedAt:p.observedAt,receiptHash:p.receiptHash}};
+ const save=(label,kind,fields)=>{
+  const value=seal(kind,{purpose:'afw.finite-owner-cleanup-'+kind.toLowerCase()+'.v1',...fields});
+  closure.set(own+label,cleanup(kind,value));return value;
+ };
+ const finish=({request={},result={},receipt={}}={})=>{
+  const id=save('identity','Identity',{...shared,planHash:p.planHash});
+  const sent=save('sdk_revoke:send','Send',{identityHash:id.recordHash,operation:'sdk_revoke',requestId:u(8),
+   requestHash:hash('afw.finite-owner-cleanup-sdk-request.v1',{identityHash,selector:reference.sdkGrantId,subject:person.subject,correlationHash}),
+   issuedAt:restored+50,deadline:restored+300,...request});
+  const seen=save('sdk_revoke:observed','Observed',{sendHash:sent.recordHash,resultHash:h(4),outcome:'returned',observedAt:restored+100,...result});
+  const fact=(kind,body)=>hash('afw.finite-owner-cleanup-'+kind+'-facts.v1',body);
+  save('receipt','Receipt',{identityHash:id.recordHash,planHash:p.planHash,fenceHash:fact('fence',{status:'fenced',row:barrier,rowHash:barrierHash}),
+   grantFactHash:fact('grant',{status:'revoked',row:revoked}),noticeFactHash:fact('notice',{status:'no_original_consent',barrierHash}),
+   sdkSendHash:sent.recordHash,sdkObservedHash:seen.recordHash,restoreSendHash:h(8),restoreAckHash:h(9),
+   baselineVersionId:p.baselineVersionId,baselineDeploymentId:p.restoredId,finalFactsHash:h(6),observedAt:restored+200,
+   businessAccessClosed:true,sdkReductionReturned:true,globalNativeDrainVerified:false,sdkNamespaceEmptyVerified:false,...receipt});
+ };
+ if(exchanged){writeReference();finish();}
  const base=['source','record','connection:approval'].map(k=>[prefix+k,'verified-by-parent']);
- const read=extra=>reservedReadCopies({proof:p,scan:async prefix=>new Map([...base,...rows].filter(([k])=>k.startsWith(prefix))),
+ const read=extra=>reservedReadCopies({proof:p,retirement:exchanged?retirement:null,scan:async prefix=>new Map([...base,...rows].filter(([k])=>k.startsWith(prefix))),
   archive:'test:',capsule:shared,actorId,enrollment:{recordHash:enrollmentHash},pre:{preconnectionId:shared.preconnectionId,owner:{accessRealmHash:h(6),accessExpiresAt:c},expiresAt:c},
   material:{ownerSelection:{...person,project:{projectId:'test',revision:1}}},ticket:{projectRef:h(8)},
   activation:{receiptHash:h(7),completedAt:r-200},barrier:original,...extra});
- const before=new Map(rows),copies=await read();
+ const before=new Map(rows),all=new Map([...rows,...closure]),copies=await read();
  assert.deepEqual(rows,before);
- assert.equal(copies.length,26);
- assert.equal(new Set(copies.map(([,key])=>key)).size,rows.size);
- assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),before);
+ assert.equal(copies.length,exchanged?31:26);
+ assert.equal(new Set(copies.map(([,key])=>key)).size,all.size);
+ assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),all);
+ if(exchanged){
+  await assert.rejects(read({retirement:null}));
+  for(const [key,raw] of [...closure]){closure.delete(key);await assert.rejects(read());closure.set(key,raw);}
+  closure.set(own+'foreign','other');await assert.rejects(read());closure.delete(own+'foreign');
+  for(const field of ['rootHash','completeObservedHash','completeSendHash','expectedGrantHash','correlationHash']){
+   writeReference({[field]:h(6)});await assert.rejects(read());
+  }
+  writeReference({sdkGrantId:'ExampleGrant9876'});await assert.rejects(read());
+  writeReference({observedAt:complete.deadline});await assert.rejects(read());
+  writeReference();
+  for(const request of [{identityHash:h(6)},{operation:'monitoring_revoke'},{requestHash:h(5)},{issuedAt:restored}]){
+   finish({request});await assert.rejects(read());
+  }
+  for(const result of [{sendHash:h(1)},{observedAt:restored+49},{observedAt:restored+300},{outcome:'applied'}]){
+   finish({result});await assert.rejects(read());
+  }
+  for(const receipt of [{sdkSendHash:h(6)},{sdkObservedHash:h(6)},{grantFactHash:h(5)},{noticeFactHash:h(8)},
+   {sdkReductionReturned:false,sdkSendHash:null,sdkObservedHash:null},{observedAt:restored+99}]){
+   finish({receipt});await assert.rejects(read());
+  }
+  finish();
+ }
  for(const [key,v] of before){rows.delete(key);await assert.rejects(read());rows.set(key,v);}
  for(const key of [I+shared.preconnectionId+':unrelated',S+shared.preconnectionId+':unexpected']){
   rows.set(key,'other');await assert.rejects(read());rows.delete(key);
@@ -1722,7 +1809,7 @@ test('247 accepts the exact spent OAuth prefix only with grant revocation and an
   rows.set(key,encode(kind,record));await assert.rejects(read());rows.set(key,before.get(key));
  }
  for(const key of ['owner-connection-ref:'+h(9),S+shared.preconnectionId+':reference',prefix+'notice']){
-  rows.set(key,'more');await assert.rejects(read());rows.delete(key);
+  rows.set(key,'more');await assert.rejects(read());if(before.has(key))rows.set(key,before.get(key));else rows.delete(key);
  }
  writeObserved({sendHash:h(5)});await assert.rejects(read());
  writeObserved({observedAt:complete.deadline});await assert.rejects(read());writeObserved();
@@ -1737,7 +1824,8 @@ test('one recovery selector binds distinct closed runs without treating a comman
   [installedRead250,verifyInstalledRead250,249],
   [installedRead252,verifyInstalledRead252,251],
   [installedRead258,verifyInstalledRead258,257],
-  [unacknowledgedConsent260,verifyUnacknowledgedConsent260,259]
+  [unacknowledgedConsent260,verifyUnacknowledgedConsent260,259],
+  [exchangedRead262,verifyExchangedRead262,261]
  ]){
   const result=approvedReadRecovery({...proof});
   assert.equal(result.proof,proof);
