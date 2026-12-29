@@ -64,7 +64,20 @@ async function fixture(mode='normal'){
     if(path==='/git/tags'){state.tagPosts++;value={...body,object:{sha:body.object,type:body.type},sha};w.map.set('/git/tags/'+sha,value);if(mode==='tag-lost')throw Error('SYN unknown ACK');}
     else{assert.equal(path,'/git/refs');state.refPosts++;value={ref:body.ref,object:{type:'tag',sha:body.sha}};w.map.set(w.refPath,value);if(mode==='ref-lost')throw Error('SYN unknown ACK');}
    }else if(path===w.refPath&&!w.map.has(path)){status=404;value={message:'Not Found'};}
-   else value=await w.get(path);
+   else if(state.refPosts&&(path===w.refPath||path==='/git/tags/'+sha)){
+    const ref=path===w.refPath,key=ref?'refReads':'tagReads';
+    state[key]=(state[key]??0)+1;
+    if(mode==='both-hidden'&&state[key]===1||mode==='ref-hidden'&&ref&&state[key]===1||
+       mode==='tag-hidden'&&!ref&&state[key]===1||mode==='ref-missing'&&ref){
+     status=404;value={message:'Not Found'};
+    }else if(mode==='ref-denied'&&ref){status=403;value={message:'SYN_NOT_FOR_OUTPUT'};}
+    else if(mode==='ref-unavailable'&&ref)throw Error('SYN_NOT_FOR_OUTPUT');
+    else{
+     value=structuredClone(await w.get(path));
+     if(mode==='wrong-ref'&&ref)value.object.sha='a'.repeat(40);
+     if(mode==='wrong-tag'&&!ref)value.message='SYN_NOT_FOR_OUTPUT';
+    }
+   }else value=await w.get(path);
   }
   const response=new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json',Date:new Date().toUTCString()}});
   if(url.startsWith(CF)&&url.includes('/deployments?')&&state.pointers===2)state.observation={observedAt:Date.parse(response.headers.get('date')),wall:Date.now(),mono:performance.now()};
@@ -121,5 +134,40 @@ test('original QA observation survives cumulative post-observation latency beyon
   console.log('SYN cumulative elapsed wall='+elapsedWall+'ms mono='+Math.floor(elapsedMono)+'ms maxRequest='+Math.ceil(Math.max(...f.state.requestDurations))+'ms POSTs=2 originalObservedAtUnchanged=true');
   assert.equal(error,undefined,'valid original publication must reconcile successfully');
   assert.equal(result.status,'qa_bootstrap_created');
+ }finally{await f.close();}
+});
+
+for(const mode of ['ref-hidden','tag-hidden'])test('one delayed visibility read with no second write: '+mode,async()=>{
+ const f=await fixture(mode);try{
+  const result=await f.api.issueFiniteQaBootstrap(f.options);
+  assert.equal(result.status,'qa_bootstrap_created');
+  assert.equal(f.state.refPosts,1);assert.equal(f.state.tagPosts,1);
+  assert.equal(f.state.refReads,mode==='ref-hidden'?2:1);
+  assert.equal(f.state.tagReads,mode==='tag-hidden'?2:1);
+  assert.equal(result.authorizesEffects,false);
+  const count=f.calls.length;
+  await assert.rejects(f.api.issueFiniteQaBootstrap(f.options));
+  assert.equal(f.calls.length,count);
+ }finally{await f.close();}
+});
+for(const [mode,stage,refs,tags] of [
+ ['ref-missing','read_reference',2,0],['both-hidden','read_tag',2,1],
+ ['ref-denied','read_reference',1,0],['ref-unavailable','read_reference',1,0],
+ ['wrong-ref','check_reference',1,0],['wrong-tag','check_tag',1,1],
+ ['tag-lost','write_tag',0,0],['ref-lost','write_reference',0,0],
+])test('post-write diagnostics and a single shared read allowance: '+mode,async()=>{
+ const f=await fixture(mode);try{
+  await assert.rejects(f.api.issueFiniteQaBootstrap(f.options),error=>{
+   assert.equal(f.api.qaBootstrapFailureStage(error),stage);
+   assert.equal(error.message,'Finite QA bootstrap issuer unavailable');
+   assert.equal(error.cause,undefined);
+   assert.equal(f.api.qaBootstrapFailureStage({stage,message:'SYN_NOT_FOR_OUTPUT'}),'entry');
+   return true;
+  });
+  assert.equal(f.state.tagPosts,1);assert.equal(f.state.refPosts,mode==='tag-lost'?0:1);
+  assert.equal(f.state.refReads??0,refs);assert.equal(f.state.tagReads??0,tags);
+  const count=f.calls.length;
+  await assert.rejects(f.api.issueFiniteQaBootstrap(f.options));
+  assert.equal(f.calls.length,count);
  }finally{await f.close();}
 });
