@@ -1,3 +1,4 @@
+import {forwardPrivateFiniteOwnerOAuth} from '../lib/mcp-qa-finite-owner-oauth-forward.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as preparation from '../lib/mcp-qa-finite-owner-preparation.mjs';
@@ -158,5 +159,98 @@ test('only exact same-origin approval POSTs match the longer OAuth processing bu
   try{assert.equal(preparation.readFiniteOwnerRequestDeadline(root.lease),130000);}
   finally{root.finish();}
   assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(req,extended));
+ }
+});
+
+const oauthEndpoint=origin+'/authorize';
+const oauthReceiver='https://afw-private.invalid/_finite-owner/authorize';
+const oauthQuery=new URLSearchParams({
+ client_id:'SYN-app',redirect_uri:'https://client.invalid/callback',response_type:'code',resource:origin+'/mcp',
+ scope:'afw:evidence:read afw:project:read',state:'SYN-state',code_challenge:'x'.repeat(43),code_challenge_method:'S256',ui_locales:'es-419'
+});
+const oauthPage=oauthEndpoint+'?'+oauthQuery;
+const ownerHeaders={Cookie:'__Host-afw-finite-prepare='+'b'.repeat(64),'Cf-Access-Jwt-Assertion':'SYN-access'};
+const navigation={...ownerHeaders,'Sec-Fetch-Site':'same-origin','Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate',Accept:'text/html,application/xhtml+xml'};
+const viaOwner=(url,overrides={},target=oauthReceiver)=>new Request(target,{method:'POST',headers:{
+ ...ownerHeaders,'x-afw-finite-original-method':'GET','x-afw-finite-original-url':url,...overrides
+}});
+
+test('prepared OAuth navigation can finish the final read at 31s without renewing its original deadline',t=>{
+ let wall=100000,mono=20;
+ t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
+ const page=new Request(oauthPage,{headers:navigation});
+ const root=preparation.createFiniteOwnerTransportLease(page);
+ const direct=preparation.createFiniteOwnerRequestLease(page);
+ let qa;
+ try{
+  wall+=500;mono+=700;
+  const boundary=preparation.readFiniteOwnerRequestBoundary(root.lease);
+  assert.deepEqual(boundary,{startedAt:100000,deadline:160000,remainingMs:59300});
+  const canonical=new URL(oauthPage);
+  canonical.searchParams.delete('ui_locales');canonical.searchParams.set('scope','afw:project:read afw:evidence:read');
+  const incoming=viaOwner(canonical.href);
+  qa=preparation.createFiniteOwnerForwardedRequestLease(incoming,boundary);
+  wall+=31000;mono+=31000;
+  assert.throws(()=>direct.lease.assertCurrent());
+  assert.equal(preparation.readFiniteOwnerRequestDeadline(qa.lease),159800);
+  assert.equal(preparation.readFiniteOwnerRequestBoundary(qa.lease).remainingMs,28300);
+  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(incoming,{...boundary,deadline:160001}));
+  mono+=28300;
+  assert.throws(()=>qa.lease.assertCurrent());
+  assert.throws(()=>root.lease.assertCurrent());
+ }finally{qa?.finish();root.finish();direct.finish();}
+});
+test('unprepared, cross-site, malformed and non-document OAuth reads remain at 30s',t=>{
+ t.mock.method(Date,'now',()=>100000);
+ const tooLong={startedAt:100000,deadline:130001,remainingMs:30001};
+ const bad=[oauthEndpoint,oauthPage+'&scope=other',oauthPage+'&state=again',oauthPage.replace('S256','plain'),
+  oauthPage.replace('/authorize?','/monitoring?'),oauthPage.replace(origin,'https://foreign.invalid')];
+ for(const url of bad)assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(viaOwner(url),tooLong));
+ for(const incoming of [viaOwner(oauthPage,{Cookie:'SYN=x'}),viaOwner(oauthPage,{'Cf-Access-Jwt-Assertion':''}),
+  viaOwner(oauthPage,{},receiver),viaOwner(oauthPage,{'x-afw-finite-original-method':'POST'})])
+  assert.throws(()=>preparation.createFiniteOwnerForwardedRequestLease(incoming,tooLong));
+ for(const req of [...bad.map(url=>new Request(url,{headers:navigation})),
+  ...[{Cookie:''},{'Cf-Access-Jwt-Assertion':''},{'Sec-Fetch-Site':'cross-site'},{'Sec-Fetch-Mode':'cors'},
+      {'Sec-Fetch-Dest':'iframe'},{Accept:'application/json'}].map(extra=>new Request(oauthPage,{headers:{...navigation,...extra}}))]){
+  const root=preparation.createFiniteOwnerTransportLease(req);
+  try{assert.equal(preparation.readFiniteOwnerRequestDeadline(root.lease),130000);}
+  finally{root.finish();}
+ }
+});
+
+test('OAuth page forwarding accepts one 31s response but never releases late or malformed HTML',async t=>{
+ let wall=100000,mono=0;
+ t.mock.method(Date,'now',()=>wall);t.mock.method(performance,'now',()=>mono);
+ for(const [delay,extra,code] of [[31000,false,null],[60000,false,'R6'],[100,true,'R7']]){
+  const request=new Request(oauthPage,{headers:navigation});
+  const parent=preparation.createFiniteOwnerTransportLease(request);
+  const pending=[];
+  let calls=0;
+  const id={toString:()=>'a'.repeat(64)};
+  const stub={fetch:async forwarded=>{
+   calls++;
+   const boundary=JSON.parse(forwarded.headers.get('x-afw-finite-boundary'));
+   const qa=preparation.createFiniteOwnerForwardedRequestLease(forwarded,boundary);
+   try{
+    wall+=delay;mono+=delay;
+    if(delay<60000)qa.lease.assertCurrent();
+    const headers={'Content-Type':'text/html','Set-Cookie':'test=SYN-only'};
+    if(extra)headers['x-unexpected']='SYN-rejected';
+    return new Response('<form>SYN-consent</form>',{headers});
+   }finally{qa.finish();}
+  }};
+  const env={AFW_FINITE_TRIAL_VERSION:{id:'11111111-1111-4111-8111-111111111111'},
+   AFW_FINITE_TRIAL_CONTROL:{idFromName:()=>id,get:()=>stub}};
+  try{
+   const response=await forwardPrivateFiniteOwnerOAuth({request,env,ctx:{waitUntil:p=>pending.push(p)}},parent.lease);
+   const html=await response.text();
+   assert.equal(calls,1);
+   if(!code){assert.equal(response.status,200);assert.equal(html,'<form>SYN-consent</form>');}
+   else{
+    assert.equal(response.status,503);assert(html.includes('Referencia para AFW · '+code));
+    assert.doesNotMatch(html,/SYN-|<form|client_id|state=|<script/i);
+    for(const key of ['Set-Cookie','Location','x-unexpected'])assert.equal(response.headers.get(key),null);
+   }
+  }finally{parent.finish();await Promise.allSettled(pending);}
  }
 });
