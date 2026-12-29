@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {finiteWranglerProfileTemplate} from '../../lib/mcp-qa-finite-profile.mjs';
 // SYN fixture composition only. Actual source/SDK/journals/Unit2a modules remain.
 export function extendFiniteOwnerQaSdk(entry,{observed=false,noticeGet=false}={}){
- const imports=`import {sealFiniteOwnerIssuerProvenanceRecord as sdkSeal,encodeFiniteOwnerIssuerProvenanceRecord as sdkEncode} from './lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';\nimport {createPrivateQaFiniteOwnerOAuthReceiver} from './lib/mcp-qa-finite-owner-oauth-qa.mjs';\n`;
+ const imports=`import {createFiniteOwnerNativeReceiver} from './lib/mcp-qa-finite-owner-native-receiver.mjs';\nimport {sealFiniteOwnerIssuerProvenanceRecord as sdkSeal,encodeFiniteOwnerIssuerProvenanceRecord as sdkEncode} from './lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';\nimport {createPrivateQaFiniteOwnerOAuthReceiver} from './lib/mcp-qa-finite-owner-oauth-qa.mjs';\n`;
  let methods=`
  async fetch(request){return createPrivateQaFiniteOwnerOAuthReceiver({ctx:this.ctx,env:this.env}).fetch(request);}
  async sdkObservation(){return {queue:this.sdkQueue??null,signals:this.sdkSignals??null,leaseSignals:globalThis.__d02QaSignals??null,held:!!this.sdkRelease,probes:globalThis.__d02Probes??[],primary:this.sdkPrimary??[],rows:[...await this.ctx.storage.list({prefix:'afw.finite-owner-issuer-provenance.v1:'})],calls:this.sdkCalls??[]};}
@@ -69,6 +69,41 @@ export function extendFiniteOwnerQaSdk(entry,{observed=false,noticeGet=false}={}
    if(this.sdkMode==='queue-grant'&&sql.includes('INSERT INTO delegated_access_grants')||this.sdkMode==='queue-open'&&sql.includes('INSERT INTO finite_preparation_issuer_fences')){
     this.sdkMode='queued';const seen=this.sdkQueue={entered:false,returned:false,rowAbsent:null};return {bind(...args){const bound=statement.bind(...args);return {async first(){seen.entered=true;await new Promise(resolve=>setTimeout(resolve,5100));const row=await bound.first();seen.returned=true;seen.rowAbsent=row===null;return row;}};}};
    }return statement;};return session;};
+ }
+ // Exercise the actual private choice receiver before any synthetic notice publication.
+ async sdkNoticeChoice(headers,version,scenario){
+  const h=new Headers(headers),at=Date.now(),fetcher=globalThis.fetch;
+  h.set('x-afw-finite-boundary',JSON.stringify({startedAt:at,deadline:at+30000,remainingMs:30000}));
+  h.set('x-afw-finite-original-method','GET');
+  h.set('x-afw-finite-original-url','https://delegated-canary.agentfriendlyweb.dev/connections/finite-prepare');
+  h.set('x-afw-finite-version',version);
+  h.set('x-afw-finite-request-id',crypto.randomUUID());
+  const counts=new Map();let heads=0,checks=0,changed=false;
+  globalThis.fetch=async(...args)=>{
+   const u=new URL(args[0]?.url??args[0]);
+   if(u.searchParams.get('include')==='modules'){
+    const count=(counts.get(u.pathname)??0)+1;counts.set(u.pathname,count);
+    if(scenario==='bounded'&&count>2)return new Response(null,{status:503});
+   }
+   if(u.pathname.endsWith('/tokens/verify'))checks++;
+   const r=await Reflect.apply(fetcher,globalThis,args);
+   if(u.pathname.endsWith('/agent-friendly-web-delegated-canary/deployments')&&++heads===3&&scenario==='drift'){
+    const body=await r.json();body.result.deployments[0].id=crypto.randomUUID();
+    const next=new Headers(r.headers);next.delete('content-length');changed=true;
+    return Response.json(body,{headers:next});
+   }
+   return r;
+  };
+  try{
+   const req=new Request('https://afw-private.invalid/_finite-owner/choice',{method:'POST',headers:h});
+   const r=await createFiniteOwnerNativeReceiver({ctx:this.ctx,env:this.env}).fetch(req);
+   const html=await r.text(),cookie=r.headers.get('set-cookie')??'';
+   const handle=/name="handle" value="([a-f0-9]{64})"/.exec(html)?.[1];
+   const entries=await this.ctx.storage.list({prefix:'owner-ticket:'});
+   const tickets=[...entries].filter(([k,v])=>!k.endsWith(':use')&&JSON.parse(v).action==='notices');
+   return {status:r.status,modules:[...counts.values()].sort((a,b)=>a-b),heads,checks,changed,
+    noticeTickets:tickets.length,form:!!handle&&cookie.startsWith('__Host-afw-finite-prepare='+handle+';')&&html.includes('Preparar avisos')};
+  }finally{globalThis.fetch=fetcher;}
  }
  async sdkOldPath(path,headers={},body=''){
   if(!['/read-grant','/sdk-completed','/sdk-complete','/sdk-begin','/sdk-approve'].includes(path))throw Error('SYN path');
