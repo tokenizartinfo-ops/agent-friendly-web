@@ -2,7 +2,7 @@ import process from 'node:process';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {validateQaBootstrapCommand} from '../lib/mcp-qa-finite-bootstrap-admission.mjs';
-import {issueFiniteQaBootstrap} from '../lib/mcp-qa-finite-bootstrap-issuer.mjs';
+import {issueFiniteQaBootstrap,qaBootstrapFailureStage} from '../lib/mcp-qa-finite-bootstrap-issuer.mjs';
 /** Original source CLI only. No artifact/pin/clock/provider URL inputs. */
 export async function runFiniteQaBootstrapCli(){
  const e=process.env,r2Credential=e.AFW_R2_CANDIDATE_READ_URL;
@@ -15,5 +15,5 @@ export async function runFiniteQaBootstrapCli(){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{if(process.argv.length!==2)throw Error();const result=await runFiniteQaBootstrapCli();if(result.candidateSeedOrigin)console.log(result.candidateSeedOrigin);}
- catch{console.error('Finite QA bootstrap unavailable; no automatic retry');process.exitCode=1;}
+ catch(error){console.error('Finite QA bootstrap unavailable; no automatic retry',qaBootstrapFailureStage(error));process.exitCode=1;}
 }
