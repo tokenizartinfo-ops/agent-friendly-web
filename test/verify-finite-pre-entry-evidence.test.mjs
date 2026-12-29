@@ -1,4 +1,4 @@
-import {revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead262,revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
@@ -106,6 +106,40 @@ test('the interrupted read needs an exact revocation comparison, not just both i
  assert.equal(r.status,'matched');assert.equal(r.authorizesDeployment,false);
  ok.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/20H';
  assert.throws(()=>verifyFinitePreEntryEvidence(ok));
+});
+
+test('exchanged grant needs the exact restored predecessor and a checked revocation before launch',()=>{
+ const p=exchangedRead262,tag='sdk_reference/close_ack/receipt';
+ const make=(suffix,edit=()=>{})=>{
+  const e=fixture({startAt:p.I0+2000000});
+  const prior={entry:{entryHash:p.entryHash,commandId:p.commandId,sourceRevision:p.sourceRevision,
+   initialInstanceId:p.initialInstanceId,I0:p.I0,operationDeadline:p.operationDeadline},
+   claimHash:p.claimHash,materialHash:p.materialHash,materialRowsPresent:true,materialAcknowledged:true,
+   capsulePresent:true,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+   armReceiptPresent:true,alarmAt:null,readUpload:'ack',readJournal:'receipt',
+   restoration:{planHash:p.planHash,capsuleHash:p.capsuleHash,receiptHash:p.receiptHash,
+    deploymentId:p.restoredId,observedAt:p.observedAt},oauthJournalKeys:tag+suffix};
+  edit(prior);
+  for(const v of [e.primary.output,e.custody.nativeResult])v.priorPreparation=structuredClone(prior);
+  return e;
+ };
+ for(const suffix of ['/22V','/22C']){
+  const result=verifyFinitePreEntryEvidence(make(suffix));
+  assert.equal(result.status,'matched');
+  assert.equal(result.operationalReadiness,false);
+  assert.equal(result.authorizesDeployment,false);
+  for(const edit of [x=>x.entry.commandId++,x=>x.entry.entryHash='1'.repeat(64),x=>x.materialHash='a'.repeat(64),
+   x=>x.restoration.receiptHash='2'.repeat(64),x=>x.restoration.deploymentId=restored,x=>x.restoration.observedAt++,
+   x=>{delete x.oauthJournalKeys;},x=>x.oauthJournalKeys='complete_observed/close_ack/identity/20V']){
+   assert.throws(()=>verifyFinitePreEntryEvidence(make(suffix,edit)));
+  }
+ }
+ for(const suffix of ['','/00','/22','/21C','/20V','/22metadata',...[...'PKBQTFLDSHAEXR'].map(x=>'/22'+x)]){
+  assert.throws(()=>verifyFinitePreEntryEvidence(make(suffix)));
+ }
+ const mixed=make('/22C');
+ mixed.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/22V';
+ assert.throws(()=>verifyFinitePreEntryEvidence(mixed));
 });
 
 test('a correlated clock proof is scoped to one expired journal and cannot stand in for the alarm receipt',()=>{

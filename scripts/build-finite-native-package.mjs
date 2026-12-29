@@ -1,6 +1,7 @@
+import ts from 'typescript';
 import {privateQaCompiler,checkQaProjection} from './qa-private-renewal-compiler.mjs';
 import {bootstrapShape,connectionShape} from '../lib/mcp-qa-finite-probe-profiles.mjs';
-import {revocationAnchor} from '../lib/mcp-qa-finite-probe-anchor.mjs';
+import {exchangedRevocationAnchor,revocationAnchor} from '../lib/mcp-qa-finite-probe-anchor.mjs';
 import assert from 'node:assert/strict';
 import {readFiniteR2Archive,storeFiniteR2Bundle,storeFiniteR2Candidate} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {createHash} from 'node:crypto';
@@ -84,7 +85,7 @@ async function inputs(cwd,revision){
 export function closedReaderProjections(cwd){
  const getters=new Map([
   [resolve(cwd,'lib/mcp-qa-finite-probe-profiles.mjs'),{bootstrapShape,connectionShape}],
-  [resolve(cwd,'lib/mcp-qa-finite-probe-anchor.mjs'),{revocationAnchor}]
+  [resolve(cwd,'lib/mcp-qa-finite-probe-anchor.mjs'),{exchangedRevocationAnchor,revocationAnchor}]
  ]);
  return {name:'closed-reader-projections',setup(builder){
   builder.onLoad({filter:/mcp-qa-finite-probe-(profiles|anchor)\.mjs$/},args=>{
@@ -105,6 +106,45 @@ export function closedReaderProjections(cwd){
    return {path:file,sideEffects:false};
   });
  }};
+}
+
+// Closed probe only. Pool repeated field names in array literals at build
+// time. Never edit imports, keys, directives, input values or the live roles.
+export function compactProbeFields(source){
+ const tree=ts.createSourceFile('probe.mjs',source,ts.ScriptTarget.Latest,false,ts.ScriptKind.JS);
+ if(tree.parseDiagnostics.length)fail();
+ const groups=new Map(),names=new Set();
+ function collect(node){
+  if(ts.isIdentifier(node))names.add(node.text);
+  if(ts.isArrayLiteralExpression(node)){
+   for(const element of node.elements){
+    if(!ts.isStringLiteral(element)||!/^[a-z][a-zA-Z0-9_]{5,39}$/.test(element.text))continue;
+    if(!groups.has(element.text))groups.set(element.text,[]);
+    groups.get(element.text).push([element.getStart(tree),element.end]);
+   }
+  }
+  ts.forEachChild(node,collect);
+ }
+ collect(tree);
+ let index=0;
+ const defs=[],edits=[];
+ for(const [field,places] of groups){
+  if(places.length<3)continue;
+  while(names.has('$q'+index))index++;
+  const id='$q'+index,def=id+'='+JSON.stringify(field);
+  if((field.length+2-id.length)*places.length<=def.length+1)continue;
+  defs.push(def);index++;
+  for(const [from,to] of places)edits.push({from,to,id});
+ }
+ if(!defs.length)return source;
+ const parts=['const '+defs.join(',')+';'];
+ let offset=0;
+ for(const {from,to,id} of edits.sort((a,b)=>a.from-b.from)){
+  parts.push(source.slice(offset,from),id);offset=to;
+ }
+ parts.push(source.slice(offset));
+ const output=parts.join('');
+ return output.length<source.length?output:source;
 }
 
 export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTree){
@@ -131,7 +171,7 @@ export async function compileQaCustodyProbeTemplate(cwd,sourceRevision,sourceTre
  if(!assemblyInputs.every(path=>imports.includes(path))||
     output.imports.some(item=>!item.external||item.kind!=='import-statement'||
      ![...assemblyInputs,'node:async_hooks','node:crypto'].includes(item.path)))fail();
- const content=Buffer.from(compiled.outputFiles[0].contents);
+ const content=Buffer.from(compactProbeFields(compiled.outputFiles[0].text));
  checkQaProjection('probe',content);
  if(!content.length||content.length>custodyProbeAdmissionLimit)fail();
  return {content,descriptor:Object.freeze({purpose:'afw.qa-custody-probe-template.v1',
