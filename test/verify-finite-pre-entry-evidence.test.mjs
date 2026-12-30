@@ -1,4 +1,4 @@
-import {exchangedRead262,revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead265,exchangedRead262,revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
@@ -109,7 +109,7 @@ test('the interrupted read needs an exact revocation comparison, not just both i
 });
 
 test('exchanged grant needs the exact restored predecessor and a checked revocation before launch',()=>{
- const p=exchangedRead262,tag='sdk_reference/close_ack/receipt';
+ const p=exchangedRead265,tag='sdk_reference/close_ack/receipt';
  const make=(suffix,edit=()=>{})=>{
   const e=fixture({startAt:p.I0+2000000});
   const prior={entry:{entryHash:p.entryHash,commandId:p.commandId,sourceRevision:p.sourceRevision,
@@ -137,6 +137,16 @@ test('exchanged grant needs the exact restored predecessor and a checked revocat
  for(const suffix of ['','/00','/22','/21C','/20V','/22metadata',...[...'PKBQTFLDSHAEXR'].map(x=>'/22'+x)]){
   assert.throws(()=>verifyFinitePreEntryEvidence(make(suffix)));
  }
+ for(const suffix of ['/22V','/22C']){
+  const replay=make(suffix,prior=>{
+   for(const key of Object.keys(prior.entry))prior.entry[key]=exchangedRead262[key];
+   for(const key of ['claimHash','materialHash'])prior[key]=exchangedRead262[key];
+   for(const key of Object.keys(prior.restoration))prior.restoration[key]=exchangedRead262[key==='deploymentId'?'restoredId':key];
+  });
+  assert.throws(()=>verifyFinitePreEntryEvidence(replay));
+ }
+ // A raw diagnostic without a revocation comparison cannot serve as a receipt.
+ assert.throws(()=>verifyFinitePreEntryEvidence(make('',x=>x.entry.commandId++)));
  const mixed=make('/22C');
  mixed.custody.nativeResult.priorPreparation.oauthJournalKeys=tag+'/22V';
  assert.throws(()=>verifyFinitePreEntryEvidence(mixed));

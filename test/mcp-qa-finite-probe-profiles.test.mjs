@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {compactProbeFields,closedReaderProjections} from '../scripts/build-finite-native-package.mjs';
-import {exchangedRead262,revokedRead247} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead265,exchangedRead262,revokedRead247} from '../lib/mcp-qa-finite-independent-history.mjs';
 import {finitePublicProfileTemplate,finitePublicStaticExpectation} from '../lib/mcp-qa-finite-profile.mjs';
 
 test('probe pooling preserves actual fields, import syntax and nested shadowing',async()=>{
@@ -30,7 +30,7 @@ test('probe pooling preserves actual fields, import syntax and nested shadowing'
 test('closed build keeps the exact checked values without importing all historical profiles',async()=>{
  const cwd=process.cwd();
  const result=await build({stdin:{contents:`
-  export {exchangedRevocationAnchor,revocationAnchor} from './lib/mcp-qa-finite-probe-anchor.mjs';
+  export {archivedExchangeAnchor,exchangedRevocationAnchor,revocationAnchor} from './lib/mcp-qa-finite-probe-anchor.mjs';
   export {bootstrapShape,connectionShape} from './lib/mcp-qa-finite-probe-profiles.mjs';`,resolveDir:cwd},
   bundle:true,platform:'neutral',format:'esm',write:false,metafile:true,plugins:[closedReaderProjections(cwd)]});
  const graph=Object.keys(result.metafile.inputs);
@@ -44,7 +44,9 @@ test('closed build keeps the exact checked values without importing all historic
   'capsuleHash','reservedAt','alarmAt','consumedAt','revokedAt','recoveredAt','fencedAt','restoredId','planHash','stateHash'];
  assert.deepEqual(mod.revocationAnchor(),Object.fromEntries(allowed.map(k=>[k,revokedRead247[k]])));
  const restored=[...allowed.filter(k=>k!=='stateHash'),'exchangedAt','receiptHash','observedAt'];
- assert.deepEqual(mod.exchangedRevocationAnchor(),Object.fromEntries(restored.map(k=>[k,exchangedRead262[k]])));
+ assert.deepEqual(mod.exchangedRevocationAnchor(),Object.fromEntries(restored.map(k=>[k,exchangedRead265[k]])));
+ assert.deepEqual(mod.archivedExchangeAnchor(),Object.fromEntries(restored.map(k=>[k,exchangedRead262[k]])));
+ assert.notEqual(mod.archivedExchangeAnchor().receiptHash,mod.exchangedRevocationAnchor().receiptHash);
  // Each call must yield the same committed values even if a caller mutates a copy.
  mod.connectionShape().bindings.pop();
  assert.deepEqual(mod.connectionShape(),finitePublicProfileTemplate('canaryLive'));
