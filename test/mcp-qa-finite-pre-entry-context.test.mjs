@@ -287,3 +287,35 @@ test('full v3 closed OAuth journal fits the bounded transport and keeps strict f
  assert.throws(()=>read(JSON.stringify({...base,extra:'unsupported'})));
  assert.throws(()=>read(raw.replace('authorization_send','authorization_unknown')));
 });
+
+test('expired arm summary stays diagnostic, bounded and separate from a restoration',()=>{
+ const {output}=custodyReceipt(),I0=1800000000000,startAt=I0+1100000;
+ const context=createQaPreEntryCustodyContext({...window,startAt,expiresAt:startAt+100000});
+ const role={status:'active',expiresAt:new Date(startAt+120000).toISOString(),notBefore:new Date(I0).toISOString()};
+ const inactiveArm={versionId:'55555555-5555-4555-8555-555555555555',backupHash:'4'.repeat(64),
+  sendHash:'5'.repeat(64),ackHash:'6'.repeat(64),receiptHash:'7'.repeat(64),
+  planHash:'8'.repeat(64),stateHash:'9'.repeat(64),armHash:'a'.repeat(64)};
+ const prior={entry:{entryHash:'1'.repeat(64),commandId:7000000000,sourceRevision:'c'.repeat(40),
+  initialInstanceId:'afw-finite-initial-'+'a'.repeat(64),I0,operationDeadline:I0+25000},
+  claimHash:'2'.repeat(64),materialHash:'3'.repeat(64),materialRowsPresent:true,materialAcknowledged:true,
+  capsulePresent:false,trialHeadPresent:false,uploadJournalPresent:true,cleanupJournalPresent:true,
+  armReceiptPresent:true,alarmAt:null,inactiveArm};
+ const wire=patch=>JSON.stringify({...output,observationId:context.id,observedAt:startAt+200,
+  reader:role,publisher:role,githubRead:{verified:true,commentStatus:200,mainStatus:200,actionsStatus:200},
+  historicalGrant:{controlHash:historical.controlHash,cancellationVerified:true,revocationVerified:true},
+  priorPreparation:{...prior,...patch}});
+ const read=patch=>validateQaPreEntryCustodyReceipt({output:wire(patch),context,qaVersionId:candidateVersionId,
+  observedFrom:startAt+100,readAt:startAt+300});
+ assert(Buffer.byteLength(wire({}))<=QA_PRE_ENTRY_CUSTODY_MAX_BYTES);
+ const value=read({});
+ assert.deepEqual(value.priorPreparation.inactiveArm,inactiveArm);
+ assert(Object.isFrozen(value.priorPreparation.inactiveArm));
+ assert.equal(value.authorizesEffects,false);assert.equal(value.mayRetry,false);
+ for(const patch of [{alarmAt:I0+900000},{trialHeadPresent:true},{capsulePresent:true},{restoration:null},
+  {pendingUpload:null},{neverActivatedHash:'b'.repeat(64)},{armReceiptPresent:false},{uploadJournalPresent:false},
+  {materialAcknowledged:false},{entry:{...prior.entry,I0:I0+20200}},{cleanupJournalPresent:false},
+  {inactiveArm:{...inactiveArm,stateHash:inactiveArm.planHash}},{inactiveArm:{...inactiveArm,extra:1}}]){
+  assert.throws(()=>read(patch));
+ }
+ for(const k of Object.keys(inactiveArm))assert.throws(()=>read({inactiveArm:{...inactiveArm,[k]:null}}));
+});

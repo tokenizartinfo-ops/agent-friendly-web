@@ -499,12 +499,32 @@ for(const sent of [false,true,'recovered'])test(sent==='recovered'
   materialHash:plan.materialHash,versionId:plan.candidateVersionId,requireNeverActivated:true}}),false);
  const db=prior;
  const {reader}=await f.loadSynJournalReader();
- const spent=await reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
+ const inspectArm=at=>reader.inspectPriorFinitePreparation({storage:{transaction:fn=>fn({
   get:async k=>Array.isArray(k)?new Map(k.filter(x=>db.has(x)).map(x=>[x,db.get(x)])):db.get(k),
   list:async({prefix,limit})=>new Map([...db].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
   getAlarm:async()=>null
- })},check:()=>{}});
+ })},check:()=>at});
+ const spent=await inspectArm(plan.C1+1);
  assert.equal('neverActivatedHash' in spent,false);
+ assert.equal('pendingUpload' in spent,false);
+ if(sent)assert.equal('inactiveArm' in spent,false);
+ else{
+  const {materialHash,closedArm:anchors,...uploadPins}=acceptedUpload;
+  assert.equal(materialHash,spent.materialHash);
+  assert.deepEqual(spent.inactiveArm,{...anchors,...uploadPins});
+  await assert.rejects(inspectArm(plan.C1));
+  const copy=new Map(db);
+  db.set(P+'other','unexpected');
+  await assert.rejects(inspectArm(plan.C1+1));
+  db.delete(P+'other');
+  db.set(P+'activation-send','uncertain');
+  assert.equal('inactiveArm' in await inspectArm(plan.C1+1),false);
+  db.delete(P+'activation-send');
+  db.delete(upload+'ack');
+  await assert.rejects(inspectArm(plan.C1+1));
+  db.set(upload+'ack',copy.get(upload+'ack'));
+  assert.deepEqual(db,copy);
+ }
  if(sent){
   const uncertain={...closedArm};
   delete uncertain.activationSendHash;

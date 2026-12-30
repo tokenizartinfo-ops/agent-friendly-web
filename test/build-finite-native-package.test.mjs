@@ -91,3 +91,28 @@ test('canonical symlink alias of executing checkout remains the same trusted roo
  assert.equal(staged.completePackage,false);assert.equal(staged.sourceRevision,sourceRevision());
  assert(staged.files['canaryLive/index.mjs'].length>0);
 });
+
+test('closed reader field compaction preserves receivers, keys, optional reads and identifier scope',async()=>{
+ const src=`
+ const $q0=4;
+ export const columns=['sourceRevision','sourceRevision','sourceRevision'];
+ export const literal='.sourceRevision';
+ export function inspect(obj){
+  obj.sourceRevision+=$q0;
+  const read=()=>obj.sourceRevision;
+  return {sourceRevision:read(),values:[obj.readCurrentValue(),obj.readCurrentValue(),obj.readCurrentValue()],
+   absent:obj.missing?.sourceRevision,optional:obj?.sourceRevision,computed:obj['sourceRevision']};
+ }`;
+ const compact=api.compactProbeFields(src);
+ assert.ok(compact.length<src.length);
+ assert.match(compact,/obj\[\$q\d+\]\(\)/);
+ assert.ok(compact.includes('obj?.sourceRevision'));
+ assert.ok(compact.includes('sourceRevision:read()'));
+ const execute=async body=>{
+  const mod=await import('data:text/javascript;base64,'+Buffer.from(body).toString('base64'));
+  const obj={sourceRevision:7,readCurrentValue(){return ++this.sourceRevision;}};
+  return {result:mod.inspect(obj),end:obj.sourceRevision,columns:mod.columns,literal:mod.literal};
+ };
+ assert.deepEqual(await execute(compact),await execute(src));
+ assert.equal(api.compactProbeFields('export const obj={sourceRevision:1};'),'export const obj={sourceRevision:1};');
+});
