@@ -1,3 +1,4 @@
+import {QA_CLOUD_CLOSED_PINS as archive} from '../lib/mcp-qa-cloud-closed-pins.mjs';
 import {sealFiniteInitialCleanupRecord as initialCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
@@ -70,13 +71,13 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  // Keep earlier recoveries distinct from the current deployment.
  assert.equal(p.commandId,7660453518);
  assert.equal(p.restoredId,'cb7871bc-0956-456d-a985-8d56afc06b13');
- assert.equal(pins.canary.id,'2607abae-cec3-4e35-89eb-8b8572262b54');
+ assert.equal(archive.canary.id,'2607abae-cec3-4e35-89eb-8b8572262b54');
  assert.equal(recoveredPreparation.restoredId,'00bbd225-baf1-4806-8660-9a6cc0d82d06');
- assert.equal(recoveredPreparation.baselineVersionId,pins.canary.id);
+ assert.equal(recoveredPreparation.baselineVersionId,archive.canary.id);
  assert.equal(alarmPreparation.restoredId,'6934e45d-a03a-4216-957b-56a0450c0b7f');
- assert.equal(alarmPreparation.baselineVersionId,pins.canary.id);
+ assert.equal(alarmPreparation.baselineVersionId,archive.canary.id);
  assert.equal(ackHistory.restoredId,'02493734-679b-4977-b2db-a8077241d5ff');
- assert.equal(ackHistory.baselineVersionId,pins.canary.id);
+ assert.equal(ackHistory.baselineVersionId,archive.canary.id);
  assert.notEqual(ackHistory.restoredId,pins.canary.deploymentId);
  assert.notEqual(pins.canary.deploymentId,'cbfa9bae-96a7-48a1-b574-4db78848b281');
  assert.notEqual(pins.canary.deploymentId,'4a0d9fef-3429-4e82-8191-44e646672e0b');
@@ -91,7 +92,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(pins.canary.deploymentId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
  assert.notEqual(pins.canary.deploymentId,'c05cbadf-3b29-436c-bd3a-f12e5522a74f');
  assert.equal(expiredForm237.restoredId,'d7151088-0b82-452f-aa69-2cbb3caccd72');
- assert.equal(expiredForm237.baselineVersionId,pins.canary.id);
+ assert.equal(expiredForm237.baselineVersionId,archive.canary.id);
  assert.notEqual(pins.canary.deploymentId,expiredForm237.restoredId);
  assert.equal(inactiveUpload239.restoredId,'6e47b079-cd88-4554-af43-f818ad477600');
  assert.notEqual(pins.canary.deploymentId,inactiveUpload239.restoredId);
@@ -111,7 +112,9 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(pins.canary.deploymentId,'669b7e09-8507-466e-bbc0-3b87e7a9483a');
  assert.notEqual(pins.canary.deploymentId,'1c8c5a92-a10b-4703-b49c-29d95b54fb37');
  assert.notEqual(pins.canary.deploymentId,'ec2c968a-d003-4158-9652-cd6446aaaeeb');
- assert.equal(pins.canary.deploymentId,'eb0592fa-1b43-4e66-a2d7-cc456e7e0c69');
+ assert.notEqual(pins.canary.deploymentId,'eb0592fa-1b43-4e66-a2d7-cc456e7e0c69');
+ assert.equal(pins.canary.id,'1ee314af-f5f1-464b-8303-e1149c39e988');
+ assert.equal(pins.canary.deploymentId,'6880994e-ea29-4477-86ae-6829cae8e320');
  assert.equal(installedRead258.restoredId,'bf13d9d4-ccfd-4e82-955c-e811a01e8197');
  assert.equal(installedRead258.baselineDeploymentId,inactiveUpload256.restoredId);
  assert.notEqual(installedRead258.connectionVersionId,inactiveUpload256.inactiveVersionId);
@@ -121,7 +124,7 @@ test('closed custody pins the restored deployment and distinguishes the unserved
  assert.notEqual(alarmPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(recoveredPreparation.restoredId,pins.canary.deploymentId);
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
- assert.equal(new Set([pins.canary.id,p.versionId,p.inactiveVersionId]).size,3);
+ assert.equal(new Set([archive.canary.id,p.versionId,p.inactiveVersionId]).size,3);
  assert.notEqual(p.activationId,p.restoredId);
  assert.ok(Date.parse(p.createdOn)<Date.parse(p.endedAt));
  assert.ok(Date.parse(p.endedAt)<Date.parse(p.inactiveCreatedOn));
@@ -268,7 +271,7 @@ test('installed connection requires the four observed deployments, closed QA and
  assert.equal(p.restoredId,'361e4061-3cc7-4263-8572-d2d419256ddd');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.notEqual(prior.restoredId,pins.canary.deploymentId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(isRestoredInstallation(p),true);
  assert.equal(isRestoredInstallation(alarmPreparation),true);
@@ -347,7 +350,7 @@ test('only the original alarm and exact restored chain qualify the expired prepa
  const p=expiredFormHistory,prior=unacknowledgedRead,t=p.I0+1080001;
  assert.equal(p.commandId,7707032609);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'793fccdb-1a49-4996-9eb1-f1c086f0b0b7');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  const rows=[
@@ -369,7 +372,7 @@ test('canary 231 requires its exact restoration after 230 and a new, disjoint cl
  const p=expiredForm231,prior=consumedRead230,t=p.I0+1080001;
  assert.equal(p.commandId,7901094052);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'1324d4c8-6ddf-4215-9ebb-7266949e1e8c');
  assert.equal(p.versionId,'4aa338c7-25f8-4fda-abc9-7bf9b3d1588e');
  assert.equal(p.operationDeadline,1797825603147);
@@ -395,7 +398,7 @@ test('canary 232 requires its exact restoration after 231 and a new, disjoint cl
  assert.notEqual(pins.canary.deploymentId,p.restoredId);
  assert.equal(p.commandId,7905108381);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'b058c5e7-952e-4467-a35a-df9f0940cd05');
  assert.equal(p.versionId,'b634b2ff-d535-4e94-93ef-1b6766ccbf76');
  assert.equal(p.operationDeadline,1797838595643);
@@ -422,7 +425,7 @@ test('prepared read requires its own separately observed restoration and the exa
  assert.equal(p.stateHash,'45b12b131ed4b4769254520c894e9039347f60d94de9c9a7b37711de83ab586c');
  assert.equal('receiptHash' in p,false);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'a6dea87c-9eb9-4687-8186-f95fe75fd5d1');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),false);
@@ -472,7 +475,7 @@ test('closed reconnect history requires the exact predecessor, time window and s
  const p=reconnectHistory,prior=preparedReadHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7712933622);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'9fdfc625-6b9b-49d0-9767-1456fce3d8a7');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),true);
@@ -502,7 +505,7 @@ test('closed reservation-only history requires the exact predecessor, time windo
  const p=reservedReadHistory,prior=reconnectHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7716394160);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'f4570ada-b377-4e81-9c19-49a3d39b57bf');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),false);
@@ -532,7 +535,7 @@ test('closed pre-grant installation with restore ACK only requires the exact pre
  const p=spentReadHistory,prior=reservedReadHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7746307911);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'bdc220b5-e3d5-453c-8fca-e8fd6ac20877');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),false);
@@ -580,7 +583,7 @@ test('closed read installation with a complete alarm receipt requires the exact 
  const p=timedReadHistory,prior=spentReadHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7750982193);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'52aa60c1-2628-43aa-b6cc-7e4cbef527ca');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(isRestoredInstallation(p),true);
@@ -613,7 +616,7 @@ test('interrupted authorization with a sealed reservation requires the exact pre
  const p=interruptedAuthorizationHistory,prior=timedReadHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7752967572);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'882f2504-0e4a-4b74-817d-d157f11aef49');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.notEqual(prior.restoredId,pins.canary.deploymentId);
@@ -741,7 +744,7 @@ test('unused expired consent requires the exact predecessor, time window and sin
  const p=expiredConsentHistory,prior=interruptedAuthorizationHistory,t=p.I0+1080001;
  assert.equal(p.commandId,7755879202);
  assert.equal(p.baselineDeploymentId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'5e7d751f-b388-4dab-9557-8ffb2cb8803e');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.notEqual(prior.restoredId,pins.canary.deploymentId);
@@ -1127,7 +1130,7 @@ test('260 accepts only the exact restored pair after 258 and a separate window',
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'669b7e09-8507-466e-bbc0-3b87e7a9483a');
  assert.notEqual(p.restoredId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(isExpiredConsent(p),false);
  assert.equal(isSealedConsent(p),true);
  assert.equal(isRestoredInstallation(p),true);
@@ -1158,7 +1161,7 @@ test('262 accepts only the exact restored pair after 260 and a separate window',
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'1c8c5a92-a10b-4703-b49c-29d95b54fb37');
  assert.notEqual(p.restoredId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(isExpiredConsent(p),false);
  assert.equal(isSealedConsent(p),true);
  assert.equal(isRestoredInstallation(p),true);
@@ -1189,7 +1192,7 @@ test('265 accepts only the exact restored pair after 263 and a separate window',
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'eb0592fa-1b43-4e66-a2d7-cc456e7e0c69');
  assert.notEqual(p.restoredId,prior.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(isExpiredConsent(p),false);
  assert.ok(isExchangedRead(p)&&isExchangedRead(exchangedRead262));
  for(const other of [{...p},prior,null,undefined,{commandId:p.commandId}])assert.equal(isExchangedRead(other),false);
@@ -1222,7 +1225,7 @@ test('234 accepts only the exact restored pair after 232 and a separate window',
  assert.equal(p.baselineDeploymentId,prior.restoredId);
  assert.equal(p.restoredId,'ca56d9b4-6a5b-4a16-ab5c-85eb62f016a2');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(isExpiredConsent(p),true);
  assert.equal(isSealedConsent(p),true);
  assert.equal(isRestoredInstallation(p),true);
@@ -1321,7 +1324,7 @@ test('custody 50943930308 links 237 to the restoration of 235 without serving 23
  assert.equal(p.commandId,7930560701);
  assert.equal(p.sourceRevision,'06135c3786bba1085b5f0b42ce895277e354b78e');
  assert.equal(p.baselineDeploymentId,previous.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'d7151088-0b82-452f-aa69-2cbb3caccd72');
  assert.equal(p.receiptHash,'b70ab86010fbebe351cc88a097a9e5db71f77c56e115132904547109249df955');
  assert.equal(p.operationDeadline,Date.parse('2026-12-21T23:40:56.712Z')+30000);
@@ -1355,7 +1358,7 @@ test('closed observation 51437637413 links the unused form on 240 only to the ob
  assert.equal(p.operationDeadline,1798057141745);
  assert.equal(p.receiptHash,'273d010a87ad006efa445bac8760ebb28898b8489f2bbff9fabca5ef7fbd25d6');
  assert.equal(p.baselineDeploymentId,previous.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.notEqual(p.versionId,previous.inactiveVersionId);
  assert.equal(p.alarmAt,p.I0+900000);
  // Primary Cloudflare chronology checked independently of the custody output.
@@ -1386,7 +1389,7 @@ test('closed observation 51461948781 binds spent form 241 to 240, without admitt
  assert.equal(p.receiptHash,'457a52453c88feffa1afe766193cfd9597cf7f699bc097ca085a843cddea2611');
  assert.equal(p.baselineDeploymentId,expiredForm240.restoredId);
  assert.notEqual(p.restoredId,expiredForm240.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.notEqual(p.versionId,expiredForm240.versionId);
  const rows=[
   ["7040d619-f37a-4957-8ab9-d7ad73ee5d5c","2607abae-cec3-4e35-89eb-8b8572262b54","2026-12-23T22:18:17.513749Z","afw-finite-initial-restore-2217910d71b8b86f53ded5f301e06267ab3202d0535a4757529674332e99490f"],
@@ -1924,7 +1927,7 @@ test('closed custody 52130623808 binds the unused 248 form only to the exact pos
  assert.equal(p.entryHash,'82eeff5b7c59e7115e90fce14f3da196db5457057e71a1732abf2ab4efd162be');
  assert.equal(p.receiptHash,'335f733af259577d5d1ec9e610b0985e918ad79a3c58e8ad0fc6b59ec23d234c');
  assert.equal(p.baselineDeploymentId,revokedRead247.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'e65ade49-363e-40d1-b872-b55b1377c44c');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.alarmAt,p.I0+900000);
@@ -1996,7 +1999,7 @@ test('closed custody 52782710225 binds the unused 263 form only to the exact pos
  assert.equal(p.entryHash,'ef6ab01fa756048538ffa5c5bbb2fac43403cc729b91580f293fc41b5b63ae13');
  assert.equal(p.receiptHash,'eed79d2409daa26163c19f0ab1a08ef64f61f286cc57db1c0e29f902282e7a71');
  assert.equal(p.baselineDeploymentId,exchangedRead262.restoredId);
- assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.baselineVersionId,archive.canary.id);
  assert.equal(p.restoredId,'ec2c968a-d003-4158-9652-cd6446aaaeeb');
  assert.notEqual(p.restoredId,pins.canary.deploymentId);
  assert.equal(p.alarmAt,p.I0+900000);
