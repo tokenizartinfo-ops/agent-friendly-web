@@ -1,3 +1,4 @@
+import {custodyArtifact} from './qa-custody-artifact.mjs';
 import {open, mkdir, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {isAbsolute, join} from 'node:path';
@@ -69,12 +70,12 @@ try {
   const directory = 'afw-qa-bootstrap-custody-inspection';
   await mkdir(directory, {mode: 0o700});
   try { current(); } catch { result = blocked(); }
-  const path = join(directory, 'result.json'), text = JSON.stringify(result) + '\n';
+  const path = join(directory, 'result.json'), text = JSON.stringify(custodyArtifact(result)) + '\n';
   if (Buffer.byteLength(text) > 4096) throw new Error();
   await writeFile(path, text, {flag: 'wx', mode: 0o600});
   try { current(); } catch {
     result = blocked();
-    await writeFile(path, JSON.stringify(result) + '\n', {flag: 'w', mode: 0o600});
+    await writeFile(path, JSON.stringify(custodyArtifact(result)) + '\n', {flag: 'w', mode: 0o600});
   }
   if (result.status !== 'verified') process.exitCode = 1;
 } catch {
