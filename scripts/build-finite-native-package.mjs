@@ -108,20 +108,28 @@ export function closedReaderProjections(cwd){
  }};
 }
 
-// Closed probe only. Pool repeated field names in array literals at build
-// time. Never edit imports, keys, directives, input values or the live roles.
+// Closed probe only. Pool repeated names in literal field lists and plain
+// dot accesses. Leave keys, optional operators, directives and the live roles
+// alone. A bracketed access preserves the receiver, including method calls.
 export function compactProbeFields(source){
  const tree=ts.createSourceFile('probe.mjs',source,ts.ScriptTarget.Latest,false,ts.ScriptKind.JS);
  if(tree.parseDiagnostics.length)fail();
  const groups=new Map(),names=new Set();
+ function add(field,from,to,access){
+  if(!/^[a-z][a-zA-Z0-9_]{5,39}$/.test(field))return;
+  if(!groups.has(field))groups.set(field,[]);
+  groups.get(field).push({from,to,access});
+ }
  function collect(node){
   if(ts.isIdentifier(node))names.add(node.text);
   if(ts.isArrayLiteralExpression(node)){
    for(const element of node.elements){
-    if(!ts.isStringLiteral(element)||!/^[a-z][a-zA-Z0-9_]{5,39}$/.test(element.text))continue;
-    if(!groups.has(element.text))groups.set(element.text,[]);
-    groups.get(element.text).push([element.getStart(tree),element.end]);
+    if(ts.isStringLiteral(element))add(element.text,element.getStart(tree),element.end,false);
    }
+  }
+  if(ts.isPropertyAccessExpression(node)&&!node.questionDotToken&&ts.isIdentifier(node.name)){
+   const from=node.expression.end,field=node.name.text;
+   if(source.slice(from,node.end)==='.'+field)add(field,from,node.end,true);
   }
   ts.forEachChild(node,collect);
  }
@@ -132,9 +140,10 @@ export function compactProbeFields(source){
   if(places.length<3)continue;
   while(names.has('$q'+index))index++;
   const id='$q'+index,def=id+'='+JSON.stringify(field);
-  if((field.length+2-id.length)*places.length<=def.length+1)continue;
+  const saved=places.reduce((n,{from,to,access})=>n+to-from-id.length-(access?2:0),0);
+  if(saved<=def.length+1)continue;
   defs.push(def);index++;
-  for(const [from,to] of places)edits.push({from,to,id});
+  for(const {from,to,access} of places)edits.push({from,to,id:access?'['+id+']':id});
  }
  if(!defs.length)return source;
  const parts=['const '+defs.join(',')+';'];
