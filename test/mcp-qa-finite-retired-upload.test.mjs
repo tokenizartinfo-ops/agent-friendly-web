@@ -6,7 +6,7 @@ import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-fini
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
 import {finiteOwnerSdkCleanupCorrelation,sealFiniteOwnerIssuerProvenanceRecord as sealSdk,encodeFiniteOwnerIssuerProvenanceRecord as encodeSdk,FINITE_OWNER_ISSUER_PROVENANCE_PREFIX as S} from '../lib/mcp-qa-finite-owner-issuer-provenance-records.mjs';
-import {exchangedRead262,verifyExchangedRead262,unacknowledgedConsent260,verifyUnacknowledgedConsent260,installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead262,verifyExchangedRead262,unacknowledgedConsent260,verifyUnacknowledgedConsent260,installedRead258,verifyInstalledRead258,revokedRead254,inactiveUpload256,approvedReadRecovery,installedRead252,verifyInstalledRead252,installedRead250,verifyInstalledRead250,revokedRead247,verifyRevokedRead247,installedRead245,verifyInstalledRead245,inactiveUpload239,inactiveUploadFor,verifyInactiveUpload,inactiveUpload236,verifyInactiveUpload236,expiredRead234,verifyExpiredRead234,expiredForm263,expiredForm248,expiredForm240,spentForm241,restoredAck243,expiredForm237,expiredForm232,expiredForm231,consumedRead230,verifyConsumedRead230,isSealedConsent,restoredAck228,expiredRead226,verifyExpiredRead226,isExpiredConsent,interruptedReadHistory,expiredConsentHistory,verifyExpiredConsentChain,interruptedAuthorizationHistory,verifyInterruptedAuthorizationChain,timedReadHistory,verifyTimedReadChain,spentReadHistory,verifySpentReadChain,reservedReadHistory,verifyReservedReadChain,reconnectHistory,verifyReconnectChain,preparedReadHistory,verifyPreparedReadAck,verifyPreparedReadChain,expiredFormHistory,verifyExpiredFormChain,unacknowledgedRead,inactiveRead222,verifyUnacknowledgedRead,previousInstalledReadHistory,installedReadHistory,isRestoredInstallation,verifyInstalledReadChain,restoredAckHistory,ackHistory,ackHistoryCopies,verifyAckHistory,readPreparation,alarmPreparation,manualRead224,verifyManualRead224,recoveredPreparation} from '../lib/mcp-qa-finite-independent-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialHash as hash} from '../lib/mcp-qa-finite-initial-material-records.mjs';
@@ -1952,4 +1952,47 @@ test('closed run 52386399319 accepts only restored 255 and rejects serving the r
   const altered=structuredClone(rows);change(altered[i]);assert.throws(()=>verify(altered));
  }
  assert.throws(()=>verify([rows[0],rows[1],rows[1],rows[2]]));
+});
+
+test('closed custody 52782710225 binds the unused 263 form only to the exact post-262 chain',()=>{
+ const p=expiredForm263,before=p.I0+1080001;
+ assert.ok(Object.isFrozen(p));
+ assert.equal(p.commandId,8205793417);
+ assert.equal(p.entryHash,'ef6ab01fa756048538ffa5c5bbb2fac43403cc729b91580f293fc41b5b63ae13');
+ assert.equal(p.receiptHash,'eed79d2409daa26163c19f0ab1a08ef64f61f286cc57db1c0e29f902282e7a71');
+ assert.equal(p.baselineDeploymentId,exchangedRead262.restoredId);
+ assert.equal(p.baselineVersionId,pins.canary.id);
+ assert.equal(p.restoredId,'ec2c968a-d003-4158-9652-cd6446aaaeeb');
+ assert.equal(p.restoredId,pins.canary.deploymentId);
+ assert.equal(p.alarmAt,p.I0+900000);
+ const rows=[
+ [
+  "ec2c968a-d003-4158-9652-cd6446aaaeeb",
+  "2607abae-cec3-4e35-89eb-8b8572262b54",
+  "2026-12-30T01:28:34.567341Z",
+  "afw-finite-initial-restore-1d8e8189bcbfac66dcba139c344e6bd4908f130aa896d4bfd2117bb6a26b515c"
+ ],
+ [
+  "1ad18888-8d68-4ea3-9368-257c4cdbed7a",
+  "1291afe2-2802-4f75-8e7e-a4cf07448c20",
+  "2026-12-30T01:13:45.463863Z",
+  "afw-finite-initial-activate-1d8e8189bcbfac66dcba139c344e6bd4908f130aa896d4bfd2117bb6a26b515c"
+ ],
+ [
+  "1c8c5a92-a10b-4703-b49c-29d95b54fb37",
+  "2607abae-cec3-4e35-89eb-8b8572262b54",
+  "2026-12-29T19:32:27.65535Z",
+  "afw-finite-initial-restore-3a3c68db64da40f498f684f1070d0c4a4749f7c129864741637cd490847a417e"
+ ]
+].map(([id,version_id,created_on,message])=>({
+  id,created_on,strategy:'percentage',versions:[{version_id,percentage:100}],annotations:{'workers/message':message}
+ }));
+ assert.deepEqual(verifyExpiredFormChain(rows,before,p),{deploymentId:p.restoredId,versionId:p.baselineVersionId});
+ for(const proof of [exchangedRead262,expiredForm240,spentForm241,{...p},null])assert.throws(()=>verifyExpiredFormChain(rows,before,proof));
+ for(const t of [p.observedAt,before-1,NaN])assert.throws(()=>verifyExpiredFormChain(rows,t,p));
+ for(const edit of [r=>r.shift(),r=>r.reverse(),r=>r.push(r[0]),r=>r[0].id=exchangedRead262.restoredId,
+  r=>r[1].versions[0].version_id=p.baselineVersionId,r=>r[1].created_on=p.createdOn,
+  r=>r[2].annotations['workers/message']=r[0].annotations['workers/message'],r=>r[0].versions[0].percentage=99]){
+  const copy=structuredClone(rows);edit(copy);assert.throws(()=>verifyExpiredFormChain(copy,before,p));
+ }
 });
