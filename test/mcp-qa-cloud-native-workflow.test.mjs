@@ -62,7 +62,7 @@ test('closed custody workflow isolates compilation and runtime credentials and o
  assert.deepEqual(runs.map(s=>s.run),['npm ci --ignore-scripts --no-audit --no-fund',
   'node scripts/qa-closed-custody-observation.mjs prepare','node scripts/qa-closed-custody-observation.mjs observe']);
  assert.equal(runs[0].env,undefined);
- const approval=expression('secrets.AFW_QA_PRIVATE_RENEWAL');
+ const approval=expression("format('{0}|{1}', secrets.AFW_QA_PRIVATE_RENEWAL, secrets.AFW_QA_PRIVATE_RENEWAL_V2)");
  assert.deepEqual(runs[1].env,{AFW_QA_PRIVATE_RENEWAL:approval,AFW_R2_BACKUPS_READ_URL:expression('secrets.AFW_R2_BACKUPS_READ_URL')});
  assert.deepEqual(runs[2].env,{AFW_QA_PRIVATE_RENEWAL:approval,AFW_QA_CLOSED_TOKEN:expression('secrets.AFW_QA_CLOSED_TOKEN'),
   AFW_MCP_CLOSURE_READ_TOKEN:expression('secrets.AFW_MCP_CLOSURE_READ_TOKEN'),

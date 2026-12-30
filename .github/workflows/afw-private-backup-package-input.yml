@@ -44,18 +44,18 @@ jobs:
       - name: Validate protected QA input and compiler projections without R2
         if: inputs.operation == 'check_private_input'
         env:
-          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
+          AFW_QA_PRIVATE_RENEWAL: ${{ format('{0}|{1}', secrets.AFW_QA_PRIVATE_RENEWAL, secrets.AFW_QA_PRIVATE_RENEWAL_V2) }}
         run: node scripts/check-qa-private-renewal.mjs
       - name: Verify pinned private backup and current compiler output
         if: inputs.operation == 'verify_only'
         env:
-          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
+          AFW_QA_PRIVATE_RENEWAL: ${{ format('{0}|{1}', secrets.AFW_QA_PRIVATE_RENEWAL, secrets.AFW_QA_PRIVATE_RENEWAL_V2) }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
         run: node scripts/build-finite-native-package.mjs --verify-r2-draft "$GITHUB_SHA" > afw-finite-private-draft-result.json
       - name: Preserve only the independently reviewed candidate ZIP
         if: inputs.operation == 'preserve_candidate'
         env:
-          AFW_QA_PRIVATE_RENEWAL: ${{ secrets.AFW_QA_PRIVATE_RENEWAL }}
+          AFW_QA_PRIVATE_RENEWAL: ${{ format('{0}|{1}', secrets.AFW_QA_PRIVATE_RENEWAL, secrets.AFW_QA_PRIVATE_RENEWAL_V2) }}
           AFW_R2_BACKUPS_READ_URL: ${{ secrets.AFW_R2_BACKUPS_READ_URL }}
           AFW_R2_CANDIDATE_WRITE_URL: ${{ secrets.AFW_R2_CANDIDATE_WRITE_URL }}
           AFW_R2_CANDIDATE_READ_URL: ${{ secrets.AFW_R2_CANDIDATE_READ_URL }}
