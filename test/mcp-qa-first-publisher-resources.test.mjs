@@ -30,7 +30,8 @@ test('the receiver uses the verified closed deployment after the pre-subscriptio
  assert.notEqual(closedReceiver.deploymentId,'81d487be-3347-4989-bf0d-d5b33632ab1f');
  assert.notEqual(closedReceiver.deploymentId,'4b3f6606-0777-4316-a95c-e0f967b5925b');
  assert.notEqual(closedReceiver.deploymentId,'1239224b-c080-4c12-ad04-7bb380024f45');
- assert.equal(closedReceiver.deploymentId,'8c3532b5-25c5-49c2-9db8-fd9e25e1e5b0');
+ assert.notEqual(closedReceiver.deploymentId,'8c3532b5-25c5-49c2-9db8-fd9e25e1e5b0');
+ assert.equal(closedReceiver.deploymentId,'7a164aaa-c4f7-46a9-b9b6-e9296718389a');
 });
 async function fixture(){
  const w=qaPublisherResourceWorld();
@@ -65,7 +66,7 @@ test('legacy closed API still refuses receiver reads, resource API permits only 
  const api=x.api.createOwnQaPublisherResourcesApi(opts);try{await api.request({method:'GET',path,query:{include:'modules'}});assert.equal(calls,1);}finally{api.close();}
 });
 
-for(const retired of ['30887887-f677-4767-b44c-6e24522ea745','4b3f6606-0777-4316-a95c-e0f967b5925b','1239224b-c080-4c12-ad04-7bb380024f45'])
+for(const retired of ['30887887-f677-4767-b44c-6e24522ea745','4b3f6606-0777-4316-a95c-e0f967b5925b','1239224b-c080-4c12-ad04-7bb380024f45','8c3532b5-25c5-49c2-9db8-fd9e25e1e5b0'])
 for(const changedRead of [1,2])test('same receiver version on a different deployment fails at pointer read '+changedRead+' ('+retired.slice(0,8)+')',async()=>{
  const {api,w}=await fixture();
  let pointers=0,original;

@@ -6,6 +6,7 @@ import {compileFiniteNativeStaging} from './build-finite-native-package.mjs';
 try{
  const at=Date.now(),current=finiteInitialCustodyAt(at),controller=finiteGhaCustody();
  if(!privateQaExtension||Object.hasOwn(process.env,'AFW_QA_PRIVATE_RENEWAL')||
+    finiteInitialCustodyAt(privateQaExtension.history.endAt-1).reader.id!==privateQaExtension.history.reader.id||
     current.endAt-at<=1080000||controller.expiresAt!==current.endAt||
     current.reader.id!==privateQaExtension.profile.reader.id||
     current.publisher.id!==privateQaExtension.profile.publisher.id||

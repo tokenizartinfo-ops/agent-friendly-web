@@ -43,7 +43,7 @@ test('a missing record grants nothing, an empty or unpinned record fails and is 
  const key='AFW_QA_PRIVATE_RENEWAL';
  assert.equal(Object.hasOwn(process.env,key),false);
  assert.equal(privateExtension([]),null);
- for(const record of ['',raw]){
+ for(const record of ['',raw,raw+'|','|'+raw,raw+'|'+raw+'|'+raw]){
   process.env[key]=record;
   assert.throws(()=>privateExtension([]),/QA/);
   assert.equal(Object.hasOwn(process.env,key),false);
@@ -73,7 +73,7 @@ test('approval is step-scoped, never given to PRs, installers or public artifact
    for(const step of job.steps){
     if(!step.env?.AFW_QA_PRIVATE_RENEWAL)continue;
     assert.equal(job.environment,'afw-qa-cloud-closed-rollback');
-    assert.equal(step.env.AFW_QA_PRIVATE_RENEWAL,'${{ secrets.AFW_QA_PRIVATE_RENEWAL }}');
+    assert.equal(step.env.AFW_QA_PRIVATE_RENEWAL,"${{ format('{0}|{1}', secrets.AFW_QA_PRIVATE_RENEWAL, secrets.AFW_QA_PRIVATE_RENEWAL_V2) }}");
     assert.equal(step.uses,undefined);
     assert.doesNotMatch(step.run,/npm |printenv|github-script/);
     assert.match(step.run,/node (?:scripts\/|--input-type=module)/);
@@ -82,5 +82,33 @@ test('approval is step-scoped, never given to PRs, installers or public artifact
    }
   }
   assert.equal(scopes,count);
+ }
+});
+
+import {loadPrivatePair} from '../lib/mcp-qa-private-renewal.mjs';
+const successor={...r,previousEnd:Date.parse(expiry),identityObservedAt:'2030-01-02T00:00:01Z',
+ metadataObservedAt:'2030-01-02T00:01:00Z',expiresAt:'2030-01-08T23:59:59Z',
+ controller:id('8'),reader:id('9'),publisher:id('b'),identityEvidence:{runId:4,jobId:5,artifactId:6}};
+const second=serialize(successor),pins=[approved,pin(second)];
+test('keeps the previous observation distinct and exposes only the new controller',()=>{
+ const out=loadPrivatePair(raw,second,pins,old);
+ assert.deepEqual(Object.keys(out),['history','profile','controller']);
+ assert.equal(out.history.endAt,out.profile.startAt-60000);
+ assert.equal(out.history.reader.id,r.reader);
+ assert.equal(out.profile.publisher.id,successor.publisher);
+ assert.equal(out.controller,successor.controller);
+ assert.ok(Object.isFrozen(out)&&Object.isFrozen(out.profile)&&Object.isFrozen(out.history));
+ for(const value of [r.controller,r.accountId,r.policyHash,'identityEvidence'])assert.ok(!serialize(out).includes(value));
+});
+test('rejects missing, replayed, out of order, repinned but inconsistent or overly long successors',()=>{
+ for(const args of [[raw,undefined,pins],[undefined,second,pins],[second,raw,pins],[raw,raw,pins],
+   [raw,raw,[approved,approved]],[raw,second,[approved]],[raw,second+' ',pins]]){
+  assert.throws(()=>loadPrivatePair(...args,old),/^Error: Private QA approval unavailable$/);
+ }
+ for(const diff of [{controller:old.receipt.tokenId},{publisher:old.receipt.tokenId},{reader:r.controller},
+  {previousEnd:0},{identityObservedAt:metadata},{identityEvidence:{...successor.identityEvidence,runId:1}},
+  {expiresAt:'2030-01-09T00:01:01Z'}]){
+  const text=serialize({...successor,...diff});
+  assert.throws(()=>loadPrivatePair(raw,text,[approved,pin(text)],old),/^Error: Private QA approval unavailable$/);
  }
 });

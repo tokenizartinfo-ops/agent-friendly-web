@@ -8,7 +8,7 @@ export function privateQaCompiler(cwd,role){
  const current=privateQaExtension;
  if(!['qaLive','probe','canaryLive'].includes(role))throw Error('Invalid QA build target');
  const value=!current||role==='canaryLive'?null:
-  role==='probe'?{profile:current.profile}:current;
+  role==='probe'?{history:current.history,profile:current.profile}:current;
  return {name:'qa-custody-projection',setup(builder){
   builder.onLoad({filter:/mcp-qa-private-input[.]mjs$/},args=>{
    if(resolve(args.path)!==path)throw Error('Unexpected QA import');
@@ -21,9 +21,9 @@ export function checkQaProjection(role,buffer){
  const p=privateQaExtension;
  if(buffer.includes('AFW_QA_PRIVATE_RENEWAL')||buffer.includes('afw.private-qa-renewal.v1'))throw Error('Unexpected QA loader');
  if(!p)return;
- const ids=[p.profile.reader.id,p.profile.publisher.id,p.controller];
+ const ids=[p.history.reader.id,p.history.publisher.id,p.profile.reader.id,p.profile.publisher.id,p.controller];
  for(const [i,id] of ids.entries()){
-  const expected=role==='qaLive'||(role==='probe'&&i<2);
+  const expected=role==='qaLive'||(role==='probe'&&i<4);
   if(buffer.includes(id)!==expected)throw Error('Unexpected QA projection');
  }
 }
