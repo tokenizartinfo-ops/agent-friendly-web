@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import {privateQaCompiler,checkQaProjection} from './qa-private-renewal-compiler.mjs';
 import {bootstrapShape,connectionShape} from '../lib/mcp-qa-finite-probe-profiles.mjs';
-import {exchangedRevocationAnchor,revocationAnchor} from '../lib/mcp-qa-finite-probe-anchor.mjs';
+import {archivedExchangeAnchor,exchangedRevocationAnchor,revocationAnchor} from '../lib/mcp-qa-finite-probe-anchor.mjs';
 import assert from 'node:assert/strict';
 import {readFiniteR2Archive,storeFiniteR2Bundle,storeFiniteR2Candidate} from '../lib/mcp-qa-finite-r2-object.mjs';
 import {createHash} from 'node:crypto';
@@ -85,7 +85,7 @@ async function inputs(cwd,revision){
 export function closedReaderProjections(cwd){
  const getters=new Map([
   [resolve(cwd,'lib/mcp-qa-finite-probe-profiles.mjs'),{bootstrapShape,connectionShape}],
-  [resolve(cwd,'lib/mcp-qa-finite-probe-anchor.mjs'),{exchangedRevocationAnchor,revocationAnchor}]
+  [resolve(cwd,'lib/mcp-qa-finite-probe-anchor.mjs'),{archivedExchangeAnchor,exchangedRevocationAnchor,revocationAnchor}]
  ]);
  return {name:'closed-reader-projections',setup(builder){
   builder.onLoad({filter:/mcp-qa-finite-probe-(profiles|anchor)\.mjs$/},args=>{
