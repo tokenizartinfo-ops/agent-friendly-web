@@ -1,6 +1,7 @@
 import {sealFiniteInitialCleanupRecord as initialCleanup} from '../lib/mcp-qa-finite-initial-cleanup-records.mjs';
 import {createHash} from 'node:crypto';
 import {describeFiniteCanaryPolicyActivation} from '../lib/mcp-qa-finite-fixed-policy-engine.mjs';
+import {inspectOAuthJournalKeys} from '../lib/mcp-qa-finite-oauth-journal-keys.mjs';
 import {reservedReadCopies,readSpentReservationBarrier} from '../lib/mcp-qa-finite-reserved-read.mjs';
 import {interruptedAuthorizationCleanupCopies,neverIssuedCleanupCopies} from '../lib/mcp-qa-finite-retired-upload.mjs';
 import {sealFinitePreparationIssuerRecord as sealIssuer,encodeFinitePreparationIssuerRecord as encodeIssuer,FINITE_PREPARATION_ISSUER_PREFIX as I} from '../lib/mcp-qa-finite-preparation-issuer-records.mjs';
@@ -1769,6 +1770,46 @@ for(const p of [revokedRead247,exchangedRead262])test((p===exchangedRead262?'262
  assert.deepEqual(new Map(copies.map(([key,,raw])=>[key,raw])),all);
  if(exchanged){
   await assert.rejects(read({retirement:null}));
+  // The reader can predict the SQL row, but only the writer has the primary,
+  // frozen barrier. Both must honor the two original acknowledgement windows.
+  const pair={...retirement,
+   restoreSend:{...retirement.restoreSend,planHash:p.planHash,issuedAt:at+200,deadline:restored+500},
+   restoreAck:{...retirement.restoreAck,planHash:p.planHash,sendHash:h(8)},
+   restoration:{...retirement.restoration,planHash:p.planHash,capsuleHash:p.capsuleHash,deploymentId:p.restoredId}};
+  const checkJournal=async(recovery=pair)=>{
+   const journal=new Map([...rows,...closure]);
+   const tx={get:async keys=>new Map(keys.filter(k=>journal.has(k)).map(k=>[k,journal.get(k)])),
+    list:async({prefix})=>new Map([...journal].filter(([k])=>k.startsWith(prefix)))};
+   return inspectOAuthJournalKeys(tx,shared.preconnectionId,()=>{},p,p,recovery);
+  };
+  const tag='sdk_reference/close_ack/receipt/22';
+  assert.equal(await checkJournal(),tag+'V');
+  observe(revocation,revoked,at-1);
+  assert.equal(await checkJournal(null),tag+'E');
+  assert.equal(await checkJournal(),tag+'C');
+  const spent=new Map([...rows,...closure]);
+  const preserved=await read({retirement:pair});
+  assert.deepEqual(new Map(preserved.map(([k,,v])=>[k,v])),spent);
+  assert.deepEqual(new Map([...rows,...closure]),spent);
+  for(const [key,edit] of [
+   ['restoreSend',{issuedAt:at-1}],['restoreAck',{sendHash:h(4)}],['restoreAck',{acknowledgedAt:restored+500}],
+   ['restoration',{receiptHash:h(5)}],['restoration',{deploymentId:u(5)}],['restoration',{observedAt:p.observedAt+1}],
+   ['restoration',{planHash:h(2)}],['restoration',{capsuleHash:h(1)}]
+  ]){
+   const bad={...pair,[key]:{...pair[key],...edit}};
+   assert.equal(await checkJournal(bad),tag+'E');
+   await assert.rejects(read({retirement:bad,recovery:pair}));
+  }
+  finish({receipt:{sdkObservedHash:h(1)}});
+  await assert.rejects(read({retirement:pair}));
+  finish();
+  observe(revocation,issued,at-1);
+  assert.equal(await checkJournal(),tag+'H');
+  await assert.rejects(read({retirement:pair}));
+  observe(revocation,revoked,at-51);
+  assert.equal(await checkJournal(),tag+'E');
+  await assert.rejects(read({retirement:pair}));
+  observe();
   for(const [key,raw] of [...closure]){closure.delete(key);await assert.rejects(read());closure.set(key,raw);}
   closure.set(own+'foreign','other');await assert.rejects(read());closure.delete(own+'foreign');
   for(const field of ['rootHash','completeObservedHash','completeSendHash','expectedGrantHash','correlationHash']){
