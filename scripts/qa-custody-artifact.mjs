@@ -6,7 +6,10 @@ export function custodyArtifact(result) {
   const {purpose, status, failure, observedAt, sourceRevision, commentId, runId} = result;
   const limits={readOnly:true,scopeVerified:false,workflowCreateVerified:false,operationalReadiness:false,mayRetry:false};
   if (status === 'blocked') {
-    return {purpose, status, failure, sourceRevision, commentId, runId, ...limits};
+    return {purpose,status,failure,observedAt:null,sourceRevision,commentId,runId,
+      tokenId:null,tokenStatus:null,notBefore:null,expiresAt:null,expectedTokenMatch:null,...limits,
+      httpStatus:result.httpStatus??null,errorCodes:result.errorCodes??[],
+      responseSchema:result.responseSchema??null,responseShape:result.responseShape??null};
   }
   if (status !== 'verified' || failure !== null || result.tokenStatus !== 'active' ||
       result.notBefore !== null || !/^[a-f0-9]{32}$/.test(result.tokenId) ||
