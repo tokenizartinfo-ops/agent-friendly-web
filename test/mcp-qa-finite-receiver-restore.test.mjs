@@ -102,6 +102,7 @@ function fixture(){
   assert.equal(redirect,'error');
   assert.equal(cache,'no-store');
   assert.equal(headers.Authorization,url===gh?'Bearer synthetic-gh':'Bearer synthetic-cf');
+  if(state.intercept){const answer=await state.intercept(url,method);if(answer)return answer;}
   switch(method+' '+url){
   case 'GET '+gh:return response({ref:'refs/heads/main',object:{type:'commit',sha}});
   case 'GET '+apps:{
@@ -430,5 +431,120 @@ test('the restore fence keeps its single Access check on timeout',async()=>{
  assert.equal(r.status,'admin_pending');
  assert.equal(r.stage,'restore_fence');
  assert.equal(reads,1);
+ assert.deepEqual(f.effects(),[]);
+});
+
+const reads=[
+ ['access_app',apps],
+ ['access_service',service],
+ ['access_policy',policies],
+ ['closed_version',versionPath+pin.versionId+'?include=modules'],
+ ['live_version',versionPath+liveVersion+'?include=modules'],
+ ['main_ref',gh],
+ ['deployment',deploymentPath+'?per_page=1'],
+];
+for(const [resource,url] of reads){
+ test('one pre-response timeout can recover on the exact '+resource+' read',async()=>{
+  const f=fixture();let hits=0;
+  f.state.intercept=(current,method)=>{
+   if(method==='GET'&&current===url&&f.state.phase==='preflight'&&++hits===1)
+    throw new DOMException('synthetic','TimeoutError');
+  };
+  const result=await f.run();
+  assert.equal(hits,2);
+  assert.equal(result.status,'restored_observed');
+  assert.equal(f.ready[0].recoveredRead,resource);
+  assert.equal(f.ready[0].restoreAt,restoreAt);
+  assert.deepEqual(f.effects().map(x=>[x.method,x.at]),[['POST',restoreAt],['DELETE',restoreAt]]);
+ });
+ test('a repeated timeout identifies only the fixed '+resource+' label',async()=>{
+  const f=fixture();let hits=0;
+  f.state.intercept=current=>{
+   if(current===url){hits++;throw new DOMException('private-synthetic-marker','TimeoutError');}
+  };
+  const result=await f.run();
+  assert.equal(result.status,'admin_pending');
+  assert.equal(result.stage,'preflight');
+  assert.deepEqual(result.preflight,{resource,reason:'timeout',retried:resource});
+  assert.equal(hits,2);
+  assert.equal(result.mayRetry,false);
+  assert(!JSON.stringify(result).includes('private-synthetic-marker'));
+  assert.deepEqual(f.ready,[]);
+  assert.deepEqual(f.effects(),[]);
+ });
+}
+test('the one spare GET is shared across all receiver preflight reads',async()=>{
+ const f=fixture();let serviceReads=0,policyReads=0;
+ f.state.intercept=current=>{
+  if(current===service&&++serviceReads===1||current===policies&&++policyReads===1)
+   throw new DOMException('synthetic','TimeoutError');
+ };
+ const result=await f.run();
+ assert.deepEqual(result.preflight,{resource:'access_policy',reason:'timeout',retried:'access_service'});
+ assert.equal(serviceReads,2);
+ assert.equal(policyReads,1);
+ assert.deepEqual(f.ready,[]);
+ assert.deepEqual(f.effects(),[]);
+});
+for(const [fault,reason] of [['forbidden','http_403'],['busy','http_503'],['parse','body'],['expired','freshness'],['malformed','envelope'],['transport','transport']])
+test('no replay of the receiver service read after '+fault,async()=>{
+ const f=fixture();let hits=0;
+ f.state.intercept=current=>{
+  if(current!==service)return;
+  hits++;
+  if(fault==='transport')throw new TypeError('private-synthetic-marker');
+  const date=new Date(start-(fault==='expired'?10000:0)).toUTCString();
+  const status=fault==='forbidden'?403:fault==='busy'?503:200;
+  return new Response(fault==='parse'?'[':'{"private-synthetic-marker":1}',
+   {status,headers:{date,'content-type':'application/json'}});
+ };
+ const result=await f.run();
+ assert.equal(hits,1);
+ assert.deepEqual(result.preflight,{resource:'access_service',reason,retried:null});
+ assert(!JSON.stringify(result).includes('private-synthetic-marker'));
+ assert.deepEqual(f.ready,[]);
+ assert.deepEqual(f.effects(),[]);
+});
+test('a short remaining margin never purchases another preflight read',async()=>{
+ const f=fixture();let hits=0;
+ f.state.intercept=current=>{
+  if(current===gh){
+   hits++;f.advance(expiry-start-245000);
+   throw new DOMException('synthetic','TimeoutError');
+  }
+ };
+ const result=await f.run();
+ assert.equal(hits,1);
+ assert.deepEqual(result.preflight,{resource:'main_ref',reason:'timeout',retried:null});
+ assert.deepEqual(f.ready,[]);
+ assert.deepEqual(f.effects(),[]);
+});
+test('a late sibling cannot issue another GET after a terminal refusal',async()=>{
+ const f=fixture();let rejectLate;
+ f.state.intercept=current=>{
+  if(current===service)return new Promise((_,reject)=>{rejectLate=reject;});
+  if(current===versionPath+liveVersion+'?include=modules')return new Response(null,{status:403});
+ };
+ const result=await f.run();
+ const before=f.requests.length;
+ rejectLate(new DOMException('synthetic','TimeoutError'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.requests.length,before);
+ assert.deepEqual(result.preflight,{resource:'live_version',reason:'http_403',retried:null});
+ assert.deepEqual(f.ready,[]);
+ assert.deepEqual(f.effects(),[]);
+});
+test('a changed deployment after a lost GET cannot publish readiness',async()=>{
+ const f=fixture();let hits=0;
+ f.state.intercept=current=>{
+  if(current===deploymentPath+'?per_page=1'&&++hits===1){
+   f.state.deployment=restoredDeployment;
+   throw new DOMException('synthetic','TimeoutError');
+  }
+ };
+ const result=await f.run();
+ assert.equal(hits,2);
+ assert.deepEqual(result.preflight,{resource:'deployment',reason:'validation',retried:'deployment'});
+ assert.deepEqual(f.ready,[]);
  assert.deepEqual(f.effects(),[]);
 });

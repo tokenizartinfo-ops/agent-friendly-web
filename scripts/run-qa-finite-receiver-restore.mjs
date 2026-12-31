@@ -104,6 +104,11 @@ function readPointer(value){
 export async function runFiniteReceiverRestore({runtime=process.env,read=readFile,fetchImpl=fetch,
  now=Date.now,mono=()=>performance.now(),sleep=delay,report=()=>{}}={}){
  let pointerFault=null,pointerRetries=0;
+ let preflightFault=null,retriedRead=null,checkingResource='scope';
+ // Only fixed labels may leave the runner. Never include a URL, header or error text.
+ const fault=(resource,reason)=>{
+  if(stage==='preflight')preflightFault??={resource,reason,retried:retriedRead};
+ };
  let stage='dispatch',policyFault=null,workerAck=false,policyAck=false,workerClosed=false,policyRemoved=false;
  try{
   const raw=await read(runtime.GITHUB_EVENT_PATH);
@@ -136,9 +141,14 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    pointerFault=reason;
    throw transient?transientPointer:terminalPointer;
   };
-  let retriedApplication=false;
+  const reads=new Map([
+   [appUrl,'access_app'],[tokenUrl,'access_service'],[policyUrl,'access_policy'],
+   [versionUrl(receiver.versionId),'closed_version'],[versionUrl(scope.live_version),'live_version'],
+   [mainUrl,'main_ref'],[deployments+'?per_page=1','deployment'],
+  ]);
   async function request(url,{method='GET',body,max=16384,missing=false}={}){
-   if(preflightOnly&&method!=='GET')deny();
+   const resource=reads.get(url);
+   if(preflightOnly&&method!=='GET'||stage==='preflight'&&(preflightFault||!resource||method!=='GET'))deny();
    const remaining=end-current();
    const headers={Authorization:'Bearer '+(url===mainUrl?githubToken:token),Accept:'application/json','Cache-Control':'no-cache'};
    if(url===mainUrl)headers['X-GitHub-Api-Version']='2022-11-28';
@@ -150,15 +160,16 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
      signal:AbortSignal.timeout(Math.min(5000,remaining)),redirect:'error',cache:'no-store'});
    }catch(error){
-    // A request timeout with no response is distinct from a provider refusal.
-    // Only the preflight application read has one spare transport attempt.
-    // Do not retry a response, a mutation, or anything after the wait begins.
-    if(stage==='preflight'&&!retriedApplication&&url===appUrl&&method==='GET'&&
-       body===undefined&&!missing&&error?.name==='TimeoutError'&&
-       current()+5000+reviewMs<expiry){
-     retriedApplication=true;
-     return request(appUrl);
+    // Share one spare GET across the fixed preflight reads. It is consumed
+    // synchronously, only before any response on that request. A sibling
+    // rejection seals the budget, including after Promise.all has returned.
+    const timeout=error?.name==='TimeoutError';
+    if(stage==='preflight'&&!preflightFault&&!retriedRead&&resource&&method==='GET'&&
+       body===undefined&&!missing&&timeout&&current()+5000+reviewMs<expiry){
+     retriedRead=resource;
+     return request(url,{max});
     }
+    fault(resource,timeout?'timeout':'transport');
     if(checking&&(error instanceof TypeError||error?.name==='TimeoutError'))rejectPointer('transport',true);
     throw error;
    }
@@ -176,15 +187,26 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     if(response.status===200)rejectPointer('freshness',true);
     rejectPointer('http_'+response.status,[502,503,504].includes(response.status)&&!response.headers.has('retry-after'));
    }
-   if((!absent&&!accepted&&(method==='GET'?response.status!==200:![200,201].includes(response.status)))||
-      stale||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')deny();
-   const value=JSON.parse(await readBoundedDossierText(response,max,Math.min(5000,end-at)));
+   if(!absent&&!accepted&&(method==='GET'?response.status!==200:![200,201].includes(response.status))){
+    const status=response.status;
+    fault(resource,Number.isInteger(status)&&status>=100&&status<600?'http_'+status:'http_error');
+    deny();
+   }
+   if(stale){fault(resource,'freshness');deny();}
+   if(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'){
+    fault(resource,'content_type');deny();
+   }
+   let value;
+   try{value=JSON.parse(await readBoundedDossierText(response,max,Math.min(5000,end-at)));}
+   catch{fault(resource,'body');deny();}
    current();
    if(absent){
     if(value?.success!==false||!Array.isArray(value.errors)||!value.errors.length||value.result!=null)deny();
     return null;
    }
-   const result=url===mainUrl?value:finiteCfEnvelope(value);
+   let result;
+   try{result=url===mainUrl?value:finiteCfEnvelope(value);}
+   catch{fault(resource,'envelope');deny();}
    if(missing&&result==null)deny(); // Only the validated 404 above proves absence.
    return result;
   }
@@ -198,15 +220,22 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   };
   const getAccess=async()=>{
    const [app,serviceToken]=await Promise.all([request(appUrl),request(tokenUrl)]);
+   checkingResource='access_app';
    const audience=validateApplication(app);
+   checkingResource='access_service';
    if(serviceToken?.id!==serviceTokenId||typeof serviceToken.client_id!=='string'||
       serviceToken.enabled===false||!(Date.parse(serviceToken.expires_at)>=expiry))deny();
+   checkingResource='access_policy';
    return {audience,client:serviceToken.client_id,policy:validatePolicy(await request(policyUrl),scope)};
   };
   stage='preflight';
   const [access,closedMeta,liveMeta]=await Promise.all([
    getAccess(),getVersion(receiver.versionId),getVersion(scope.live_version)]);
-  const closed=readVersion(closedMeta,receiver.versionId),live=readVersion(liveMeta,scope.live_version);
+  checkingResource='closed_version';
+  const closed=readVersion(closedMeta,receiver.versionId);
+  checkingResource='live_version';
+  const live=readVersion(liveMeta,scope.live_version);
+  checkingResource='profile';
   if(closed.bytes.length!==receiver.module.bytes||hash(closed.bytes)!==receiver.module.sha256||
      [...closed.bindings].some(([name,binding])=>name.endsWith('_ENABLED')&&(binding.type!=='plain_text'||binding.text!=='false'))||
      flags.slice(0,4).some(flag=>closed.env[flag]!=='false')||operationsWindowOpen(closed.env,current())||
@@ -218,16 +247,21 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
      JSON.parse(live.env.AFW_DOSSIER_FINITE_REVIEW_POLICY).sourceRevision!==scope.source_revision||
      liveMeta.annotations?.['workers/tag']!==scope.source_revision)deny();
   finiteReviewActorHash({teamDomain:live.env.AFW_OPERATIONS_ACCESS_TEAM_DOMAIN,audience:access.audience,clientId:access.client});
+  checkingResource='exports';
   const exports=await readArchivedExports(live.bytes,receiver.module.name,liveMeta.exports);
   if(exports.join(',')!=='FiniteDossierReviews,default')deny();
+  checkingResource='main_ref';
   const main=await request(mainUrl);
   if(main?.ref!=='refs/heads/main'||main.object?.type!=='commit'||main.object.sha!==scope.source_revision)deny();
+  checkingResource='deployment';
   assertLive(await getPointer());
+  checkingResource='timing';
   const readyAt=current();
   if(readyAt+reviewMs>=expiry)deny();
   const scopeHash=hash(JSON.stringify(scope));
   // The owner waits for READY before posting T0. This job never admits or starts the trial.
-  const ready={status:'READY',scopeHash,readyAt,restoreAt,restoreBefore:end,authorizesTrial:false};
+  const ready={status:'READY',scopeHash,readyAt,restoreAt,restoreBefore:end,authorizesTrial:false,
+   ...retriedRead?{recoveredRead:retriedRead}:{}};
   report(ready);
   if(preflightOnly)return ready;
 
@@ -332,7 +366,8 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   return {status:workerAck&&policyAck?'restored_observed':'closed_observed_uncertain',scopeHash,
    versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }catch{
-  return {status:'admin_pending',stage,workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
+  fault(checkingResource,'validation');
+  return {status:'admin_pending',stage,...preflightFault?{preflight:preflightFault}:{},workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }
 }
 
