@@ -1,7 +1,7 @@
 import {QA_CLOUD_CLOSED_PINS as runtime} from '../../lib/mcp-qa-cloud-runtime-pins.mjs';
 import {QA_CLOUD_CLOSED_PINS as historical} from '../../lib/mcp-qa-cloud-closed-pins.mjs';
 const fixturePins=(path,pins)=>path.endsWith('cloud-closed-pins.mjs')?
- {...pins,qaClosed:{...pins.qaClosed,id:historical.qaClosed.id}}:pins;
+ {...pins,qaClosed:{...pins.qaClosed,id:historical.qaClosed.id},canary:{...pins.canary,id:historical.canary.id}}:pins;
 import {qaPublisherResourceWorld} from './qa-publisher-resource-world.mjs';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
@@ -26,6 +26,9 @@ export function firstQaPublisherBaselines({external=false}={}){
  Object.assign(baseline,structuredClone(finitePublicProfileTemplate('qaLive')));
  const historyNames=['AFW_RELEASE_EVENTS_NODE','RELEASE_DB'];
  const canary=f.versions[f.pins.canary.id];
+ delete f.versions[f.pins.canary.id];
+ canary.id=f.pins.canary.id=runtime.canary.id;
+ f.versions[canary.id]=canary;
  canary.bindings.push(...baseline.bindings.filter(b=>historyNames.includes(b.name)));
  baseline.bindings=baseline.bindings.filter(b=>b.name!=='AFW_QA_GITHUB_READ_TOKEN'&&!historyNames.includes(b.name));
  baseline.main_module='closed-rollback.mjs';baseline.exports={IndependentClosure:{type:'durable-object',storage:'sqlite'},PrivateQaPreregistration:{type:'durable-object',storage:'sqlite'}};

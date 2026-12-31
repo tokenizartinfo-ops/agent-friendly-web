@@ -521,10 +521,10 @@ if(f.compactDeployment==='both')result={id:result.id};
     if(mode==='held-body'){
      f.held='body';return new Response(new ReadableStream({start(controller){f.release=()=>{controller.enqueue(new TextEncoder().encode(JSON.stringify({success:true,errors:[],messages:[],result})));controller.close();};}}),{headers:{date:new Date().toUTCString(),'content-type':'application/json'}});
     }
-   }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/7d4ec845-c1d0-4006-824d-d69e98c84221?include=modules'){
+   }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/fd17aa4a-4b37-46b5-bea6-42f7f63436d8?include=modules'){
     if(mode==='donor-read-rejected')return respond({success:false,errors:[{message:'SYNTHETIC_SHOULD_NEVER_PERSIST'}],result:null},{status:403,headers:{date:new Date().toUTCString()}});
     if(mode==='parallel-upload-pair')f.donorStarted=true;
-    result=structuredClone(x.metadata);result.id='7d4ec845-c1d0-4006-824d-d69e98c84221';
+    result=structuredClone(x.metadata);result.id='fd17aa4a-4b37-46b5-bea6-42f7f63436d8';
     if(mode!=='missing-callback-donor-binding')result.bindings.push({name:'AFW_DOSSIER_FINITE_CALLBACK_SECRET',type:'secret_text'});
    }else if(req.url===CF+'/workers/workers/agent-friendly-web-delegated-canary/versions/55555555-5555-4555-8555-555555555555?include=modules'){assert.ok(f.uploaded);result=structuredClone(f.uploaded);
     if(f.ownerFault==='module')result.modules[0].content_base64='AAAA';

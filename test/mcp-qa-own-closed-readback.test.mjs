@@ -7,10 +7,18 @@ async function fixture(){const f=qaClosedHttpFixture(),p=f.pins;
  const qa='8870c16a-af50-42ee-abab-e55d71450ba8';
  f.versions[qa]={...f.versions[p.qaClosed.id],id:qa};
  p.qaClosed.id=qa;f.version=qa;
+ const canary='1ee314af-f5f1-464b-8303-e1149c39e988';
+ f.versions[canary]={...f.versions[p.canary.id],id:canary,number:267};
+ p.canary.id=canary;
  const built=await build({entryPoints:['lib/mcp-qa-own-closed-readback.mjs'],bundle:true,write:false,format:'esm',platform:'node',plugins:[{name:'compiled-test-pins-only',setup(b){b.onResolve({filter:/mcp-qa-cloud-(?:closed|runtime)-pins\.mjs$/},()=>({path:'pins',namespace:'test-pins'}));b.onLoad({filter:/.*/,namespace:'test-pins'},()=>({contents:'export const QA_CLOUD_CLOSED_PINS=Object.freeze('+JSON.stringify(p)+');',loader:'js'}));}}]});
  const api=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));assert.equal(typeof api.readOwnClosedRuntime,'function');assert.equal(typeof transport.createOwnClosedReadbackApi,'function');const c=transport.createOwnClosedReadbackApi({credential:'PRIVATE-synthetic-read-token',fetchImpl:f.fetch,now:()=>f.wall});return{f,c,run:()=>api.readOwnClosedRuntime({request:c.request,now:()=>f.wall})};}
 test('complete closed proof is metadata-only and uses only fixedGETs',async()=>{const x=await fixture();try{const r=await x.run();assert.equal(r.status,'closed');assert.equal(r.readOnly,true);assert.equal(r.allOwnWorkflowsTerminal,true);assert.equal(r.reads,25);assert.equal(r.workflowInstances,3);for(const k of ['authorizesEffects','guardLivenessVerified','nativeWithdrawalVerified','operationalReadiness','mayRetry'])assert.equal(r[k],false);assert.ok(x.f.requests.every(r=>r.init.method==='GET'));assert.equal(JSON.stringify(r).includes('PRIVATE'),false);assert.equal(JSON.stringify(r).includes('SYNTHETIC_SECRET'),false);}finally{x.c.close();}});
 for(const [name,attack]of Object.entries({
+ 'archive 166 served in place of the closed copy':({url,response})=>{
+  if(url.pathname.endsWith('/agent-friendly-web-delegated-canary/deployments')){
+   response.body.result.deployments[0].versions[0].version_id='2607abae-cec3-4e35-89eb-8b8572262b54';
+  }
+ },
  'unknown namespace with absentid':({url,response})=>{if(url.pathname.endsWith('/namespaces'))response.body.result[1]={class:'Unknown',script:'agent-friendly-web-independent-closure-qa',use_sqlite:true};},
  'the retired QA 148 still serving while the new copy is inactive':({url,response})=>{
   if(url.pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')){
@@ -35,7 +43,7 @@ test('final active pointer drift blocks and performs no write',async()=>{const x
 test('closed profile fingerprint retains the exact original domain and stays separate from restoration',async()=>{const a=await import('../lib/mcp-restoration-configuration.mjs'),f=qaClosedHttpFixture(),v=f.versions[f.pins.qaClosed.id];assert.equal(typeof a.qaClosedConfigurationHash,'function');assert.equal(a.qaClosedConfigurationHash(v),f.pins.qaClosed.configurationHash);assert.notEqual(a.restorationConfigurationHash(v),f.pins.qaClosed.configurationHash);});
 for(const info of [[],null,1])test('malformed empty inventory metadata fails closed: '+JSON.stringify(info),async()=>{const x=await fixture();x.f.mutate=({url,response})=>{if(url.pathname.endsWith('/schedules'))response.body.result_info=info;};try{await assert.rejects(x.run());}finally{x.c.close();}});
 
-for(const [label,retired] of [['earlier','29eb12df-35ac-4043-b616-a6dbd354921c'],['prior','0b2361be-bf9f-41cb-bcef-48a7e94f90e3'],['after 248','e65ade49-363e-40d1-b872-b55b1377c44c'],['after 250','d59db1a2-eaa4-4c66-bd1d-5a6d6c364a12'],['after 252','ec149d4d-bb3c-4159-96bd-fc1096fa1eeb'],['after 254','5225f825-af55-4519-b60b-28d080c7aabe'],['after 256','244500f5-bba7-4038-b802-87128bcf9574'],['after 258','bf13d9d4-ccfd-4e82-955c-e811a01e8197'],['after 260','669b7e09-8507-466e-bbc0-3b87e7a9483a'],['after 262','1c8c5a92-a10b-4703-b49c-29d95b54fb37'],['after 263','ec2c968a-d003-4158-9652-cd6446aaaeeb']])
+for(const [label,retired] of [['after 265','eb0592fa-1b43-4e66-a2d7-cc456e7e0c69'],['earlier','29eb12df-35ac-4043-b616-a6dbd354921c'],['prior','0b2361be-bf9f-41cb-bcef-48a7e94f90e3'],['after 248','e65ade49-363e-40d1-b872-b55b1377c44c'],['after 250','d59db1a2-eaa4-4c66-bd1d-5a6d6c364a12'],['after 252','ec149d4d-bb3c-4159-96bd-fc1096fa1eeb'],['after 254','5225f825-af55-4519-b60b-28d080c7aabe'],['after 256','244500f5-bba7-4038-b802-87128bcf9574'],['after 258','bf13d9d4-ccfd-4e82-955c-e811a01e8197'],['after 260','669b7e09-8507-466e-bbc0-3b87e7a9483a'],['after 262','1c8c5a92-a10b-4703-b49c-29d95b54fb37'],['after 263','ec2c968a-d003-4158-9652-cd6446aaaeeb']])
 for(const changedRead of [1,2])test('same closed canary version on a retired deployment fails at pointer read '+changedRead+' ('+label+')',async()=>{
  const x=await fixture();
  let pointers=0,original;

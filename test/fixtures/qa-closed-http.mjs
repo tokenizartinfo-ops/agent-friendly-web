@@ -33,7 +33,7 @@ export function qaClosedHttpFixture(){
     const {id,number}=f.versions[f.pins.qaClosed.id];
     body=answer({items:f.latestVersions??[{id,number}]});
    }else if(p.endsWith('/deployments')){
-    const index=names.findIndex(n=>p.includes('/'+n+'/'));assert.notEqual(index,-1);body=answer({deployments:[{id:index===0?f.deployment:deployments[index],strategy:'percentage',versions:[{version_id:index===0?f.version:ids[index+1],percentage:100}]}]});
+    const index=names.findIndex(n=>p.includes('/'+n+'/'));assert.notEqual(index,-1);body=answer({deployments:[{id:index===0?f.deployment:deployments[index],strategy:'percentage',versions:[{version_id:index===0?f.version:index===1?f.pins.canary.id:ids[index+1],percentage:100}]}]});
    }else if(p.includes('/versions/')){assert.equal(url.searchParams.get('include'),'modules');body=answer(structuredClone(versions[p.split('/').at(-1)]));}
    else if(p.endsWith('/schedules'))body=answer({schedules:[]});
    else if(p.endsWith('/tails'))body=answer([]);
