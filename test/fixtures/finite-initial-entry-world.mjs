@@ -153,6 +153,22 @@ export async function initialEntryHarness(mode='normal',{negativeProfile=false,o
  }};
  // Parse rows with the same synthetic identities, clock approvals and module
  // bindings that issued them. Never relax the deployed archive decoder.
+ // Bind private evidence to this test world's own SQLite rows. Production has
+ // no parameter, environment switch or RPC for replacing the commitment.
+ f.loadSynBeforeForm=async proof=>{
+  const binding={name:'synthetic-pre-form',setup(b){
+   b.onLoad({filter:/mcp-qa-finite-before-form\.mjs$/},async({path})=>{
+    const src=await readFile(path,'utf8'),command=/const commandId=\d+;/,pin=/const digest='[a-f0-9]{64}';/;
+    assert.equal(src.split(command).length,2);assert.equal(src.split(pin).length,2);
+    const digest=initialHash('afw.qa-restored-before-form.v1',proof);
+    return {contents:src.replace(command,'const commandId='+COMMAND+';')
+     .replace(pin,"const digest='"+digest+"';"),loader:'js'};
+   });
+  }};
+  const out=await build({stdin:{contents:"export {archiveRestoredInitialEntry} from './lib/mcp-qa-finite-restored-history.mjs';export * from './lib/mcp-qa-finite-before-form.mjs';",resolveDir:process.cwd()},
+   platform:'node',bundle:true,write:false,format:'esm',plugins:[binding,plugin]});
+  return import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].contents).toString('base64'));
+ };
  f.loadSynJournalReader=async()=>{
   const out=await build({stdin:{contents:"export {inspectPriorFinitePreparation} from './lib/mcp-qa-finite-initial-observation.mjs';export {finiteInitialCustodyAt} from './lib/mcp-qa-finite-initial-custody-profile.mjs';export {readArchivedExpiredForm} from './lib/mcp-qa-finite-restored-history.mjs';",resolveDir:process.cwd()},
    platform:'node',bundle:true,write:false,format:'esm',plugins:[plugin]});
