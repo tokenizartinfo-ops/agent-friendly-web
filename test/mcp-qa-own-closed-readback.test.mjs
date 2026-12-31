@@ -7,7 +7,7 @@ import {checkQaClosedHeads} from '../scripts/check-qa-closed-heads.mjs';
 import {qaClosedHttpFixture} from './fixtures/qa-closed-http.mjs';
 const transport=await import('../lib/mcp-qa-own-closed-api.mjs').catch(()=>({}));
 async function fixture(){const f=qaClosedHttpFixture(),p=f.pins;
- const qa='8870c16a-af50-42ee-abab-e55d71450ba8';
+ const qa='4ec90347-6836-4467-ad62-53a4ed2eab38';
  f.versions[qa]={...f.versions[p.qaClosed.id],id:qa};
  p.qaClosed.id=qa;f.version=qa;
  const canary='1ee314af-f5f1-464b-8303-e1149c39e988';
@@ -23,6 +23,16 @@ for(const [name,attack]of Object.entries({
   }
  },
  'unknown namespace with absentid':({url,response})=>{if(url.pathname.endsWith('/namespaces'))response.body.result[1]={class:'Unknown',script:'agent-friendly-web-independent-closure-qa',use_sqlite:true};},
+ 'QA 249 as the restored target instead of QA 348':({url,response})=>{
+  if(url.pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')){
+   response.body.result.deployments[0].versions[0].version_id='8870c16a-af50-42ee-abab-e55d71450ba8';
+  }
+ },
+ 'QA 347 as the restored target instead of QA 348':({url,response})=>{
+  if(url.pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')){
+   response.body.result.deployments[0].versions[0].version_id='08611193-cf91-4721-bd12-2518c1b4d8a5';
+  }
+ },
  'the retired QA 148 still serving while the new copy is inactive':({url,response})=>{
   if(url.pathname.endsWith('/agent-friendly-web-independent-closure-qa/deployments')){
    response.body.result.deployments[0].versions[0].version_id='1d9f5c04-f468-4455-9a5d-2659a5e68f9b';
