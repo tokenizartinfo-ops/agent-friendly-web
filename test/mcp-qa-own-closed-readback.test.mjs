@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {QA_CLOUD_CLOSED_PINS as livePins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
+import {QA_PUBLISHER_RECEIVER_PIN as receiver} from '../lib/mcp-qa-first-publisher-resource-pins.mjs';
 import {checkQaClosedHeads} from '../scripts/check-qa-closed-heads.mjs';
 import {qaClosedHttpFixture} from './fixtures/qa-closed-http.mjs';
 const transport=await import('../lib/mcp-qa-own-closed-api.mjs').catch(()=>({}));
@@ -65,7 +66,8 @@ for(const changedRead of [1,2])test('same closed canary version on a retired dep
 });
 
 function closedHeads(){
- const frame=Object.fromEntries([livePins.qaClosed,livePins.canary,livePins.operator].map(pin=>[
+ const frame=Object.fromEntries([livePins.qaClosed,livePins.canary,livePins.operator,
+  {name:receiver.name,id:receiver.versionId,deploymentId:receiver.deploymentId}].map(pin=>[
   pin.name,{deployments:[{id:pin.deploymentId??'11111111-1111-4111-8111-111111111111',strategy:'percentage',
    versions:[{version_id:pin.id,percentage:100}]}]}
  ]));
@@ -78,6 +80,26 @@ for(const index of [0,1])test('reject the former deployment of 267 before custod
  const pair=closedHeads(),row=pair[index][livePins.canary.name].deployments[0];
  row.id='6880994e-ea29-4477-86ae-6829cae8e320';
  assert.deepEqual(checkQaClosedHeads(pair),{matched:false,reason:'deployment_mismatch',role:'canary',authorizesEffects:false,operationalReadiness:false});
+});
+for(const index of [0,1])test('reject the former receiver deployment before custody on sample '+index,()=>{
+ const pair=closedHeads();
+ pair[index][receiver.name].deployments[0].id='6060ad4e-457e-4449-a6a2-90d719b87048';
+ assert.deepEqual(checkQaClosedHeads(pair),{matched:false,reason:'deployment_mismatch',role:'receiver',authorizesEffects:false,operationalReadiness:false});
+});
+test('receiver evidence is mandatory even if the other three workers agree',()=>{
+ for(const change of [
+  p=>delete p[1][receiver.name],
+  p=>p[0][receiver.name].deployments[0].versions[0].percentage=99,
+  p=>p[1][receiver.name].deployments[0].versions[0].version_id=livePins.canary.id,
+  p=>p[1][receiver.name].deployments[0].id=livePins.canary.deploymentId,
+  p=>p[0].other=p[0][receiver.name]
+ ]){
+  const pair=closedHeads();change(pair);
+  const outcome=checkQaClosedHeads(pair);
+  assert.equal(outcome.matched,false);
+  assert.equal(outcome.authorizesEffects,false);
+  assert.equal(outcome.operationalReadiness,false);
+ }
 });
 test('closed precheck rejects partial results, split traffic, changed versions and drifting QA deployments',()=>{
  for(const change of [
