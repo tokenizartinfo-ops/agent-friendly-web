@@ -1,4 +1,4 @@
-import {exchangedRead265,exchangedRead262,revokedRead247} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead272,exchangedRead265,exchangedRead262,revokedRead247} from '../lib/mcp-qa-finite-independent-history.mjs';
 import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -124,10 +124,13 @@ function compareFinitePreEntryEvidence(input){
   const exchanged='sdk_reference/close_ack/receipt/';
   // Keep the previous anchor for history only. An earlier read cannot qualify this release.
   if(prior?.entry?.commandId===exchangedRead262.commandId)fail();
-  if(prior?.entry?.commandId===exchangedRead265.commandId||typeof keys==='string'&&(keys===exchanged.slice(0,-1)||keys.startsWith(exchanged))){
+  if(prior?.entry?.commandId===exchangedRead265.commandId)fail();
+  if(prior?.entry?.commandId===exchangedRead272.commandId||typeof keys==='string'&&(keys===exchanged.slice(0,-1)||keys.startsWith(exchanged))){
    if(keys!==exchanged+'22V'&&keys!==exchanged+'22C')fail();
-   const p=exchangedRead265;
+   const p=exchangedRead272;
    requirePinned(p);
+   requireState(prior,{trialHeadPresent:false,alarmAt:null,readUpload:'ack',readJournal:'receipt',
+    materialAcknowledged:true,uploadJournalPresent:true,armReceiptPresent:true});
    requireState(prior.restoration,{planHash:p.planHash,capsuleHash:p.capsuleHash,
     receiptHash:p.receiptHash,deploymentId:p.restoredId,observedAt:p.observedAt});
   }else if(keys===prefix+'/20C'){

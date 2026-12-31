@@ -1,4 +1,4 @@
-import {exchangedRead265,exchangedRead262,revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
+import {exchangedRead272,exchangedRead265,exchangedRead262,revokedRead247 as priorPin} from '../lib/mcp-qa-finite-independent-history.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {QA_CLOUD_CLOSED_PINS as pins} from '../lib/mcp-qa-cloud-runtime-pins.mjs';
@@ -109,7 +109,7 @@ test('the interrupted read needs an exact revocation comparison, not just both i
 });
 
 test('exchanged grant needs the exact restored predecessor and a checked revocation before launch',()=>{
- const p=exchangedRead265,tag='sdk_reference/close_ack/receipt';
+ const p=exchangedRead272,tag='sdk_reference/close_ack/receipt';
  const make=(suffix,edit=()=>{})=>{
   const e=fixture({startAt:p.I0+2000000});
   const prior={entry:{entryHash:p.entryHash,commandId:p.commandId,sourceRevision:p.sourceRevision,
@@ -129,6 +129,8 @@ test('exchanged grant needs the exact restored predecessor and a checked revocat
   assert.equal(result.operationalReadiness,false);
   assert.equal(result.authorizesDeployment,false);
   for(const edit of [x=>x.entry.commandId++,x=>x.entry.entryHash='1'.repeat(64),x=>x.materialHash='a'.repeat(64),
+   x=>x.trialHeadPresent=true,x=>x.alarmAt=p.alarmAt,x=>x.readUpload='send',x=>x.readJournal='absent',
+   x=>x.materialAcknowledged=false,x=>x.uploadJournalPresent=false,x=>x.armReceiptPresent=false,
    x=>x.restoration.receiptHash='2'.repeat(64),x=>x.restoration.deploymentId=restored,x=>x.restoration.observedAt++,
    x=>{delete x.oauthJournalKeys;},x=>x.oauthJournalKeys='complete_observed/close_ack/identity/20V']){
    assert.throws(()=>verifyFinitePreEntryEvidence(make(suffix,edit)));
@@ -138,12 +140,14 @@ test('exchanged grant needs the exact restored predecessor and a checked revocat
   assert.throws(()=>verifyFinitePreEntryEvidence(make(suffix)));
  }
  for(const suffix of ['/22V','/22C']){
-  const replay=make(suffix,prior=>{
-   for(const key of Object.keys(prior.entry))prior.entry[key]=exchangedRead262[key];
-   for(const key of ['claimHash','materialHash'])prior[key]=exchangedRead262[key];
-   for(const key of Object.keys(prior.restoration))prior.restoration[key]=exchangedRead262[key==='deploymentId'?'restoredId':key];
-  });
-  assert.throws(()=>verifyFinitePreEntryEvidence(replay));
+  for(const earlier of [exchangedRead262,exchangedRead265]){
+   const replay=make(suffix,prior=>{
+    for(const key of Object.keys(prior.entry))prior.entry[key]=earlier[key];
+    for(const key of ['claimHash','materialHash'])prior[key]=earlier[key];
+    for(const key of Object.keys(prior.restoration))prior.restoration[key]=earlier[key==='deploymentId'?'restoredId':key];
+   });
+   assert.throws(()=>verifyFinitePreEntryEvidence(replay));
+  }
  }
  // A raw diagnostic without a revocation comparison cannot serve as a receipt.
  assert.throws(()=>verifyFinitePreEntryEvidence(make('',x=>x.entry.commandId++)));
