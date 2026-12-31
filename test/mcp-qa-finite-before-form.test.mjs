@@ -29,7 +29,11 @@ test('restoration before any form requires the original SQLite alarm and an empt
  const f=await initialEntryHarness('archive-restored-preparation');
  try{
   await f.stub.configure('normal');f.compactDeployment='both';
-  const output=await f.stub.invoke(f.refs);
+  // The Worker RPC proxy itself is not structured-cloneable. Project the
+  // same scalar fields Cloudflare serializes for the Workflow readback.
+  const result=await f.stub.invoke(f.refs);
+  const output=Object.fromEntries(['status','entryHash','materialHash','sourceRevision','qaVersionId',
+   'originalAlarmAt','authorizesEffects','operationalReadiness','completePackage'].map(k=>[k,result[k]]));
   assert.equal(output.status,'material_recorded');
   const plan=JSON.parse(new Map(await f.stub.snapshot()).get(cleanup+'plan'));
   assert.equal((await f.alarmAt(plan.C0+1)).status,'restored');
