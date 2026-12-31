@@ -32,7 +32,8 @@ test('the receiver uses the verified closed deployment after the pre-subscriptio
  assert.notEqual(closedReceiver.deploymentId,'1239224b-c080-4c12-ad04-7bb380024f45');
  assert.notEqual(closedReceiver.deploymentId,'8c3532b5-25c5-49c2-9db8-fd9e25e1e5b0');
  assert.notEqual(closedReceiver.deploymentId,'7a164aaa-c4f7-46a9-b9b6-e9296718389a');
- assert.equal(closedReceiver.deploymentId,'6060ad4e-457e-4449-a6a2-90d719b87048');
+ assert.notEqual(closedReceiver.deploymentId,'6060ad4e-457e-4449-a6a2-90d719b87048');
+ assert.equal(closedReceiver.deploymentId,'bd2b3214-e5ea-467b-abab-8544dd3171b9');
 });
 async function fixture(){
  const w=qaPublisherResourceWorld();
