@@ -88,14 +88,14 @@ test('two matching closed heads grant no authority',()=>{
 });
 for(const index of [0,1])test('reject the former deployment of 267 before custody on sample '+index,()=>{
  const pair=closedHeads(),row=pair[index][livePins.canary.name].deployments[0];
- for(const retired of ['6880994e-ea29-4477-86ae-6829cae8e320','3e8cac40-d5dc-44a1-a9cb-0934fa8a0c38','1cb2f741-4021-4f6a-aa33-4164a19255e2']){
+ for(const retired of ['6880994e-ea29-4477-86ae-6829cae8e320','3e8cac40-d5dc-44a1-a9cb-0934fa8a0c38','1cb2f741-4021-4f6a-aa33-4164a19255e2','1a486288-ba48-4121-a9a6-233f03c3aff4']){
   row.id=retired;
   assert.deepEqual(checkQaClosedHeads(pair),{matched:false,reason:'deployment_mismatch',role:'canary',authorizesEffects:false,operationalReadiness:false});
  }
 });
 for(const index of [0,1])test('reject the former receiver deployment before custody on sample '+index,()=>{
  const pair=closedHeads();
- for(const retired of ['6060ad4e-457e-4449-a6a2-90d719b87048','bd2b3214-e5ea-467b-abab-8544dd3171b9','8c9b3059-5cfe-44d3-b4ee-e4f67dda5357']){
+ for(const retired of ['6060ad4e-457e-4449-a6a2-90d719b87048','bd2b3214-e5ea-467b-abab-8544dd3171b9','8c9b3059-5cfe-44d3-b4ee-e4f67dda5357','ca95d219-4ccb-4434-a623-451118218eeb']){
   pair[index][receiver.name].deployments[0].id=retired;
   assert.deepEqual(checkQaClosedHeads(pair),{matched:false,reason:'deployment_mismatch',role:'receiver',authorizesEffects:false,operationalReadiness:false});
  }
