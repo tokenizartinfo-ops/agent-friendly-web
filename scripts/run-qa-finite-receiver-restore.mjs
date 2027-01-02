@@ -104,6 +104,7 @@ function readPointer(value){
 export async function runFiniteReceiverRestore({runtime=process.env,read=readFile,fetchImpl=fetch,
  now=Date.now,mono=()=>performance.now(),sleep=delay,report=()=>{}}={}){
  let pointerFault=null,pointerRetries=0;
+ let policyCheck='not_started',policyRounds=0;
  let preflightFault=null,retriedRead=null,checkingResource='scope';
  // Only fixed labels may leave the runner. Never include a URL, header or error text.
  const fault=(resource,reason)=>{
@@ -146,6 +147,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    [versionUrl(receiver.versionId),'closed_version'],[versionUrl(scope.live_version),'live_version'],
    [mainUrl,'main_ref'],[deployments+'?per_page=1','deployment'],
   ]);
+  const transientPolicy=Symbol('receiver policy GET');
   async function request(url,{method='GET',body,max=16384,missing=false}={}){
    const resource=reads.get(url);
    if(preflightOnly&&method!=='GET'||stage==='preflight'&&(preflightFault||!resource||method!=='GET'))deny();
@@ -155,6 +157,8 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    if(body!==undefined)headers['Content-Type']='application/json';
    const checking=method==='GET'&&url===deployments+'?per_page=1'&&
     ['restore_worker','policy_pointer','terminal_pointer'].includes(stage);
+   const reconcile=stage==='policy_readback'&&policyAck&&method==='GET'&&
+    (url===appUrl&&!missing||url===policyUrl&&missing);
    let response;
    try{
     response=await fetchImpl(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),
@@ -164,6 +168,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
     // synchronously, only before any response on that request. A sibling
     // rejection seals the budget, including after Promise.all has returned.
     const timeout=error?.name==='TimeoutError';
+    if(reconcile&&timeout){policyCheck='timeout';throw transientPolicy;}
     if(stage==='preflight'&&!preflightFault&&!retriedRead&&resource&&method==='GET'&&
        body===undefined&&!missing&&timeout&&current()+5000+reviewMs<expiry){
      retriedRead=resource;
@@ -182,6 +187,11 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    const stale=!Number.isFinite(date)||Math.abs(at-date)>5000||
     ![null,'0'].includes(response.headers.get('age'))||
     ['HIT','REVALIDATED','STALE','UPDATING'].includes(response.headers.get('cf-cache-status')?.toUpperCase());
+   if(reconcile&&[502,503,504].includes(response.status)&&!response.headers.has('retry-after')){
+    void response.body?.cancel().catch(()=>{});
+    policyCheck='http_'+response.status;
+    throw transientPolicy;
+   }
    if(checking&&(response.status!==200||stale)){
     void response.body?.cancel().catch(()=>{});
     if(response.status===200)rejectPointer('freshness',true);
@@ -201,7 +211,9 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    catch{fault(resource,'body');deny();}
    current();
    if(absent){
-    if(value?.success!==false||!Array.isArray(value.errors)||!value.errors.length||value.result!=null)deny();
+    // An unrelated 404, including a mixed failure, cannot prove withdrawal.
+    if(url!==policyUrl||method!=='GET'||value?.success!==false||value.result!=null||
+       !Array.isArray(value.errors)||value.errors.length!==1||value.errors[0]?.code!==12083)deny();
     return null;
    }
    let result;
@@ -349,16 +361,32 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
   // Allow a short propagation delay only after a matching acknowledgement.
   // Identity drift, authorization errors and malformed responses fail closed.
   stage='policy_readback';
-  for(const wait of [0,250,500,1000,2000]){
+  // Reconcile the application and its exact policy in one fresh round.
+  // No additional writes. Both clocks retain the original restore limit.
+  for(const wait of [0,250,500,1000,2000,2000,2000]){
    if(wait){
     if(!policyAck||current()+wait>=end)deny();
     await sleep(wait);
     effectWindow();
    }
-   if(validateApplication(await request(appUrl))!==access.audience)deny();
-   const observedPolicy=await request(policyUrl,{missing:true});
-   if(observedPolicy===null){policyRemoved=true;break;}
-   if(validatePolicy(observedPolicy,scope)!==access.policy)deny();
+   try{
+    policyRounds++;
+    policyCheck='application';
+    const app=await request(appUrl);
+    if(validateApplication(app)!==access.audience||!Array.isArray(app.policies)||
+       app.policies.length>1||app.policies.some(p=>p?.id!==scope.policy_id))deny();
+    policyCheck='policy';
+    const observedPolicy=await request(policyUrl,{missing:true});
+    if(observedPolicy===null){
+     if(app.policies.length===0){policyRemoved=true;break;}
+     policyCheck='application_still_linked';
+    }else{
+     if(validatePolicy(observedPolicy,scope)!==access.policy)deny();
+     policyCheck='policy_still_visible';
+    }
+   }catch(error){
+    if(error!==transientPolicy)throw error;
+   }
   }
   if(!policyRemoved)deny();
   stage='terminal_pointer';
@@ -367,7 +395,7 @@ export async function runFiniteReceiverRestore({runtime=process.env,read=readFil
    versionId:receiver.versionId,deploymentId:terminal.id,workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }catch{
   fault(checkingResource,'validation');
-  return {status:'admin_pending',stage,...preflightFault?{preflight:preflightFault}:{},workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
+  return {status:'admin_pending',stage,...stage==='policy_readback'?{policyCheck,policyRounds}:{},...preflightFault?{preflight:preflightFault}:{},workerClosed,policyRemoved,workerAck,policyAck,...policyFault?{policyFault}:{},pointerFault,pointerRetries,mayRetry:false};
  }
 }
 

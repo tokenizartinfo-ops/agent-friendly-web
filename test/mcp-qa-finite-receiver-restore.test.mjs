@@ -95,7 +95,7 @@ function fixture(){
  };
  const response=(value,status=200)=>Response.json(value,{status,headers:{date:new Date(state.now).toUTCString()}});
  const cfResponse=result=>response({success:true,result,errors:[],messages:[]});
- const missing=()=>response({success:false,result:null,errors:[{code:1000}],messages:[]},404);
+ const missing=()=>response({success:false,result:null,errors:[{code:12083}],messages:[]},404);
  const fetchImpl=async (url,init)=>{
   const {method,headers,redirect,cache}=init;
   requests.push({method,url,at:state.now,body:init.body&&JSON.parse(init.body)});
@@ -107,7 +107,7 @@ function fixture(){
   case 'GET '+gh:return response({ref:'refs/heads/main',object:{type:'commit',sha}});
   case 'GET '+apps:{
    if(state.appReply){const reply=state.appReply();if(reply)return reply;}
-   return cfResponse(app);
+   return cfResponse({...app,policies:state.removed?[]:[{id:policyId}]});
   }
   case 'GET '+service:return cfResponse(token);
   case 'GET '+policies:
@@ -274,7 +274,7 @@ for(const failure of ['stuck','replaced','denied','null_policy','unreadable','wr
  assert.equal(r.mayRetry,false);
  assert.deepEqual(f.effects().map(v=>v.method),['POST','DELETE']);
  const after=f.requests.slice(f.requests.findIndex(x=>x.method==='DELETE')+1);
- assert.equal(after.filter(x=>x.url===policies).length,failure==='stuck'?5:1);
+ assert.equal(after.filter(x=>x.url===policies).length,failure==='stuck'?7:1);
  assert(!JSON.stringify(r).includes(tokenId));
 });
 
@@ -547,4 +547,56 @@ test('a changed deployment after a lost GET cannot publish readiness',async()=>{
  assert.deepEqual(result.preflight,{resource:'deployment',reason:'validation',retried:'deployment'});
  assert.deepEqual(f.ready,[]);
  assert.deepEqual(f.effects(),[]);
+});
+
+// Only the already acknowledged DELETE can be followed by spare GETs.
+// Simulate the separate clocks of the Access application and policy reads.
+for(const fault of ['app-timeout','read-timeout','busy','late','lagging-app'])test('bounded policy reconciliation: '+fault,async()=>{
+ const f=fixture();
+ let reads=0;
+ const envelope=result=>Response.json({result,success:true,messages:[],errors:[]},{headers:{date:new Date(f.state.now).toUTCString()}});
+ const appRead=fault==='app-timeout'||fault==='lagging-app';
+ f.state.intercept=(url,method)=>{
+  if(method!=='GET'||!f.state.removed||url!==(appRead?apps:policies))return;
+  reads++;
+  if(fault==='late'&&reads<6)return envelope(f.policy);
+  if(reads!==1)return;
+  if(fault.endsWith('timeout'))throw new DOMException('timeout','TimeoutError');
+  if(fault==='busy')return new Response(null,{status:503});
+  if(fault==='lagging-app')return envelope({...f.app,policies:[{id:policyId}]});
+ };
+ const result=await f.run();
+ assert.equal(result.status,'restored_observed');
+ assert.equal(result.policyRemoved,true);
+ assert.equal(reads,fault==='late'?6:2);
+ assert.deepEqual(f.effects().map(x=>x.method),['POST','DELETE']);
+ assert(f.state.now<restoreAt+90000);
+});
+
+for(const fault of ['other-404','mixed-404','retry-after','wrong-app','expired','forbidden','exhausted','ambiguous'])test('policy reconciliation stops on '+fault,async()=>{
+ const f=fixture();
+ if(fault==='ambiguous')f.state.failure='delete_ack_lost';
+ let reads=0;
+ f.state.intercept=(url,method)=>{
+  if(method!=='GET'||!f.state.removed)return;
+  const headers={date:new Date(f.state.now).toUTCString()};
+  if(fault==='wrong-app'&&url===apps)return Response.json({result:{...f.app,policies:[{id:liveVersion}]},success:true,messages:[],errors:[]},{headers});
+  if(url!==policies)return;
+  reads++;
+  if(fault==='expired')f.advance(89999);
+  if(fault==='other-404'||fault==='mixed-404')return Response.json({result:null,success:false,
+   errors:fault==='other-404'?[{code:1000}]:[{code:12083},{code:1000}]},{headers,status:404});
+  if(fault==='retry-after')headers['retry-after']='30';
+  return new Response(null,{status:fault==='forbidden'?403:503,headers});
+ };
+ const result=await f.run();
+ assert.equal(result.status,'admin_pending');
+ assert.equal(result.stage,'policy_readback');
+ assert.equal(result.policyRemoved,false);
+ assert.equal(result.mayRetry,false);
+ assert.equal(reads,fault==='wrong-app'?0:fault==='exhausted'?7:1);
+ assert.equal(result.policyRounds,fault==='exhausted'?7:1);
+ assert.equal(result.policyCheck,fault==='wrong-app'?'application':['exhausted','expired'].includes(fault)?'http_503':'policy');
+ assert.deepEqual(f.effects().map(x=>x.method),['POST','DELETE']);
+ assert(!JSON.stringify(result).includes(policyId));
 });
